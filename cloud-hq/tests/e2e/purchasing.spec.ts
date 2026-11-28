@@ -170,3 +170,36 @@ test('a viewer reads orders and suggestions and is offered no way to change or p
   await expect(vp.getByRole('button', { name: /Make a draft order/ })).toHaveCount(0);
   await other.close();
 });
+
+test('the purchasing pages and the stock suggestions in Arabic', async ({ page }) => {
+  await signIn(page, ADMIN.name, ADMIN.password);
+  await expect(page.getByRole('heading', { name: 'The chain today' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'العربية' }).click();
+  const menu = page.getByRole('navigation', { name: 'القائمة الرئيسية' });
+
+  await menu.getByRole('link', { name: 'المشتريات', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'المشتريات', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('payables')).toContainText('ما يدين به المركز الرئيسي للموردين');
+  await expect(page.getByTestId('payables')).toContainText('على طلب واحد');
+  await expect(page.getByTestId('payables')).toContainText('$82.00'); // the amount still reads left to right
+
+  // the placed order: its state in words, what is still to pay, and the payment form
+  const placed = page.getByTestId('order-row').filter({ has: page.locator('.pill', { hasText: 'مطلوب' }) });
+  await placed.getByRole('button', { name: 'فتح' }).click();
+  await expect(page.getByRole('heading', { name: /^الطلب رقم \d+$/, level: 1 })).toBeVisible();
+  await expect(page.getByText('مطلوبة: فروع المخزون تتوقع هذه البضائع')).toBeVisible();
+  await expect(page.getByTestId('outstanding')).toContainText('$82.00');
+  await expect(page.getByRole('button', { name: 'تسجيل الدفعة' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'تقديم الطلب' })).toHaveCount(0); // already placed
+  await page.getByLabel('المبلغ (USD)').fill('0.5x');
+  await expect(page.getByRole('button', { name: 'تسجيل الدفعة' })).toBeDisabled();
+
+  await menu.getByRole('link', { name: 'اقتراحات المخزون', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'اقتراحات المخزون', level: 1 })).toBeVisible();
+  for (const tab of ['ماذا نشتري', 'متاجر بطيئة', 'متاجر سريعة']) await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+  await expect(page.getByText('لا شيء يحتاج إلى شراء الآن.')).toBeVisible(); // 24 and 8 are on order, above the alerts
+  await page.getByRole('tab', { name: 'متاجر بطيئة' }).click();
+  await expect(page.getByText('لا متجر يحتفظ بأكثر من اللازم.')).toBeVisible();
+  await page.getByLabel('الإبقاء (أيام تغطية)').fill('0');
+  await expect(page.getByText('كل عدد أيام هو عدد صحيح من 1 إلى 365.')).toBeVisible();
+});

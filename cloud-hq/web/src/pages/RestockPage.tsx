@@ -5,6 +5,7 @@ import { ApiError, get, post } from '../lib/api';
 import { milliToQty, qtyText } from '../lib/format';
 import { canCatalog, type Me } from '../lib/session';
 import { useBranches } from './PeoplePage';
+import { useT } from '../lib/lang';
 
 type Reorder = {
   productId: number;
@@ -36,25 +37,32 @@ type Tab = (typeof TABS)[number];
 
 /** What HQ suggests. It only suggests: nothing is bought, shipped or changed until a person does it. */
 export function RestockPage({ me }: { me: Me }) {
+  const t = useT();
   const [tab, setTab] = useState<Tab>('What to buy');
   const branches = useBranches();
   const [branchId, setBranchId] = useState('');
   return (
     <div className="stack">
-      <h1>Stock suggestions</h1>
-      <p className="muted">These are suggestions only. HQ buys nothing and moves nothing by itself; a person decides.</p>
+      <h1>{t('Stock suggestions')}</h1>
+      <p className="muted">{t('These are suggestions only. HQ buys nothing and moves nothing by itself; a person decides.')}</p>
       <div className="row">
-        <div className="tabs" role="tablist" aria-label="Suggestions">
-          {TABS.map((t) => (
-            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'tab on' : 'tab'} onClick={() => setTab(t)}>
-              {t}
+        <div className="tabs" role="tablist" aria-label={t('Suggestions')}>
+          {TABS.map((tabName) => (
+            <button
+              key={tabName}
+              role="tab"
+              aria-selected={tab === tabName}
+              className={tab === tabName ? 'tab on' : 'tab'}
+              onClick={() => setTab(tabName)}
+            >
+              {t(tabName)}
             </button>
           ))}
         </div>
         <label className="field">
-          Branch
+          {t('Branch')}
           <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            <option value="">All branches</option>
+            <option value="">{t('All branches')}</option>
             {(branches.data ?? [])
               .filter((b) => b.active)
               .map((b) => (
@@ -75,6 +83,7 @@ export function RestockPage({ me }: { me: Me }) {
 }
 
 function BuyTab({ me, branchId }: { me: Me; branchId: string }) {
+  const t = useT();
   const navigate = useNavigate();
   const rows = useQuery({
     queryKey: ['reorder', branchId],
@@ -100,7 +109,7 @@ function BuyTab({ me, branchId }: { me: Me; branchId: string }) {
         throw new ApiError(
           0,
           'MIXED',
-          'These products are priced in different currencies, and an order has one. Choose rows in one currency.',
+          t('These products are priced in different currencies, and an order has one. Choose rows in one currency.'),
         );
       const cost = new Map(products.map((p) => [p.id, p.costMinor]));
       const made = await post<{ id: number }>('/purchase-orders', {
@@ -116,14 +125,15 @@ function BuyTab({ me, branchId }: { me: Me; branchId: string }) {
       return made.id;
     },
     onSuccess: (id) => navigate(`/purchasing?order=${id}`),
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'The draft could not be made.'),
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('The draft could not be made.')),
   });
 
   return (
     <section className="card">
       <p className="muted small">
-        Stock branches at or under a product&rsquo;s alert, counting what is on the way and already on order. The suggestion brings the
-        branch to twice the alert. A product with no alert is never listed.
+        {t(
+          'Stock branches at or under a product’s alert, counting what is on the way and already on order. The suggestion brings the branch to twice the alert. A product with no alert is never listed.',
+        )}
       </p>
       {error && (
         <div className="banner warn" role="alert">
@@ -131,21 +141,21 @@ function BuyTab({ me, branchId }: { me: Me; branchId: string }) {
         </div>
       )}
       {list.length === 0 ? (
-        <p className="muted">{rows.isLoading ? 'Loading…' : 'Nothing needs buying right now.'}</p>
+        <p className="muted">{rows.isLoading ? t('Loading…') : t('Nothing needs buying right now.')}</p>
       ) : (
         <div className="scroll">
           <table>
             <thead>
               <tr>
                 {canCatalog(me) && <th />}
-                <th>Product</th>
-                <th>Branch</th>
-                <th className="num">Holds</th>
-                <th className="num">Alert</th>
-                <th className="num">On the way</th>
-                <th className="num">On order</th>
-                <th className="num">Suggest</th>
-                <th className="num">Shops could not get</th>
+                <th>{t('Product')}</th>
+                <th>{t('Branch')}</th>
+                <th className="num">{t('Holds')}</th>
+                <th className="num">{t('Alert')}</th>
+                <th className="num">{t('On the way')}</th>
+                <th className="num">{t('On order')}</th>
+                <th className="num">{t('Suggest')}</th>
+                <th className="num">{t('Shops could not get')}</th>
               </tr>
             </thead>
             <tbody>
@@ -157,7 +167,7 @@ function BuyTab({ me, branchId }: { me: Me; branchId: string }) {
                         type="checkbox"
                         checked={picked.includes(rowKey(r))}
                         onChange={() => toggle(rowKey(r))}
-                        aria-label={`Choose ${r.name} for ${r.branch}`}
+                        aria-label={t('Choose {name} for {branch}', { name: r.name, branch: r.branch })}
                       />
                     </td>
                   )}
@@ -182,9 +192,9 @@ function BuyTab({ me, branchId }: { me: Me; branchId: string }) {
       {canCatalog(me) && list.length > 0 && (
         <p>
           <button className="btn primary" disabled={chosen.length === 0 || draft.isPending} onClick={() => draft.mutate()}>
-            Make a draft order from {chosen.length} chosen
+            {t('Make a draft order from {n} chosen', { n: chosen.length })}
           </button>{' '}
-          <span className="muted small">You will see the draft and can change it before anything is ordered.</span>
+          <span className="muted small">{t('You will see the draft and can change it before anything is ordered.')}</span>
         </p>
       )}
     </section>
@@ -192,6 +202,7 @@ function BuyTab({ me, branchId }: { me: Me; branchId: string }) {
 }
 
 function MoveTab({ which, branchId }: { which: 'sendBack' | 'requestMore'; branchId: string }) {
+  const t = useT();
   const [windowDays, setWindowDays] = useState('30');
   const [slowDays, setSlowDays] = useState('60');
   const [fastDays, setFastDays] = useState('7');
@@ -211,44 +222,50 @@ function MoveTab({ which, branchId }: { which: 'sendBack' | 'requestMore'; branc
     <section className="card">
       <p className="muted small">
         {slow
-          ? 'Shops holding more than they will sell: stock lasts longer than the “slow” days at the recent pace. They would send the extra back to a stock branch, keeping the “keep” days of cover.'
-          : 'Shops that will run out soon: stock lasts the “fast” days or less at the recent pace. They would ask a stock branch for enough to cover the “keep” days. Stock never moves from shop to shop.'}
+          ? t(
+              'Shops holding more than they will sell: stock lasts longer than the “slow” days at the recent pace. They would send the extra back to a stock branch, keeping the “keep” days of cover.',
+            )
+          : t(
+              'Shops that will run out soon: stock lasts the “fast” days or less at the recent pace. They would ask a stock branch for enough to cover the “keep” days. Stock never moves from shop to shop.',
+            )}
       </p>
       <div className="row">
         <label className="field">
-          Pace measured over (days)
+          {t('Pace measured over (days)')}
           <input value={windowDays} onChange={(e) => setWindowDays(e.target.value)} inputMode="numeric" />
         </label>
         {slow ? (
           <label className="field">
-            Slow if it lasts more than (days)
+            {t('Slow if it lasts more than (days)')}
             <input value={slowDays} onChange={(e) => setSlowDays(e.target.value)} inputMode="numeric" />
           </label>
         ) : (
           <label className="field">
-            Fast if it lasts (days) or less
+            {t('Fast if it lasts (days) or less')}
             <input value={fastDays} onChange={(e) => setFastDays(e.target.value)} inputMode="numeric" />
           </label>
         )}
         <label className="field">
-          Keep (days of cover)
+          {t('Keep (days of cover)')}
           <input value={targetDays} onChange={(e) => setTargetDays(e.target.value)} inputMode="numeric" />
         </label>
       </div>
-      {!valid && <p className="banner warn">Each number of days is a whole number from 1 to 365.</p>}
+      {!valid && <p className="banner warn">{t('Each number of days is a whole number from 1 to 365.')}</p>}
       {list.length === 0 ? (
-        <p className="muted">{rows.isLoading ? 'Loading…' : slow ? 'No shop is holding too much.' : 'No shop is about to run out.'}</p>
+        <p className="muted">
+          {rows.isLoading ? t('Loading…') : slow ? t('No shop is holding too much.') : t('No shop is about to run out.')}
+        </p>
       ) : (
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                <th>Product</th>
-                <th>Shop</th>
-                <th className="num">Holds</th>
-                <th className="num">Sells a day</th>
-                <th className="num">Lasts (days)</th>
-                <th className="num">{slow ? 'Send back' : 'Ask for'}</th>
+                <th>{t('Product')}</th>
+                <th>{t('Shop')}</th>
+                <th className="num">{t('Holds')}</th>
+                <th className="num">{t('Sells a day')}</th>
+                <th className="num">{t('Lasts (days)')}</th>
+                <th className="num">{slow ? t('Send back') : t('Ask for')}</th>
               </tr>
             </thead>
             <tbody>
@@ -261,7 +278,7 @@ function MoveTab({ which, branchId }: { which: 'sendBack' | 'requestMore'; branc
                   <td className="num">{qtyText(r.qtyMilli)}</td>
                   <td className="num">{qtyText(r.perDayMilli)}</td>
                   <td className="num">
-                    {r.coverDays === null ? 'no sales' : r.coverDays.toLocaleString('en-US', { maximumFractionDigits: 1 })}
+                    {r.coverDays === null ? t('no sales') : r.coverDays.toLocaleString('en-US', { maximumFractionDigits: 1 })}
                   </td>
                   <td className="num">
                     <strong>{qtyText(r.suggestMilli)}</strong>

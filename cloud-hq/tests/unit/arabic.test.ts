@@ -6,6 +6,7 @@ import {
   FLAG_TEXTS,
   PROBLEM_TEXTS,
   PROBLEM_WORD_TEXTS,
+  ORDER_WORD_TEXTS,
   ROLES,
   RUN_STEPS,
   RUN_WORDS,
@@ -176,6 +177,15 @@ const FROM_LISTS = [
   'Leave',
   'Shifts and holidays',
   ...SCHEDULE_STATUS_TEXTS,
+  // purchasing: an order's states and what each says, the suggestions' tabs
+  'draft',
+  'ordered',
+  'closed',
+  'cancelled',
+  ...ORDER_WORD_TEXTS,
+  'What to buy',
+  'Slow shops',
+  'Fast shops',
   // the words `ago` is made of
   'never',
   'just now',
@@ -208,7 +218,10 @@ describe('the Arabic dictionary', () => {
   });
 
   it('writes every question and sentence the way it ends in English: a full stop where there is one', () => {
-    const odd = Object.entries(AR).filter(([en, ar]) => en.endsWith('.') !== ar.endsWith('.') && !/[:…]$/.test(en) && !en.startsWith(','));
+    // ("No." is the short word for "number" in a column heading, not a sentence)
+    const odd = Object.entries(AR).filter(
+      ([en, ar]) => en.endsWith('.') !== ar.endsWith('.') && !/[:…]$/.test(en) && !en.startsWith(',') && en !== 'No.',
+    );
     expect(odd.map(([en]) => en)).toEqual([]);
   });
 });

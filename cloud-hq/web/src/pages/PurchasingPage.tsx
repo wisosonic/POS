@@ -5,6 +5,7 @@ import { ApiError, get, patch, post, postOnce } from '../lib/api';
 import { ago, milliToQty, minorText, money, orderStatusText, parseMinor, parseQty, qtyText } from '../lib/format';
 import { canCatalog, isAdmin, type Me } from '../lib/session';
 import { useBranches } from './PeoplePage';
+import { tNow, useT } from '../lib/lang';
 
 type OrderLine = {
   id: number;
@@ -39,7 +40,7 @@ type Supplier = { id: number; name: string };
 
 const useSuppliers = () =>
   useQuery({ queryKey: ['suppliers'], queryFn: () => get<{ data: Supplier[] }>('/suppliers').then((r) => r.data) });
-const say = (e: unknown) => (e instanceof ApiError ? e.message : 'That could not be done.');
+const say = (e: unknown) => (e instanceof ApiError ? e.message : tNow('That could not be done.'));
 const pillOf = (s: string) => (s === 'ordered' ? 'ok' : s === 'cancelled' ? 'bad' : '');
 
 /** HQ's orders to suppliers, delivered to stock branches. Anyone on staff reads; the catalog role makes and places orders; paying a supplier is admin only. */
@@ -60,6 +61,7 @@ export function PurchasingPage({ me }: { me: Me }) {
 }
 
 function OrderList({ me, onOpen, onNew }: { me: Me; onOpen: (id: number) => void; onNew: () => void }) {
+  const t = useT();
   const [status, setStatus] = useState('all');
   const orders = useQuery({
     queryKey: ['po-list', status],
@@ -74,17 +76,15 @@ function OrderList({ me, onOpen, onNew }: { me: Me; onOpen: (id: number) => void
   });
   return (
     <div className="stack">
-      <h1>Purchasing</h1>
+      <h1>{t('Purchasing')}</h1>
       {(owed.data ?? []).length > 0 && (
         <section className="card" data-testid="payables">
-          <h2>What HQ owes suppliers</h2>
+          <h2>{t('What HQ owes suppliers')}</h2>
           <ul className="plain">
             {(owed.data ?? []).map((o, i) => (
               <li key={i}>
-                {o.supplier ?? 'No supplier named'}: <strong>{money(o.outstandingMinor, o.currency)}</strong>{' '}
-                <span className="muted small">
-                  on {o.orders} order{o.orders === 1 ? '' : 's'}
-                </span>
+                {o.supplier ?? t('No supplier named')}: <strong>{money(o.outstandingMinor, o.currency)}</strong>{' '}
+                <span className="muted small">{o.orders === 1 ? t('on 1 order') : t('on {n} orders', { n: o.orders })}</span>
               </li>
             ))}
           </ul>
@@ -93,34 +93,34 @@ function OrderList({ me, onOpen, onNew }: { me: Me; onOpen: (id: number) => void
       <section className="card">
         <div className="row">
           <label className="field">
-            Show
+            {t('Show')}
             <select value={status} onChange={(e) => setStatus(e.target.value)}>
-              <option value="all">All orders</option>
-              <option value="draft">Drafts</option>
-              <option value="ordered">Ordered</option>
-              <option value="closed">Closed</option>
-              <option value="cancelled">Cancelled</option>
+              <option value="all">{t('All orders')}</option>
+              <option value="draft">{t('Drafts')}</option>
+              <option value="ordered">{t('Ordered')}</option>
+              <option value="closed">{t('Closed')}</option>
+              <option value="cancelled">{t('Cancelled')}</option>
             </select>
           </label>
           {canCatalog(me) && (
             <button className="btn primary" onClick={onNew}>
-              New order
+              {t('New order')}
             </button>
           )}
         </div>
         {(orders.data ?? []).length === 0 ? (
-          <p className="muted">{orders.isLoading ? 'Loading…' : 'No orders.'}</p>
+          <p className="muted">{orders.isLoading ? t('Loading…') : t('No orders.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>No.</th>
-                  <th>Supplier</th>
-                  <th>State</th>
-                  <th className="num">Lines</th>
-                  <th className="num">Ordered</th>
-                  <th className="num">Still to pay</th>
+                  <th>{t('No.')}</th>
+                  <th>{t('Supplier')}</th>
+                  <th>{t('State')}</th>
+                  <th className="num">{t('Lines')}</th>
+                  <th className="num">{t('Ordered')}</th>
+                  <th className="num">{t('Still to pay')}</th>
                   <th />
                 </tr>
               </thead>
@@ -128,16 +128,16 @@ function OrderList({ me, onOpen, onNew }: { me: Me; onOpen: (id: number) => void
                 {(orders.data ?? []).map((o) => (
                   <tr key={o.id} data-testid="order-row">
                     <td>#{o.id}</td>
-                    <td>{o.supplier ?? <span className="muted">none</span>}</td>
+                    <td>{o.supplier ?? <span className="muted">{t('none')}</span>}</td>
                     <td>
-                      <span className={`pill ${pillOf(o.status)}`}>{o.status}</span>
+                      <span className={`pill ${pillOf(o.status)}`}>{t(o.status)}</span>
                     </td>
                     <td className="num">{o.lines.length}</td>
                     <td className="num">{money(o.orderedMinor, o.currency)}</td>
                     <td className="num">{money(o.outstandingMinor, o.currency)}</td>
                     <td className="actions">
                       <button className="btn" onClick={() => onOpen(o.id)}>
-                        Open
+                        {t('Open')}
                       </button>
                     </td>
                   </tr>
@@ -152,6 +152,7 @@ function OrderList({ me, onOpen, onNew }: { me: Me; onOpen: (id: number) => void
 }
 
 function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () => void; onEdit: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const order = useQuery({ queryKey: ['po', id], queryFn: () => get<Order>(`/purchase-orders/${id}`) });
   const [error, setError] = useState('');
@@ -165,7 +166,9 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
     mutationFn: (what: 'order' | 'cancel' | 'close') => post(`/purchase-orders/${id}/${what}`),
     onSuccess: async (_r, what) => {
       setError('');
-      setNotice(what === 'order' ? 'Placed. Each stock branch is told what to expect.' : what === 'close' ? 'Closed.' : 'Cancelled.');
+      setNotice(
+        what === 'order' ? t('Placed. Each stock branch is told what to expect.') : what === 'close' ? t('Closed.') : t('Cancelled.'),
+      );
       await refresh();
     },
     onError: (e) => {
@@ -186,7 +189,7 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
       setAmount('');
       setNote('');
       setError('');
-      setNotice('The payment is recorded.');
+      setNotice(t('The payment is recorded.'));
       await refresh();
     },
     onError: (e) => {
@@ -195,32 +198,36 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
     },
   });
 
-  if (order.isLoading) return <p className="muted">Loading&hellip;</p>;
-  if (!o) return <p className="banner warn">That order could not be loaded.</p>;
+  if (order.isLoading) return <p className="muted">{t('Loading…')}</p>;
+  if (!o) return <p className="banner warn">{t('That order could not be loaded.')}</p>;
   const edit = canCatalog(me);
   const sure = (what: 'order' | 'cancel' | 'close') => {
     const q =
       what === 'order'
-        ? 'Place this order? The stock branches will expect these goods and it can no longer be changed.'
+        ? t('Place this order? The stock branches will expect these goods and it can no longer be changed.')
         : what === 'close'
-          ? 'Close this order? What has arrived is accepted and the rest is dropped.'
-          : 'Cancel this order?';
+          ? t('Close this order? What has arrived is accepted and the rest is dropped.')
+          : t('Cancel this order?');
     if (window.confirm(q)) step.mutate(what);
   };
   return (
     <div className="stack">
       <p>
         <button className="btn ghost" onClick={onBack}>
-          &larr; All orders
+          {t('← All orders')}
         </button>
       </p>
-      <h1>Order #{o.id}</h1>
+      <h1>{t('Order #{id}', { id: o.id })}</h1>
       <p>
-        <span className={`pill ${pillOf(o.status)}`}>{o.status}</span> <span className="muted">{orderStatusText(o.status)}</span>
+        <span className={`pill ${pillOf(o.status)}`}>{t(o.status)}</span> <span className="muted">{orderStatusText(o.status)}</span>
       </p>
       <p className="muted">
-        {o.supplier ?? 'No supplier named'} · {o.currency} · made {ago(o.createdAt)}
-        {o.orderedAt && ` · placed ${ago(o.orderedAt)}`}
+        {t('{supplier} · {currency} · made {when}', {
+          supplier: o.supplier ?? t('No supplier named'),
+          currency: o.currency,
+          when: ago(o.createdAt),
+        })}
+        {o.orderedAt && ` · ${t('placed {when}', { when: ago(o.orderedAt) })}`}
         {o.note && ` · ${o.note}`}
       </p>
       {error && (
@@ -234,37 +241,37 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
           {o.status === 'draft' && (
             <>
               <button className="btn primary" disabled={step.isPending} onClick={() => sure('order')}>
-                Place the order
+                {t('Place the order')}
               </button>
               <button className="btn" onClick={onEdit}>
-                Change the lines
+                {t('Change the lines')}
               </button>
             </>
           )}
           {o.status === 'ordered' && (
             <button className="btn" disabled={step.isPending} onClick={() => sure('close')}>
-              Close (accept what arrived)
+              {t('Close (accept what arrived)')}
             </button>
           )}
           {(o.status === 'draft' || o.status === 'ordered') && (
             <button className="btn ghost" disabled={step.isPending} onClick={() => sure('cancel')}>
-              Cancel the order
+              {t('Cancel the order')}
             </button>
           )}
         </div>
       )}
       <section className="card">
-        <h2>Lines</h2>
+        <h2>{t('Lines')}</h2>
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                <th>Goes to</th>
-                <th>Product</th>
-                <th className="num">Ordered</th>
-                <th className="num">Arrived</th>
-                <th className="num">Unit cost</th>
-                <th className="num">Value</th>
+                <th>{t('Goes to')}</th>
+                <th>{t('Product')}</th>
+                <th className="num">{t('Ordered')}</th>
+                <th className="num">{t('Arrived')}</th>
+                <th className="num">{t('Unit cost')}</th>
+                <th className="num">{t('Value')}</th>
               </tr>
             </thead>
             <tbody>
@@ -275,7 +282,7 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
                   <td className="num">{qtyText(l.qtyMilli)}</td>
                   <td className="num">
                     {qtyText(l.receivedMilli)}
-                    {l.receivedMilli >= l.qtyMilli && <span className="pill ok"> all</span>}
+                    {l.receivedMilli >= l.qtyMilli && <span className="pill ok"> {t('all')}</span>}
                   </td>
                   <td className="num">{money(l.unitCostMinor, o.currency)}</td>
                   <td className="num">{money(l.valueMinor, o.currency)}</td>
@@ -286,19 +293,19 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
         </div>
         <div className="tiles">
           <div className="tile">
-            <span className="muted">Ordered</span>
+            <span className="muted">{t('Ordered')}</span>
             <strong>{money(o.orderedMinor, o.currency)}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Arrived</span>
+            <span className="muted">{t('Arrived')}</span>
             <strong>{money(o.receivedMinor, o.currency)}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Paid</span>
+            <span className="muted">{t('Paid')}</span>
             <strong>{money(o.paidMinor, o.currency)}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Still to pay</span>
+            <span className="muted">{t('Still to pay')}</span>
             <strong data-testid="outstanding">{money(o.outstandingMinor, o.currency)}</strong>
           </div>
         </div>
@@ -311,19 +318,19 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
             pay.mutate();
           }}
         >
-          <h2>Pay the supplier</h2>
-          <p className="muted small">A payment is recorded once, even if the button is pressed twice. Part payments are fine.</p>
+          <h2>{t('Pay the supplier')}</h2>
+          <p className="muted small">{t('A payment is recorded once, even if the button is pressed twice. Part payments are fine.')}</p>
           <div className="row">
             <label className="field">
-              Amount ({o.currency})
+              {t('Amount ({currency})', { currency: o.currency })}
               <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" autoComplete="off" />
             </label>
             <label className="field grow">
-              Note
+              {t('Note')}
               <input value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" />
             </label>
             <button className="btn primary" type="submit" disabled={pay.isPending || minor === null || minor < 1}>
-              Record the payment
+              {t('Record the payment')}
             </button>
           </div>
         </form>
@@ -335,6 +342,7 @@ function OrderView({ id, me, onBack, onEdit }: { id: number; me: Me; onBack: () 
 type EditLine = { key: number; stockBranchId: string; product: Product; qty: string; cost: string };
 
 function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number) => void; onBack: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const branches = useBranches();
   const suppliers = useSuppliers();
@@ -419,11 +427,11 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
     <div className="stack">
       <p>
         <button className="btn ghost" onClick={onBack}>
-          &larr; Back
+          {t('← Back')}
         </button>
       </p>
-      <h1>{id === undefined ? 'New order' : `Change order #${id}`}</h1>
-      <p className="muted">An order is saved as a draft. Nothing is ordered until you place it.</p>
+      <h1>{id === undefined ? t('New order') : t('Change order #{id}', { id })}</h1>
+      <p className="muted">{t('An order is saved as a draft. Nothing is ordered until you place it.')}</p>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -432,9 +440,9 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
       <section className="card">
         <div className="row">
           <label className="field">
-            Supplier
+            {t('Supplier')}
             <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-              <option value="">No supplier named</option>
+              <option value="">{t('No supplier named')}</option>
               {(suppliers.data ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -443,32 +451,32 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
             </select>
           </label>
           <label className="field">
-            Currency
+            {t('Currency')}
             <select value={currency} onChange={(e) => setCurrency(e.target.value === 'LBP' ? 'LBP' : 'USD')}>
               <option value="USD">USD</option>
               <option value="LBP">LBP</option>
             </select>
           </label>
           <label className="field grow">
-            Note
+            {t('Note')}
             <input value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" />
           </label>
         </div>
       </section>
       <section className="card">
-        <h2>Lines</h2>
+        <h2>{t('Lines')}</h2>
         {stock.length === 0 && (
-          <p className="banner warn">There is no stock branch to deliver to. Add one on the Branches page (kind: Stock).</p>
+          <p className="banner warn">{t('There is no stock branch to deliver to. Add one on the Branches page (kind: Stock).')}</p>
         )}
         {lines.length > 0 && (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Product</th>
-                  <th>Deliver to</th>
-                  <th>Quantity</th>
-                  <th>Unit cost ({currency})</th>
+                  <th>{t('Product')}</th>
+                  <th>{t('Deliver to')}</th>
+                  <th>{t('Quantity')}</th>
+                  <th>{t('Unit cost ({currency})', { currency })}</th>
                   <th />
                 </tr>
               </thead>
@@ -493,7 +501,7 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
                     </td>
                     <td>
                       <input
-                        aria-label={`Quantity of ${l.product.name}`}
+                        aria-label={t('Quantity of {name}', { name: l.product.name })}
                         value={l.qty}
                         onChange={(e) => set(l.key, { qty: e.target.value })}
                         inputMode="decimal"
@@ -502,7 +510,7 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
                     </td>
                     <td>
                       <input
-                        aria-label={`Unit cost of ${l.product.name}`}
+                        aria-label={t('Unit cost of {name}', { name: l.product.name })}
                         value={l.cost}
                         onChange={(e) => set(l.key, { cost: e.target.value })}
                         inputMode="decimal"
@@ -513,9 +521,9 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
                       <button
                         className="link"
                         onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                        aria-label={`Remove ${l.product.name}`}
+                        aria-label={t('Remove {name}', { name: l.product.name })}
                       >
-                        remove
+                        {t('remove')}
                       </button>
                     </td>
                   </tr>
@@ -525,18 +533,18 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
           </div>
         )}
         <label className="field">
-          Add a product (name or barcode)
+          {t('Add a product (name or barcode)')}
           <input value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
         </label>
         {q.trim().length >= 2 && (
           <ul className="plain" data-testid="product-results">
             {(found.data ?? []).length === 0 ? (
-              <li className="muted">{found.isLoading ? 'Searching…' : 'No product found.'}</li>
+              <li className="muted">{found.isLoading ? t('Searching…') : t('No product found.')}</li>
             ) : (
               (found.data ?? []).map((p) => (
                 <li key={p.id}>
-                  <button className="btn" onClick={() => addProduct(p)} aria-label={`Add ${p.name}`}>
-                    Add
+                  <button className="btn" onClick={() => addProduct(p)} aria-label={t('Add {name}', { name: p.name })}>
+                    {t('Add')}
                   </button>{' '}
                   {p.name} <span className="muted small">{p.barcode}</span>
                 </li>
@@ -546,11 +554,11 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
         )}
         <p>
           <button className="btn primary" disabled={save.isPending || !valid} onClick={() => save.mutate()}>
-            Save as a draft
+            {t('Save as a draft')}
           </button>
         </p>
         {!valid && lines.length > 0 && (
-          <p className="muted small">Each line needs a quantity (up to 3 decimals) and a cost that is a plain amount.</p>
+          <p className="muted small">{t('Each line needs a quantity (up to 3 decimals) and a cost that is a plain amount.')}</p>
         )}
       </section>
     </div>

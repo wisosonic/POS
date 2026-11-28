@@ -195,7 +195,8 @@ const ORDER_WORDS: Record<string, string> = {
   closed: 'Closed: what arrived is accepted',
   cancelled: 'Cancelled',
 };
-export const orderStatusText = (s: string): string => ORDER_WORDS[s] ?? s;
+export const orderStatusText = (s: string): string => (ORDER_WORDS[s] ? tNow(ORDER_WORDS[s]) : s);
+export const ORDER_WORD_TEXTS = Object.values(ORDER_WORDS);
 
 /**
  * A stock alert as typed: empty means "never alert", otherwise a whole or decimal number with at most three decimals (the till counts in
