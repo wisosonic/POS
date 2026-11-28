@@ -168,7 +168,7 @@ async function loadContext(): Promise<Ctx> {
     currency,
     amount: currency === 'USD' ? 100_000 : 50_000_000,
   }));
-  const opened = await api('POST', '/registers/open', { terminalId: 'LOAD', openingBalances: opening });
+  const opened = await api('POST', '/registers/open', { openingBalances: opening });
   if (opened.status !== 201) throw new Error(`Could not open the register: ${opened.status} ${opened.text}`);
 
   const products: Product[] = [];
@@ -216,7 +216,8 @@ const pickVariant = (): Variant => {
 /** A sale the way the till would send it: 1 to 6 different products, priced and totalled like the till does, paid in one of six ways. */
 function makeSale(ctx: Ctx, forced?: { product?: Product }) {
   for (;;) {
-    const wanted = forced?.product ? 1 : rand.int(1, 6);
+    // 1 to 6 different products, but never more than exist (the small synthetic database has only 5: asking for 6 looped forever)
+    const wanted = forced?.product ? 1 : rand.int(1, Math.min(6, ctx.products.length));
     const chosen: Product[] = [];
     while (chosen.length < wanted) {
       const p = forced?.product ?? rand.pick(ctx.products);
