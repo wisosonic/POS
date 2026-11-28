@@ -5,6 +5,8 @@
 # Logs: <agent folder>\logs\agent.log
 param(
     [string]$ConfigFile = 'C:\POS\agent\agent.json',
+    # Where the till's own server keeps hardware.json (Settings > Hardware): the agent reads the printer and drawer chosen there.
+    [string]$TillDataDir = 'C:\POS\till',
     [string]$AppDir = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
     [string]$NodeExe = ''
 )
@@ -37,7 +39,7 @@ while ($true) {
     Rotate $err
     Write-Launcher 'starting the print agent'
     $p = Start-Process -FilePath $NodeExe `
-        -ArgumentList @('--import', 'tsx', 'agent/src/cli.ts', 'run', '--config', $ConfigFile) `
+        -ArgumentList @('--import', 'tsx', 'agent/src/cli.ts', 'run', '--config', $ConfigFile, '--data-dir', $TillDataDir) `
         -WorkingDirectory $AppDir `
         -NoNewWindow -PassThru `
         -RedirectStandardOutput $out -RedirectStandardError $err

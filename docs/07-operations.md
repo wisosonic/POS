@@ -66,11 +66,48 @@ Skip this if the receipt printer is on the same PC as the server (the shop as it
 
 1. Install the USB printer in Windows on the till PC as an ordinary local printer, and note its exact name.
 2. As the admin: **Menu → Settings → Tills**, find the till, press **Use a print agent**, then **Agent code**. The page shows the one-time command (valid 30 minutes, works once).
-3. On the till PC, in the project folder (after `npm install`), in a PowerShell opened as Administrator, run: `powershell -ExecutionPolicy Bypass -File till\scripts\windows\install-print-agent.ps1 -Server http://<server address>:3000 -Code XXXXX-XXXXX -Printer "<printer name>"` (add `-DryRun` first to see the steps). It trades the code for the agent's own token, saves it with the printer name in `C:\POS\agent\agent.json` (readable only by administrators and SYSTEM: **keep that file private**, whoever has it can fetch that till's receipts), and registers a startup task "Darwish POS print agent" that starts at boot and restarts the agent if it stops. By hand instead: `npm run print-agent --prefix till/agent -- enrol ...` then `-- run`.
+3. On the till PC, in the project folder (after `npm install`), in a PowerShell opened as Administrator, run: `powershell -ExecutionPolicy Bypass -File till\scripts\windows\install-print-agent.ps1 -Server http://<server address>:3000 -Code XXXXX-XXXXX [-Printer "<printer name>"]` (add `-DryRun` first to see the steps; `-Printer` is optional now: leave it out and choose the printer on the till's **Settings → Hardware** page, see "Hardware on a till PC"; `-TillDataDir` is the folder the till's own server keeps `hardware.json` in, default `C:\POS\till`, and the agent reads that same folder, so start the till's server with `TILL_DATA_DIR=C:\POS\till`). It trades the code for the agent's own token, saves it with the printer name in `C:\POS\agent\agent.json` (readable only by administrators and SYSTEM: **keep that file private**, whoever has it can fetch that till's receipts), and registers a startup task "Darwish POS print agent" that starts at boot and restarts the agent if it stops. By hand instead: `npm run print-agent --prefix till/agent -- enrol ...` then `-- run`.
 4. It keeps retrying if the server is away. If the admin disconnects it (Settings > Tills > Disconnect the agent) it stops for good with a clear message in `C:\POS\agent\logs\launcher.log`; ask for a new code and run the script again. `-Uninstall` removes the task. Logs: `C:\POS\agent\logs\agent.log`.
 5. Settings → Tills shows **Print agent: online** while it is running. Sell something and check the receipt comes out and the drawer opens on the first print.
 
 If the agent is off or the printer PC is down, the till waits about 15 seconds, then offers **Retry** and **Print in browser**; the waiting job is cancelled so it cannot print later on top of a browser print. For an https server with its own certificate, set `NODE_EXTRA_CA_CERTS` to the certificate file on the till PC. **This has not been run against a real printer yet** (see "What has not been run").
+
+### Hardware on a till PC (printer, cash drawer, barcode scanner)
+
+Each till PC has its own **Settings → Hardware** page (admin only, and only on the till PC itself: the hardware is plugged into that PC). It decides how the receipt printer, the cash drawer and the barcode scanner are connected. Design and limits: `docs/19-till-hardware.md`. **A till with nothing set works exactly as before**: the branch server prints through its own printer name and a keyboard scanner needs nothing, so skip all of this for a one-PC shop that already prints.
+
+The choices are saved in `hardware.json` in the till's data folder (`TILL_DATA_DIR`). The print agent reads the printer and drawer from it for every receipt (a change needs no restart); it matters only for a till that prints through its print agent. **Receipts printed by the branch server itself keep using the printer name in Settings → Shop and receipts.**
+
+| | What you can choose | Notes |
+|---|---|---|
+| **Printer** | **USB: a printer installed in Windows** (pick it from the list) · **COM port** (USB-serial, or a Bluetooth printer after pairing it in Windows, which gives it a COM port) · **Network (LAN)**: its address and port (usually 9100) | Most USB printers are the first kind. A COM port needs the speed to match the printer. A network address must be on the shop network (10.x, 172.16 to 31.x, 192.168.x) |
+| **Cash drawer** | **Through the printer** (the drawer cable goes into the printer: choose pin 2 or 5 and the pulse length) · its own **COM port** · **Network** | Pin 2 at 50 ms is what the server always sent. If the drawer does not open, try pin 5, then a longer pulse. The till still decides **when** it opens (a sale that took cash, never a reprint) |
+| **Barcode scanner** | **Keyboard** (USB or Bluetooth: nothing to set up) · **COM port** · **Network** | Set the scanner to end each code with Enter. A serial scan goes the same way a keyboard scan does |
+
+**Not supported:** Bluetooth Low Energy printers, a scanner that connects to the till by itself over the network, printers that do not understand ESC/POS (some printers, for example, ship in their own command set and need an "ESC/POS emulation" setting switched on: check the manual of the model).
+
+**What to find out about any printer model before the day** (the printer model is still an open question, `docs/QUESTIONS.md`): that it speaks ESC/POS; its paper width (80 mm is 42 columns, 58 mm is 32: Settings → Shop and receipts); how it connects (USB, serial, network) and, for serial, its speed (the self-test slip usually prints it); for network, its address (also on the self-test slip: a new printer may have a fixed address on another network that must be changed first); which pin the drawer cable uses; whether the cutter works. Buy the drawer with the printer and check the cable fits its drawer port.
+
+**First-till hardware checklist** (do it once on the real till PC, before the first sale; none of it has been done on real hardware yet):
+
+1. Install the printer in Windows **for all users** (or note its COM port or its network address). Print Windows' own test page, so you know the printer and cable work before the POS is involved.
+2. Open **Settings → Hardware** on that PC as the admin. Choose how the printer is connected, press **Test print** (a slip with a cut must come out), then **Save**.
+3. **Cash drawer:** choose how it is opened, press **Test drawer** (it must pop open). If not, other pin, then a longer pulse. **Save**.
+4. **Scanner:** a keyboard scanner: press **Test scan** and scan a real product. A COM or network scanner: choose it, **Test scan**, scan, **Save**, and look for "Reading the scanner: connected". If nothing is read, check the end-of-line setting and the speed.
+5. Run the read-only check: `npm run check-hardware --prefix till` (set `TILL_DATA_DIR` first if the till's server uses another folder; add `-- --config C:\POS\agent\agent.json` to check the agent file). It passes when every device that is set can be found: the printer is installed, the COM ports exist, the network devices answer. It never prints, never opens the drawer and never reads the scanner: those are the test buttons. **FAIL means do not open the shop like this.**
+6. Sell a real item for cash: the receipt prints, the drawer opens on the first print only, a reprint says DUPLICATE and does not open it, the scan puts the product in the cart.
+7. **Pull the USB cable (or switch the printer off) and sell again.** The sale must still go through and the till must offer Retry or Print in browser. Plug it back in and press Retry. Do the same with the drawer cable.
+8. Restart the PC and check all of it still works without anyone signing in to anything but the till (the print agent starts by itself; the till's server is started by hand for now).
+9. Keep a spare printer and a drawer key at the till.
+
+| Sign | Look at |
+|---|---|
+| Test print says the printer was not found | The Windows name changed or it is not installed for all users; choose it again from the list. For a COM port, the number changes if the device is plugged into another socket |
+| A COM port "cannot be opened" | Another program holds it (a COM port has one user), or the device is unplugged or not paired. Close the other program |
+| The slip prints but the drawer does not open | Pin 2 or 5 and the pulse length; whether the drawer cable is in the printer's drawer port and the drawer is not locked |
+| Characters on the slip are wrong | The receipts are plain English letters on purpose; if even those are wrong, the printer is probably not in ESC/POS mode |
+| The scanner reads but the till does nothing | A COM or network scanner: is it "connected" on the Hardware page? Is the page open on the till PC itself? A keyboard scanner: click away from any text box and scan again |
+| A scanner types the code but without pressing Enter | Set it to add Enter (a carriage return) after each code |
 
 ### The exchange rate
 
@@ -171,10 +208,11 @@ Anything sold after the last backup is not in it. With a nightly backup that is 
 | "The port is held by something that is not ours" in `launcher.log` | Another program uses port 3000. Close it, or change `PORT` in `service.env` |
 | Backup overdue | Backups page; is the USB drive plugged in? is the disk full? |
 | Receipts do not print from the till but do from the browser | The printer must be installed for all users (section 2, The printer) |
+| The printer, drawer or scanner of a till PC does not work | Settings → Hardware on that PC, and `npm run check-hardware --prefix till` (section 2, Hardware on a till PC) |
 | Power cut | The shop keeps its data: every sale is saved in one step before the receipt prints. Buy a UPS anyway: it lets the PC shut down cleanly |
 
 ## What has not been run on a real till PC
 
 The backup, the encryption, the restore drill (run as separate command-line processes), the scheduler's timing rules, the production start with the web app served by the server, and the install script's dry run are all tested. **The install itself (the scheduled task, the SYSTEM account, the printer from that account) has not been run on a real till PC**: do it with `-DryRun` first, and check printing from the server on the day it is installed. The scheduled task is used instead of a Windows service to avoid adding a service wrapper; it behaves the same for the owner (starts at boot, restarts on failure).
 
-**Also not run on real hardware (built and tested with fakes and a real server in tests):** several tills on separate PCs (terminal enrolment, one register each, the device tokens), the **print agent** against a real USB printer, the Windows spooler from the agent and the **cash drawer pulse** (the agent was tested with fake printers; the spooler code is the same as the server's), the agent's startup scripts (`install-print-agent.ps1` and `run-print-agent.ps1` were only parsed and run with `-DryRun`), the ping through a real shop network (and any proxy that blocks short calls), and the reports worker on the shop PC. Do each of these once on the real equipment, with the real printer and a real second till, before the first real day with more than one till.
+**Also not run on real hardware (built and tested with fakes and a real server in tests):** the **Settings → Hardware** page and everything behind it (a Windows printer, a COM port or a network printer; the drawer's pin and pulse; a COM or network scanner; `check-hardware`): only the lists of Windows printers and COM ports and the check itself have run on a real PC, nothing was sent to a real printer, drawer or scanner, and the two PowerShell COM scripts were only parsed (`docs/19`); several tills on separate PCs (terminal enrolment, one register each, the device tokens), the **print agent** against a real USB printer, the Windows spooler from the agent and the **cash drawer pulse** (the agent was tested with fake printers; the spooler code is the same as the server's), the agent's startup scripts (`install-print-agent.ps1` and `run-print-agent.ps1` were only parsed and run with `-DryRun`), the ping through a real shop network (and any proxy that blocks short calls), and the reports worker on the shop PC. Do each of these once on the real equipment, with the real printer and a real second till, before the first real day with more than one till.

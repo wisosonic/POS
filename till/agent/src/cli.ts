@@ -6,6 +6,10 @@
 //                                                        Open http://localhost:8080 ; the branch server's address is set in the till's
 //                                                        Settings (or on the sign-in screen's "Branch server" link).
 //
+// Is this PC's hardware ready for opening day? Read-only (docs/19, docs/07 "Hardware on a till PC"):
+//
+//   npm run check-hardware --prefix till [-- --data-dir <folder>] [-- --config agent.json]
+//
 // The print agent (separate for now):
 //
 //   npm run print-agent -w @pos/till-agent -- enrol --server http://192.168.1.10:3000 --code XXXXX-XXXXX --printer "POS-80" [--config agent.json]
@@ -16,9 +20,10 @@
 // https server with its own certificate, set NODE_EXTRA_CA_CERTS to the certificate file. The token is a secret: keep the file
 // readable only by the person who runs the agent, and never paste it into chat or a ticket.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRefusedError, runAgent } from './agent';
+import { checkHardware } from './check';
 import { createHardwareStore, describePrinter } from './hardware';
 import { createTillServer } from './tillServer';
 import { createConfiguredPrinter } from './transports';
@@ -113,7 +118,21 @@ if (command === 'serve') {
     throw e;
   }
   log('Print agent stopped.');
+} else if (command === 'check') {
+  // Read-only: is the hardware of this PC ready for opening day? Never prints, never pulses a drawer, never reads a scanner.
+  const dir = resolve(arg('data-dir') ?? process.env.TILL_DATA_DIR ?? 'data');
+  const results = await checkHardware({ dir, agentConfig: configPath });
+  console.log(`Hardware of this till PC (settings in ${join(dir, 'hardware.json')})
+`);
+  for (const r of results) console.log(`  ${r.level}  ${r.what}${r.detail ? `: ${r.detail}` : ''}`);
+  const fails = results.filter((r) => r.level === 'FAIL');
+  const warns = results.filter((r) => r.level === 'WARN');
+  console.log(`
+${results.length - fails.length - warns.length} passed, ${warns.length} to look at, ${fails.length} failed.`);
+  if (fails.length) console.log('Do not open the shop until the FAILs are fixed.');
+  console.log('Printing, the drawer and the scanner are tested with the buttons on the Settings > Hardware page of the till.');
+  process.exitCode = fails.length ? 1 : 0;
 } else {
-  console.error('Usage: serve | enrol | run  (see the comment at the top of till/agent/src/cli.ts)');
+  console.error('Usage: serve | enrol | run | check  (see the comment at the top of till/agent/src/cli.ts)');
   process.exit(1);
 }

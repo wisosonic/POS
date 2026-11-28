@@ -2,10 +2,13 @@
 # itself when Windows starts and starts again if it stops. Skip this if the server and the printer are on the same PC.
 # Run it once, in a PowerShell window opened as Administrator, on the till PC, after `npm install`:
 #
-#   powershell -ExecutionPolicy Bypass -File scripts\windows\install-print-agent.ps1 -Server http://192.168.1.10:3000 -Code XXXXX-XXXXX -Printer "POS-80"
+#   powershell -ExecutionPolicy Bypass -File scripts\windows\install-print-agent.ps1 -Server http://192.168.1.10:3000 -Code XXXXX-XXXXX [-Printer "POS-80"]
 #
 # Where the code comes from: Menu > Settings > Tills, press "Use a print agent" on this till, then "Agent code" (valid 30 minutes,
-# works once). -Printer is the printer's exact name in Windows (Printers and scanners). It must be installed for ALL users.
+# works once). -Printer is optional: the printer's exact name in Windows (Printers and scanners; installed for ALL users). Without it,
+# choose the printer on the till's Settings > Hardware page (a Windows printer, a COM port or the network): the agent reads that choice
+# again for every receipt. -TillDataDir is the folder the till's own server keeps its settings in (hardware.json) and the agent reads the
+# SAME folder (default C:\POS\till): start the till's server with TILL_DATA_DIR set to it, or the page and the agent will not see each other.
 #
 # -DryRun    shows every step and changes nothing
 # -Uninstall removes the startup task (the agent file with its token is left; delete C:\POS\agent to remove it too)
@@ -17,7 +20,8 @@ param(
     [string]$DataDir = 'C:\POS\agent',
     [string]$Server,
     [string]$Code,
-    [string]$Printer,
+    [string]$Printer = '',
+    [string]$TillDataDir = 'C:\POS\till',
     [switch]$Uninstall,
     [switch]$DryRun
 )
@@ -64,8 +68,8 @@ if (-not (Test-Path (Join-Path $InstallDir 'node_modules'))) { throw "Run 'npm i
 
 $haveConfig = Test-Path $ConfigFile
 if (-not $haveConfig) {
-    if (-not $Server -or -not $Code -or -not $Printer) {
-        throw 'The first time, give -Server (the POS server address), -Code (from Settings > Tills > Agent code) and -Printer (its name in Windows).'
+    if (-not $Server -or -not $Code) {
+        throw 'The first time, give -Server (the POS server address) and -Code (from Settings > Tills > Agent code). -Printer (its name in Windows) is optional: you can choose the printer on the till Hardware page.'
     }
     if ($Server -notmatch '^https?://') { throw "-Server must start with http:// or https:// (got '$Server')." }
     if ($Code -notmatch '^[A-Za-z0-9]{5}-?[A-Za-z0-9]{5}$') { throw "-Code looks wrong. It is ten letters and digits, like XXXXX-XXXXX (got '$Code')." }
@@ -75,11 +79,13 @@ if (-not $haveConfig) {
 
 # ---------------------------------------------------------------- enrol (the code becomes the agent's own token)
 if (-not $haveConfig) {
-    Step "Enrolling this PC as the print agent for $Server (printer '$Printer')" {
+    Step "Enrolling this PC as the print agent for $Server (Windows printer name: '$Printer', empty = choose it on the Hardware page)" {
         New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
         Push-Location $InstallDir
         try {
-            & $node.Source --import tsx agent/src/cli.ts enrol --server $Server --code $Code --printer $Printer --config $ConfigFile
+            $enrolArgs = @('--import', 'tsx', 'agent/src/cli.ts', 'enrol', '--server', $Server, '--code', $Code, '--config', $ConfigFile)
+            if ($Printer) { $enrolArgs += @('--printer', $Printer) }
+            & $node.Source @enrolArgs
             if ($LASTEXITCODE -ne 0) { throw 'Enrolment failed (see the message above). Nothing was installed.' }
         } finally { Pop-Location }
         # The file holds the agent's token: only administrators and the agent itself (SYSTEM) may read it.
@@ -91,7 +97,7 @@ if (-not $haveConfig) {
 $launcher = Join-Path $InstallDir 'scripts\windows\run-print-agent.ps1'
 Step "Registering the startup task '$TaskName'" {
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-        -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$launcher`" -ConfigFile `"$ConfigFile`" -AppDir `"$InstallDir`" -NodeExe `"$($node.Source)`""
+        -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$launcher`" -ConfigFile `"$ConfigFile`" -TillDataDir `"$TillDataDir`" -AppDir `"$InstallDir`" -NodeExe `"$($node.Source)`""
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `

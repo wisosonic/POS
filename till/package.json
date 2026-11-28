@@ -21,7 +21,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "serve": "npm run serve -w @pos/till-agent"
+    "serve": "npm run serve -w @pos/till-agent",
+    "check-hardware": "npm run check-hardware -w @pos/till-agent --"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
