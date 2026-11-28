@@ -1,7 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { LanguageSwitch } from './components/LanguageSwitch';
 import { post } from './lib/api';
+import { roleWord } from './lib/format';
+import { useT } from './lib/lang';
 import { canPayroll, clearSession, getMe, isAdmin, setSession, type Me } from './lib/session';
 import { AttendancePage } from './pages/AttendancePage';
 import { BackupsPage } from './pages/BackupsPage';
@@ -21,6 +24,7 @@ import { SchedulePage } from './pages/SchedulePage';
 import { StaffPage } from './pages/StaffPage';
 
 export function App() {
+  const t = useT();
   const [me, setMe] = useState<Me | null>(() => getMe());
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -66,30 +70,31 @@ export function App() {
 
   return (
     <div className="shell">
-      <nav className="side" aria-label="Main">
-        <div className="brand">HQ</div>
+      <nav className="side" aria-label={t('Main')}>
+        <div className="brand">{t('HQ')}</div>
         <NavLink to="/" end>
-          Overview
+          {t('Overview')}
         </NavLink>
-        <NavLink to="/branches">Branches</NavLink>
-        <NavLink to="/catalog">Catalog</NavLink>
-        <NavLink to="/customers">Customers</NavLink>
-        <NavLink to="/purchasing">Purchasing</NavLink>
-        <NavLink to="/restock">Stock suggestions</NavLink>
-        <NavLink to="/people">People</NavLink>
-        <NavLink to="/attendance">Attendance</NavLink>
-        <NavLink to="/schedule">Schedule</NavLink>
-        {canPayroll(me) && <NavLink to="/payroll">Payroll</NavLink>}
-        {canPayroll(me) && <NavLink to="/pay-setup">Pay setup</NavLink>}
-        {isAdmin(me) && <NavLink to="/backups">Backups</NavLink>}
-        {isAdmin(me) && <NavLink to="/staff">Staff</NavLink>}
+        <NavLink to="/branches">{t('Branches')}</NavLink>
+        <NavLink to="/catalog">{t('Catalog')}</NavLink>
+        <NavLink to="/customers">{t('Customers')}</NavLink>
+        <NavLink to="/purchasing">{t('Purchasing')}</NavLink>
+        <NavLink to="/restock">{t('Stock suggestions')}</NavLink>
+        <NavLink to="/people">{t('People')}</NavLink>
+        <NavLink to="/attendance">{t('Attendance')}</NavLink>
+        <NavLink to="/schedule">{t('Schedule')}</NavLink>
+        {canPayroll(me) && <NavLink to="/payroll">{t('Payroll')}</NavLink>}
+        {canPayroll(me) && <NavLink to="/pay-setup">{t('Pay setup')}</NavLink>}
+        {isAdmin(me) && <NavLink to="/backups">{t('Backups')}</NavLink>}
+        {isAdmin(me) && <NavLink to="/staff">{t('Staff')}</NavLink>}
         <div className="spacer" />
         <div className="who">
           {me.name}
-          <span className="muted"> · {me.role}</span>
+          <span className="muted"> · {roleWord(me.role)}</span>
         </div>
+        <LanguageSwitch />
         <button className="btn ghost" onClick={() => void signOut()}>
-          Sign out
+          {t('Sign out')}
         </button>
       </nav>
       <main className="page">

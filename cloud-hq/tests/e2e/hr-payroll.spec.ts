@@ -149,4 +149,17 @@ test('the employee chooses a password and sees only their own payslip and attend
   // the payroll page is not reachable by address either
   await page.goto('/payroll');
   await expect(page.getByRole('heading', { name: 'Hello, Lina Khoury' })).toBeVisible();
+
+  // in Arabic the page turns right to left, and the payslip HQ makes for printing is in Arabic too
+  await page.getByRole('button', { name: 'العربية' }).click();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByRole('heading', { name: 'مرحباً Lina Khoury' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'قسائم رواتبي' })).toBeVisible();
+  const [slip] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'افتح للطباعة' }).click()]);
+  await slip.waitForLoadState();
+  await expect(slip.locator('html')).toHaveAttribute('lang', 'ar');
+  await expect(slip.locator('html')).toHaveAttribute('dir', 'rtl');
+  await slip.close();
+  await page.getByRole('button', { name: 'English' }).click();
+  await expect(page.getByRole('heading', { name: 'Hello, Lina Khoury' })).toBeVisible();
 });

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError, get, post } from '../lib/api';
 import { ago } from '../lib/format';
+import { useT } from '../lib/lang';
 
 type Status = {
   configured: boolean;
@@ -18,6 +19,7 @@ type Status = {
 const mb = (bytes: number) => `${(bytes / 1_048_576).toFixed(1)} MB`;
 
 export function BackupsPage() {
+  const t = useT();
   const queryClient = useQueryClient();
   const status = useQuery({ queryKey: ['backups'], queryFn: () => get<Status>('/backups') });
   const [message, setMessage] = useState('');
@@ -26,7 +28,11 @@ export function BackupsPage() {
     mutationFn: () => post<{ file: string; copyError: string | null }>('/backups'),
     onSuccess: async (r) => {
       setError('');
-      setMessage(r.copyError ? `Backup made (${r.file}), but the second copy failed: ${r.copyError}` : `Backup made: ${r.file}`);
+      setMessage(
+        r.copyError
+          ? t('Backup made ({file}), but the second copy failed: {error}', { file: r.file, error: r.copyError })
+          : t('Backup made: {file}', { file: r.file }),
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['backups'] }),
         queryClient.invalidateQueries({ queryKey: ['health'] }),
@@ -34,14 +40,14 @@ export function BackupsPage() {
     },
     onError: (e) => {
       setMessage('');
-      setError(e instanceof ApiError ? e.message : 'The backup failed.');
+      setError(e instanceof ApiError ? e.message : t('The backup failed.'));
     },
   });
   const s = status.data;
 
   return (
     <div className="stack">
-      <h1>Backups</h1>
+      <h1>{t('Backups')}</h1>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -50,37 +56,41 @@ export function BackupsPage() {
       {message && <div className="banner ok">{message}</div>}
       {s && !s.configured && (
         <div className="banner warn">
-          HQ is not making backups. Set <code>BACKUP_DIR</code> (and <code>BACKUP_COPY_DIR</code> for a second place) in HQ&rsquo;s settings
-          file, then restart it.
+          {t('HQ is not making backups. Set BACKUP_DIR (and BACKUP_COPY_DIR for a second place) in HQ’s settings file, then restart it.')}
         </div>
       )}
       {s && (
         <section className="card">
           <p>
-            Last backup: <strong>{ago(s.lastBackupAt)}</strong>
-            {s.stale && <span className="pill bad"> overdue</span>}
+            {t('Last backup:')} <strong>{ago(s.lastBackupAt)}</strong>
+            {s.stale && <span className="pill bad"> {t('overdue')}</span>}
           </p>
           <p className="muted">
-            Made every day from {s.at}, keeping the newest {s.keep}. {s.encrypted ? 'Encrypted.' : 'NOT encrypted: set BACKUP_PASSPHRASE.'}{' '}
-            {s.hasSecondCopy ? 'Copied to a second place.' : 'No second copy: a backup on the same disk does not survive the disk failing.'}
+            {t('Made every day from {at}, keeping the newest {keep}.', { at: s.at, keep: s.keep })}{' '}
+            {s.encrypted ? t('Encrypted.') : t('NOT encrypted: set BACKUP_PASSPHRASE.')}{' '}
+            {s.hasSecondCopy
+              ? t('Copied to a second place.')
+              : t('No second copy: a backup on the same disk does not survive the disk failing.')}
           </p>
-          {s.lastRun && !s.lastRun.ok && <p className="banner warn">The last attempt failed: {s.lastRun.error}</p>}
+          {s.lastRun && !s.lastRun.ok && (
+            <p className="banner warn">{t('The last attempt failed: {error}', { error: s.lastRun.error ?? '' })}</p>
+          )}
           <button className="btn primary" onClick={() => now.mutate()} disabled={now.isPending || !s.configured}>
-            {now.isPending ? 'Backing up…' : 'Back up now'}
+            {now.isPending ? t('Backing up…') : t('Back up now')}
           </button>
-          <p className="muted small">It is safe while HQ is working. To restore, stop HQ and use the restore command (docs/17).</p>
+          <p className="muted small">{t('It is safe while HQ is working. To restore, stop HQ and use the restore command (docs/17).')}</p>
         </section>
       )}
       {s && s.files.length > 0 && (
         <section className="card">
-          <h2>Backups on disk</h2>
+          <h2>{t('Backups on disk')}</h2>
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>File</th>
-                  <th>Made</th>
-                  <th className="num">Size</th>
+                  <th>{t('File')}</th>
+                  <th>{t('Made')}</th>
+                  <th className="num">{t('Size')}</th>
                 </tr>
               </thead>
               <tbody>

@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { get } from '../lib/api';
-import { ago, lbp, problemText } from '../lib/format';
+import { ago, lbp, problemText, problemWord } from '../lib/format';
+import { useT } from '../lib/lang';
 
 type Health = {
   status: 'ok' | 'attention';
@@ -25,26 +26,27 @@ type Overview = {
 
 /** The owner's morning page: is everything fine, and what did the chain sell today (what the branches have sent so far). */
 export function OverviewPage() {
+  const t = useT();
   const health = useQuery({ queryKey: ['health'], queryFn: () => get<Health>('/monitoring/branches'), refetchInterval: 60_000 });
   const today = useQuery({ queryKey: ['overview'], queryFn: () => get<Overview>('/reports/overview'), refetchInterval: 60_000 });
 
   const h = health.data;
-  const t = today.data;
+  const totals = today.data;
   const problems = (h?.branches ?? []).filter((b) => b.problems.length > 0);
-  const figures = new Map((t?.branches ?? []).map((b) => [b.branchId, b]));
+  const figures = new Map((totals?.branches ?? []).map((b) => [b.branchId, b]));
 
   return (
     <div className="stack">
-      <h1>The chain today</h1>
+      <h1>{t('The chain today')}</h1>
 
       {health.isError && (
         <div className="banner warn" role="alert">
-          The chain&rsquo;s health could not be read.
+          {t('The chain’s health could not be read.')}
         </div>
       )}
       {h && (
-        <section className={`status ${h.status}`} aria-label="Health" data-testid="health">
-          <strong>{h.status === 'ok' ? 'Everything is fine.' : 'Something needs a look.'}</strong>
+        <section className={`status ${h.status}`} aria-label={t('Health')} data-testid="health">
+          <strong>{h.status === 'ok' ? t('Everything is fine.') : t('Something needs a look.')}</strong>
           {h.status !== 'ok' && (
             <ul>
               {problems.map((b) => (
@@ -54,7 +56,7 @@ export function OverviewPage() {
               ))}
               {h.backup.problem && (
                 <li>
-                  <strong>Backup</strong>: {problemText(h.backup.problem)}
+                  <strong>{t('Backup')}</strong>: {problemText(h.backup.problem)}
                 </li>
               )}
             </ul>
@@ -62,44 +64,44 @@ export function OverviewPage() {
         </section>
       )}
 
-      {t && (
+      {totals && (
         <div className="tiles">
           <div className="tile">
-            <span className="muted">Sales</span>
-            <strong>{t.totals.count.toLocaleString('en-US')}</strong>
+            <span className="muted">{t('Sales')}</span>
+            <strong>{totals.totals.count.toLocaleString('en-US')}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Net sales</span>
-            <strong>{lbp(t.totals.netLbp)}</strong>
+            <span className="muted">{t('Net sales')}</span>
+            <strong>{lbp(totals.totals.netLbp)}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Returns</span>
-            <strong>{lbp(t.totals.returnedLbp)}</strong>
+            <span className="muted">{t('Returns')}</span>
+            <strong>{lbp(totals.totals.returnedLbp)}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Profit</span>
-            <strong>{lbp(t.totals.profitLbp)}</strong>
+            <span className="muted">{t('Profit')}</span>
+            <strong>{lbp(totals.totals.profitLbp)}</strong>
           </div>
         </div>
       )}
 
       <section className="card">
-        <h2>Branches</h2>
+        <h2>{t('Branches')}</h2>
         {health.isLoading ? (
-          <p className="muted">Loading&hellip;</p>
+          <p className="muted">{t('Loading…')}</p>
         ) : (h?.branches.length ?? 0) === 0 ? (
-          <p className="muted">No branches yet. Add one under Branches.</p>
+          <p className="muted">{t('No branches yet. Add one under Branches.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Branch</th>
-                  <th>State</th>
-                  <th>Last heard</th>
-                  <th className="num">Sales today</th>
-                  <th className="num">Net today</th>
-                  <th className="num">Open tills</th>
+                  <th>{t('Branch')}</th>
+                  <th>{t('State')}</th>
+                  <th>{t('Last heard')}</th>
+                  <th className="num">{t('Sales today')}</th>
+                  <th className="num">{t('Net today')}</th>
+                  <th className="num">{t('Open tills')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -109,15 +111,15 @@ export function OverviewPage() {
                     <tr key={b.id} data-testid="branch-row">
                       <td>
                         <strong>{b.name}</strong> <span className="muted">{b.code}</span>
-                        <div className="muted small">{b.kind === 'stock' ? 'Stock branch (warehouse)' : 'Shop'}</div>
+                        <div className="muted small">{b.kind === 'stock' ? t('Stock branch (warehouse)') : t('Shop')}</div>
                       </td>
                       <td>
                         {b.problems.length === 0 ? (
-                          <span className="pill ok">Fine</span>
+                          <span className="pill ok">{t('Fine')}</span>
                         ) : (
                           b.problems.map((p) => (
                             <span key={p} className="pill bad" title={problemText(p)}>
-                              {p.replace(/_/g, ' ').toLowerCase()}
+                              {problemWord(p)}
                             </span>
                           ))
                         )}
@@ -134,22 +136,22 @@ export function OverviewPage() {
           </div>
         )}
         <p className="muted small">
-          Figures are what each branch has sent so far today, in Beirut time. A branch that is not heard from may be behind.
+          {t('Figures are what each branch has sent so far today, in Beirut time. A branch that is not heard from may be behind.')}
         </p>
       </section>
 
       {h && (
         <section className="card">
-          <h2>Backup</h2>
+          <h2>{t('Backup')}</h2>
           <p>
             {h.backup.configured ? (
               <>
-                Last backup <strong>{ago(h.backup.lastBackupAt)}</strong>
-                {h.backup.encrypted ? ', encrypted' : ', not encrypted'}
-                {h.backup.hasSecondCopy ? ', with a second copy.' : ', with no second copy.'}
+                {t('Last backup')} <strong>{ago(h.backup.lastBackupAt)}</strong>
+                {h.backup.encrypted ? t(', encrypted') : t(', not encrypted')}
+                {h.backup.hasSecondCopy ? t(', with a second copy.') : t(', with no second copy.')}
               </>
             ) : (
-              'HQ is not making backups.'
+              t('HQ is not making backups.')
             )}
           </p>
         </section>

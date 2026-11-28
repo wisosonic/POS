@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ApiError, get, patch, post } from '../lib/api';
 import { ago } from '../lib/format';
+import { useT } from '../lib/lang';
 import { isAdmin, type Me } from '../lib/session';
 
 type Branch = {
@@ -18,6 +19,7 @@ type Issued = { branchName: string; code: string; expiresAt: string };
 
 /** The one-time code lives only in this component's state: it is shown once and gone when the page is left, as HQ keeps only its hash. */
 export function BranchesPage({ me }: { me: Me }) {
+  const t = useT();
   const admin = isAdmin(me);
   const queryClient = useQueryClient();
   const list = useQuery({ queryKey: ['branches'], queryFn: () => get<{ data: Branch[] }>('/branches').then((r) => r.data) });
@@ -39,7 +41,7 @@ export function BranchesPage({ me }: { me: Me }) {
       setError('');
       await refresh();
     },
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'The branch could not be added.'),
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('The branch could not be added.')),
   });
   const newCode = useMutation({
     mutationFn: (b: Branch) => post<{ enrolCode: string; expiresAt: string }>(`/branches/${b.id}/enrol-code`).then((r) => ({ b, r })),
@@ -48,12 +50,12 @@ export function BranchesPage({ me }: { me: Me }) {
       setError('');
       await refresh();
     },
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'A new code could not be made.'),
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('A new code could not be made.')),
   });
   const toggle = useMutation({
     mutationFn: (b: Branch) => patch(`/branches/${b.id}`, { active: !b.active }),
     onSuccess: () => refresh(),
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'The branch could not be changed.'),
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('The branch could not be changed.')),
   });
 
   function submit(e: FormEvent) {
@@ -63,7 +65,7 @@ export function BranchesPage({ me }: { me: Me }) {
 
   return (
     <div className="stack">
-      <h1>Branches</h1>
+      <h1>{t('Branches')}</h1>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -72,30 +74,32 @@ export function BranchesPage({ me }: { me: Me }) {
 
       {issued && (
         <section className="card highlight" data-testid="enrol-code">
-          <h2>One-time code for {issued.branchName}</h2>
+          <h2>{t('One-time code for {name}', { name: issued.branchName })}</h2>
           <p className="code">{issued.code}</p>
           <p>
-            Type it at the branch (Settings &rarr; Branch server) together with HQ&rsquo;s address. It works once, until{' '}
-            {new Date(issued.expiresAt).toLocaleString()}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.
+            {t(
+              'Type it at the branch (Settings → Branch server) together with HQ’s address. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.',
+              { date: new Date(issued.expiresAt).toLocaleString() },
+            )}
           </p>
           <button className="btn" onClick={() => setIssued(null)}>
-            I have it
+            {t('I have it')}
           </button>
         </section>
       )}
 
       <section className="card">
         {list.isLoading ? (
-          <p className="muted">Loading&hellip;</p>
+          <p className="muted">{t('Loading…')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Branch</th>
-                  <th>Kind</th>
-                  <th>State</th>
-                  <th>Last heard</th>
+                  <th>{t('Branch')}</th>
+                  <th>{t('Kind')}</th>
+                  <th>{t('State')}</th>
+                  <th>{t('Last heard')}</th>
                   {admin && <th />}
                 </tr>
               </thead>
@@ -105,16 +109,16 @@ export function BranchesPage({ me }: { me: Me }) {
                     <td>
                       <strong>{b.name}</strong> <span className="muted">{b.code}</span>
                     </td>
-                    <td>{b.kind === 'stock' ? 'Stock (warehouse)' : 'Shop'}</td>
+                    <td>{b.kind === 'stock' ? t('Stock (warehouse)') : t('Shop')}</td>
                     <td>
                       {!b.active ? (
-                        <span className="pill bad">closed</span>
+                        <span className="pill bad">{t('closed')}</span>
                       ) : b.connected ? (
-                        <span className="pill ok">connected</span>
+                        <span className="pill ok">{t('connected')}</span>
                       ) : b.enrolPending ? (
-                        <span className="pill">waiting for its code</span>
+                        <span className="pill">{t('waiting for its code')}</span>
                       ) : (
-                        <span className="pill bad">not connected</span>
+                        <span className="pill bad">{t('not connected')}</span>
                       )}
                     </td>
                     <td>{b.connected ? ago(b.lastSeenAt) : '—'}</td>
@@ -122,11 +126,11 @@ export function BranchesPage({ me }: { me: Me }) {
                       <td className="actions">
                         {!b.connected && b.active && (
                           <button className="btn" onClick={() => newCode.mutate(b)} disabled={newCode.isPending}>
-                            New code
+                            {t('New code')}
                           </button>
                         )}
                         <button className="btn ghost" onClick={() => toggle.mutate(b)} disabled={toggle.isPending}>
-                          {b.active ? 'Close' : 'Reopen'}
+                          {b.active ? t('Close') : t('Reopen')}
                         </button>
                       </td>
                     )}
@@ -134,38 +138,38 @@ export function BranchesPage({ me }: { me: Me }) {
                 ))}
               </tbody>
             </table>
-            {(list.data ?? []).length === 0 && <p className="muted">No branches yet.</p>}
+            {(list.data ?? []).length === 0 && <p className="muted">{t('No branches yet.')}</p>}
           </div>
         )}
       </section>
 
       {admin ? (
         <form className="card" onSubmit={submit}>
-          <h2>Add a branch</h2>
+          <h2>{t('Add a branch')}</h2>
           <div className="row">
             <label className="field">
-              Short code (1 to 8 letters or digits)
+              {t('Short code (1 to 8 letters or digits)')}
               <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} />
             </label>
             <label className="field grow">
-              Name
+              {t('Name')}
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
             </label>
             <label className="field">
-              Kind
+              {t('Kind')}
               <select value={kind} onChange={(e) => setKind(e.target.value as 'sale' | 'stock')}>
-                <option value="sale">Shop (has tills)</option>
-                <option value="stock">Stock (warehouse, no tills)</option>
+                <option value="sale">{t('Shop (has tills)')}</option>
+                <option value="stock">{t('Stock (warehouse, no tills)')}</option>
               </select>
             </label>
           </div>
-          <p className="muted small">The kind cannot be changed once the branch has connected.</p>
+          <p className="muted small">{t('The kind cannot be changed once the branch has connected.')}</p>
           <button className="btn primary" type="submit" disabled={create.isPending || code.trim() === '' || name.trim() === ''}>
-            Add and make its code
+            {t('Add and make its code')}
           </button>
         </form>
       ) : (
-        <p className="muted">Only an admin adds or closes branches.</p>
+        <p className="muted">{t('Only an admin adds or closes branches.')}</p>
       )}
     </div>
   );

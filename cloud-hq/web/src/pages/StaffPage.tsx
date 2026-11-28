@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ApiError, get, patch, post } from '../lib/api';
 import { ago, ROLES } from '../lib/format';
+import { useT } from '../lib/lang';
 import type { Me } from '../lib/session';
 
 type User = {
@@ -16,6 +17,7 @@ type User = {
 
 /** HQ's own accounts. A new account gets a password the admin chooses; the person must replace it at first sign-in. */
 export function StaffPage({ me }: { me: Me }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const list = useQuery({ queryKey: ['staff'], queryFn: () => get<{ data: User[] }>('/users').then((r) => r.data) });
   const [error, setError] = useState('');
@@ -27,13 +29,15 @@ export function StaffPage({ me }: { me: Me }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['staff'] });
   const fail = (e: unknown) => {
     setNotice('');
-    setError(e instanceof ApiError ? e.message : 'That could not be done.');
+    setError(e instanceof ApiError ? e.message : t('That could not be done.'));
   };
 
   const create = useMutation({
     mutationFn: () => post('/users', { username: username.trim(), name: name.trim(), role, password }),
     onSuccess: async () => {
-      setNotice(`Account made for ${name.trim()}. Give them the temporary password; they choose their own when they sign in.`);
+      setNotice(
+        t('Account made for {name}. Give them the temporary password; they choose their own when they sign in.', { name: name.trim() }),
+      );
       setError('');
       setUsername('');
       setName('');
@@ -56,7 +60,7 @@ export function StaffPage({ me }: { me: Me }) {
     mutationFn: ({ u, pw }: { u: User; pw: string }) => post(`/users/${u.id}/password`, { password: pw }),
     onSuccess: (_r, v) => {
       setError('');
-      setNotice(`New temporary password set for ${v.u.name}. They must choose their own at next sign-in.`);
+      setNotice(t('New temporary password set for {name}. They must choose their own at next sign-in.', { name: v.u.name }));
       return refresh();
     },
     onError: fail,
@@ -67,13 +71,15 @@ export function StaffPage({ me }: { me: Me }) {
     create.mutate();
   }
   function askReset(u: User) {
-    const pw = window.prompt(`A temporary password for ${u.name} (at least 12 characters). They must choose their own after it.`);
+    const pw = window.prompt(
+      t('A temporary password for {name} (at least 12 characters). They must choose their own after it.', { name: u.name }),
+    );
     if (pw) reset.mutate({ u, pw });
   }
 
   return (
     <div className="stack">
-      <h1>Staff</h1>
+      <h1>{t('Staff')}</h1>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -82,15 +88,15 @@ export function StaffPage({ me }: { me: Me }) {
       {notice && <div className="banner ok">{notice}</div>}
       <section className="card">
         {list.isLoading ? (
-          <p className="muted">Loading&hellip;</p>
+          <p className="muted">{t('Loading…')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th>Role</th>
-                  <th>Last sign-in</th>
+                  <th>{t('Name')}</th>
+                  <th>{t('Role')}</th>
+                  <th>{t('Last sign-in')}</th>
                   <th />
                 </tr>
               </thead>
@@ -101,19 +107,19 @@ export function StaffPage({ me }: { me: Me }) {
                     <tr key={u.id} className={u.active ? '' : 'off'} data-testid="staff-row">
                       <td>
                         <strong>{u.name}</strong> <span className="muted">{u.username}</span>
-                        {u.mustResetPassword && <span className="pill"> temporary password</span>}
-                        {!u.active && <span className="pill bad"> closed</span>}
+                        {u.mustResetPassword && <span className="pill"> {t('temporary password')}</span>}
+                        {!u.active && <span className="pill bad"> {t('closed')}</span>}
                       </td>
                       <td>
                         <select
                           value={u.role}
                           onChange={(e) => changeRole.mutate({ u, to: e.target.value })}
                           disabled={u.username === me.username}
-                          aria-label={`Role of ${u.name}`}
+                          aria-label={t('Role of {name}', { name: u.name })}
                         >
                           {ROLES.map((r) => (
                             <option key={r.value} value={r.value}>
-                              {r.label}
+                              {t(r.label)}
                             </option>
                           ))}
                         </select>
@@ -121,11 +127,11 @@ export function StaffPage({ me }: { me: Me }) {
                       <td>{ago(u.lastLoginAt)}</td>
                       <td className="actions">
                         <button className="btn" onClick={() => askReset(u)}>
-                          New password
+                          {t('New password')}
                         </button>
                         {u.username !== me.username && (
                           <button className="btn ghost" onClick={() => setActive.mutate(u)}>
-                            {u.active ? 'Close account' : 'Reopen'}
+                            {u.active ? t('Close account') : t('Reopen')}
                           </button>
                         )}
                       </td>
@@ -138,30 +144,30 @@ export function StaffPage({ me }: { me: Me }) {
       </section>
 
       <form className="card" onSubmit={submit}>
-        <h2>Add a person</h2>
+        <h2>{t('Add a person')}</h2>
         <div className="row">
           <label className="field">
-            Name to sign in with
+            {t('Name to sign in with')}
             <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" />
           </label>
           <label className="field grow">
-            Full name
+            {t('Full name')}
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
           </label>
           <label className="field">
-            Role
+            {t('Role')}
             <select value={role} onChange={(e) => setRole(e.target.value)}>
               {ROLES.map((r) => (
                 <option key={r.value} value={r.value}>
-                  {r.label}
+                  {t(r.label)}
                 </option>
               ))}
             </select>
           </label>
         </div>
-        <p className="muted small">{ROLES.find((r) => r.value === role)?.note}.</p>
+        <p className="muted small">{t(ROLES.find((r) => r.value === role)?.note ?? '')}.</p>
         <label className="field">
-          Temporary password (at least 12 characters)
+          {t('Temporary password (at least 12 characters)')}
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
         </label>
         <button
@@ -169,7 +175,7 @@ export function StaffPage({ me }: { me: Me }) {
           type="submit"
           disabled={create.isPending || username.trim() === '' || name.trim() === '' || password.length < 12}
         >
-          Add
+          {t('Add')}
         </button>
       </form>
     </div>
