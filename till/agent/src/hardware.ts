@@ -14,7 +14,23 @@ export type PrinterConfig =
   /** A network printer: raw bytes to a TCP port (9100 by default). */
   | { transport: 'lan'; host: string; port: number };
 
-export type HardwareConfig = { printer: PrinterConfig | null };
+/**
+ * How the cash drawer is opened. The server decides WHEN (the first print of a sale that took cash, never a reprint); this is only how.
+ * The pulse is the ESC/POS command `ESC p pin on off`: `pin` is the printer's drawer connector (2 or 5), `pulseMs` how long it is driven.
+ */
+export type DrawerConfig =
+  /** The drawer is plugged into the printer (the usual way): the pulse goes out with the receipt, through the printer's own connection. */
+  | { transport: 'printer'; pin: 2 | 5; pulseMs: number }
+  /** A drawer with its own serial connection (a COM port). */
+  | { transport: 'com'; port: string; baudRate: number; pin: 2 | 5; pulseMs: number }
+  /** A drawer on the network (a relay or print-server box). */
+  | { transport: 'lan'; host: string; port: number; pin: 2 | 5; pulseMs: number };
+
+export type HardwareConfig = { printer: PrinterConfig | null; drawer: DrawerConfig | null };
+
+export const DEFAULT_PULSE_MS = 50;
+export const MIN_PULSE_MS = 10;
+export const MAX_PULSE_MS = 500;
 
 export const BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;
 export const DEFAULT_BAUD = 9600;
@@ -82,11 +98,47 @@ export function describePrinter(p: PrinterConfig | null): string {
   return `Network printer ${p.host}:${p.port}`;
 }
 
+/** Check how the drawer was chosen to open (nothing else gets through). */
+export function parseDrawerConfig(input: unknown): DrawerConfig {
+  if (!isRecord(input)) throw new HardwareConfigError('Choose how the drawer is opened');
+  const pin = input.pin === undefined ? 2 : input.pin;
+  if (pin !== 2 && pin !== 5) throw new HardwareConfigError('The drawer connector is pin 2 or pin 5');
+  const pulseMs = input.pulseMs === undefined ? DEFAULT_PULSE_MS : input.pulseMs;
+  if (typeof pulseMs !== 'number' || !Number.isInteger(pulseMs) || pulseMs < MIN_PULSE_MS || pulseMs > MAX_PULSE_MS)
+    throw new HardwareConfigError(`The pulse is a whole number of milliseconds from ${MIN_PULSE_MS} to ${MAX_PULSE_MS}`);
+  if (input.transport === 'printer') return { transport: 'printer', pin, pulseMs };
+  if (input.transport === 'com' || input.transport === 'lan') {
+    const link = parsePrinterConfig(input); // the same port, speed and address rules as a printer
+    if (link.transport === 'com') return { ...link, pin, pulseMs };
+    if (link.transport === 'lan') return { ...link, pin, pulseMs };
+  }
+  throw new HardwareConfigError('Choose how the drawer is opened: through the printer, a COM port or the network');
+}
+
+/** Words for a person: what the drawer setting is. */
+export function describeDrawer(d: DrawerConfig | null): string {
+  if (!d) return 'Through the printer, as before';
+  const how = `pin ${d.pin}, ${d.pulseMs} ms`;
+  if (d.transport === 'printer') return `Through the printer (${how})`;
+  if (d.transport === 'com') return `${d.port} at ${d.baudRate} (${how})`;
+  return `Network ${d.host}:${d.port} (${how})`;
+}
+
 export type HardwareStore = {
   /** The saved settings; a missing or damaged file is "nothing set" (the till then works as before). */
   load(): HardwareConfig;
   save(config: HardwareConfig): void;
 };
+
+/** A saved part that is damaged or hand-edited is "not set" without taking the other part with it. */
+function tryParse<T>(raw: unknown, parse: (v: unknown) => T): T | null {
+  if (!raw) return null;
+  try {
+    return parse(raw);
+  } catch {
+    return null;
+  }
+}
 
 export function createHardwareStore(dir: string): HardwareStore {
   const file = join(dir, 'hardware.json');
@@ -95,16 +147,16 @@ export function createHardwareStore(dir: string): HardwareStore {
       try {
         const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
         // Whatever is in the file is checked again: a hand-edited or damaged file must never reach the printer code.
-        if (isRecord(raw) && raw.printer) return { printer: parsePrinterConfig(raw.printer) };
+        if (isRecord(raw)) return { printer: tryParse(raw.printer, parsePrinterConfig), drawer: tryParse(raw.drawer, parseDrawerConfig) };
       } catch {
         /* no file, or a damaged one: nothing is set */
       }
-      return { printer: null };
+      return { printer: null, drawer: null };
     },
     save(config) {
       mkdirSync(dir, { recursive: true });
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ printer: config.printer }, null, 2));
+      writeFileSync(tmp, JSON.stringify({ printer: config.printer, drawer: config.drawer }, null, 2));
       renameSync(tmp, file); // never leave a half-written file
     },
   };

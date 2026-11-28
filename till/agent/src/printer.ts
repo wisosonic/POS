@@ -17,9 +17,12 @@ export class PrinterError extends Error {
   }
 }
 
+/** `drawer`: the server decided this print may open the cash drawer (the first print of a sale that took cash, never a reprint). */
+export type PrintOptions = { drawer?: boolean };
+
 export interface ReceiptPrinter {
   /** Send the bytes to the named printer (its Windows queue name). Rejects with a PrinterError. */
-  print(bytes: Uint8Array, printerName: string): Promise<void>;
+  print(bytes: Uint8Array, printerName: string, opts?: PrintOptions): Promise<void>;
 }
 
 // Classic raw printing through winspool.drv: OpenPrinter, StartDocPrinter with the RAW data type, WritePrinter.

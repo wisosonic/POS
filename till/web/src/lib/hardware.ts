@@ -10,7 +10,21 @@ export type PrinterConfig =
   | { transport: 'lan'; host: string; port: number };
 
 export type ComPort = { port: string; label: string };
-export type HardwareState = { printer: PrinterConfig | null; description: string };
+/** How the cash drawer is opened: through the printer (the usual way), or on its own COM port or network address. `pin` is the drawer connector. */
+export type DrawerConfig =
+  | { transport: 'printer'; pin: 2 | 5; pulseMs: number }
+  | { transport: 'com'; port: string; baudRate: number; pin: 2 | 5; pulseMs: number }
+  | { transport: 'lan'; host: string; port: number; pin: 2 | 5; pulseMs: number };
+
+export type HardwareState = {
+  printer: PrinterConfig | null;
+  description: string;
+  drawer: DrawerConfig | null;
+  drawerDescription: string;
+};
+
+export const MIN_PULSE_MS = 10;
+export const MAX_PULSE_MS = 500;
 
 export const BAUD_RATES = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as const;
 
@@ -74,6 +88,59 @@ export function printerFromForm(f: PrinterForm): { ok: true; printer: PrinterCon
   }
 }
 
+// ---- the drawer form
+
+export type DrawerKind = 'printer' | 'com' | 'lan';
+export type DrawerForm = {
+  kind: DrawerKind;
+  pin: '2' | '5';
+  pulse: string;
+  comPort: string;
+  baud: string;
+  lanHost: string;
+  lanPort: string;
+};
+
+/** Nothing saved shows as "through the printer" with pin 2 and 50 ms, which is exactly what the branch server's receipt does. */
+export const emptyDrawerForm = (): DrawerForm => ({
+  kind: 'printer',
+  pin: '2',
+  pulse: '50',
+  comPort: '',
+  baud: '9600',
+  lanHost: '',
+  lanPort: '9100',
+});
+
+export function formFromDrawer(d: DrawerConfig | null): DrawerForm {
+  const form = emptyDrawerForm();
+  if (!d) return form;
+  const common = { pin: String(d.pin) as '2' | '5', pulse: String(d.pulseMs) };
+  if (d.transport === 'printer') return { ...form, ...common, kind: 'printer' };
+  if (d.transport === 'com') return { ...form, ...common, kind: 'com', comPort: d.port, baud: String(d.baudRate) };
+  return { ...form, ...common, kind: 'lan', lanHost: d.host, lanPort: String(d.port) };
+}
+
+/** What the drawer form says as a setting, or the English sentence that says what is missing (the page translates it). */
+export function drawerFromForm(f: DrawerForm): { ok: true; drawer: DrawerConfig } | { ok: false; problem: string } {
+  const pulseMs = Number(f.pulse);
+  if (!/^\d{1,3}$/.test(f.pulse.trim()) || pulseMs < MIN_PULSE_MS || pulseMs > MAX_PULSE_MS)
+    return { ok: false, problem: 'The pulse is a whole number of milliseconds from 10 to 500' };
+  const pin = f.pin === '5' ? 5 : 2;
+  if (f.kind === 'printer') return { ok: true, drawer: { transport: 'printer', pin, pulseMs } };
+  if (f.kind === 'com') {
+    if (!/^COM\d{1,2}$/.test(f.comPort)) return { ok: false, problem: 'Choose the COM port' };
+    const baudRate = Number(f.baud);
+    if (!(BAUD_RATES as readonly number[]).includes(baudRate)) return { ok: false, problem: 'Choose the speed' };
+    return { ok: true, drawer: { transport: 'com', port: f.comPort, baudRate, pin, pulseMs } };
+  }
+  if (!isShopAddress(f.lanHost)) return { ok: false, problem: 'Type the printer address on the shop network, like 192.168.1.50' };
+  const port = Number(f.lanPort.trim());
+  if (!/^\d{1,5}$/.test(f.lanPort.trim()) || port < 1 || port > 65535)
+    return { ok: false, problem: 'The port is a number from 1 to 65535' };
+  return { ok: true, drawer: { transport: 'lan', host: f.lanHost.trim(), port, pin, pulseMs } };
+}
+
 // ---- the calls
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -123,3 +190,7 @@ export const listPorts = () => call<{ ports: ComPort[]; detail?: string }>('GET'
 /** Send a short test slip: to the setting in the form (not saved yet), or with `undefined` to the saved one. */
 export const testPrint = (printer?: PrinterConfig) =>
   call<{ ok: boolean; detail?: string }>('POST', '/till/hardware/test-print', printer ? { printer } : {});
+export const saveDrawer = (drawer: DrawerConfig | null) => call<HardwareState>('PUT', '/till/hardware', { drawer });
+/** Open the drawer once: with the setting in the form (not saved yet), or with `undefined` the saved one. A drawer through the printer uses the saved printer. */
+export const testDrawer = (drawer?: DrawerConfig) =>
+  call<{ ok: boolean; detail?: string }>('POST', '/till/hardware/test-drawer', drawer ? { drawer } : {});

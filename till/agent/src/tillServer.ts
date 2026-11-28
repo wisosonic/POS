@@ -3,9 +3,18 @@ import http, { type IncomingMessage, type Server, type ServerResponse } from 'no
 import https from 'node:https';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { createCatalogCopy, type CatalogCopy } from './catalogCopy';
-import { createHardwareStore, describePrinter, HardwareConfigError, parsePrinterConfig, type PrinterConfig } from './hardware';
+import {
+  createHardwareStore,
+  describeDrawer,
+  describePrinter,
+  type DrawerConfig,
+  HardwareConfigError,
+  parseDrawerConfig,
+  parsePrinterConfig,
+  type PrinterConfig,
+} from './hardware';
 import type { ReceiptPrinter } from './printer';
-import { listComPorts, listWindowsPrinters, type PowerShellRunner, printerFor, testSlip } from './transports';
+import { drawerBytes, drawerSender, listComPorts, listWindowsPrinters, type PowerShellRunner, printerFor, testSlip } from './transports';
 import { type Journal, MAX_JOURNAL_BYTES, openJournal } from './journal';
 import { createLinkMonitor, type LinkMonitor, type LinkSnapshot } from './link';
 
@@ -343,24 +352,28 @@ export function createTillServer(opts: TillServerOptions): TillServer {
     // ---- The hardware of this till PC (docs/19). Reading is open to this PC; everything else needs an admin's sign-in: the screen sends
     // the signed-in person's token, this server asks the branch server who it is, and forgets the token at once (it is never stored or logged).
     if (path === '/till/hardware' && req.method === 'GET') {
-      const { printer } = hardwareStore.load();
-      return json(res, 200, { printer, description: describePrinter(printer) });
+      return json(res, 200, hardwareView());
     }
     if (path.startsWith('/till/hardware/') || (path === '/till/hardware' && req.method === 'PUT')) {
       if (!(await requireAdmin(req, res))) return;
       if (path === '/till/hardware' && req.method === 'PUT') {
         const body = await readBody(req, res);
         if (body === undefined) return;
-        const raw = (body as { printer?: unknown }).printer;
-        let printer: PrinterConfig | null;
+        // The printer and the drawer are saved apart: a body with only one of them leaves the other as it is.
+        const { printer: rawPrinter, drawer: rawDrawer } = body as { printer?: unknown; drawer?: unknown };
+        if (rawPrinter === undefined && rawDrawer === undefined)
+          return problem(res, 400, 'VALIDATION', 'Say which setting to save: the printer or the drawer');
+        const next = hardwareStore.load();
         try {
-          printer = raw === null ? null : parsePrinterConfig(raw);
+          if (rawPrinter !== undefined) next.printer = rawPrinter === null ? null : parsePrinterConfig(rawPrinter);
+          if (rawDrawer !== undefined) next.drawer = rawDrawer === null ? null : parseDrawerConfig(rawDrawer);
         } catch (e) {
           return problem(res, 400, 'VALIDATION', e instanceof HardwareConfigError ? e.message : 'That setting cannot be used');
         }
-        hardwareStore.save({ printer });
-        log(`Printer set to: ${describePrinter(printer)}`);
-        return json(res, 200, { printer, description: describePrinter(printer) });
+        hardwareStore.save(next);
+        if (rawPrinter !== undefined) log(`Printer set to: ${describePrinter(next.printer)}`);
+        if (rawDrawer !== undefined) log(`Cash drawer set to: ${describeDrawer(next.drawer)}`);
+        return json(res, 200, hardwareView());
       }
       if (path === '/till/hardware/printers' && req.method === 'GET') {
         try {
@@ -396,8 +409,40 @@ export function createTillServer(opts: TillServerOptions): TillServer {
           return json(res, 200, { ok: false, detail: e instanceof Error ? e.message : String(e) });
         }
       }
+      if (path === '/till/hardware/test-drawer' && req.method === 'POST') {
+        const body = await readBody(req, res);
+        if (body === undefined) return;
+        // The setting in the form is tried before it is saved; with none in the form, the saved one. A drawer through the printer
+        // needs the printer set on this PC (the form's, else the saved one).
+        const { printer: rawPrinter, drawer: rawDrawer } = body as { printer?: unknown; drawer?: unknown };
+        const saved = hardwareStore.load();
+        let drawer: DrawerConfig | null;
+        let printer: PrinterConfig | null;
+        try {
+          drawer = rawDrawer === undefined ? saved.drawer : parseDrawerConfig(rawDrawer);
+          printer = rawPrinter === undefined ? saved.printer : rawPrinter === null ? null : parsePrinterConfig(rawPrinter);
+        } catch (e) {
+          return problem(res, 400, 'VALIDATION', e instanceof HardwareConfigError ? e.message : 'That setting cannot be used');
+        }
+        if (!drawer) return problem(res, 400, 'NO_DRAWER', 'No drawer is set here');
+        if (drawer.transport === 'printer' && !printer)
+          return problem(res, 400, 'NO_PRINTER', 'Set the printer on this PC first: the drawer is opened through it');
+        try {
+          const target = opts.hardware?.printer ?? drawerSender(drawer, printer, '', undefined, hardwareRun);
+          await target.print(drawerBytes(drawer), '');
+          return json(res, 200, { ok: true });
+        } catch (e) {
+          return json(res, 200, { ok: false, detail: e instanceof Error ? e.message : String(e) });
+        }
+      }
     }
     return problem(res, 404, 'NOT_FOUND', 'Unknown till route');
+  }
+
+  /** What the Hardware page shows: the saved printer and drawer, each with a sentence for a person. */
+  function hardwareView() {
+    const { printer, drawer } = hardwareStore.load();
+    return { printer, description: describePrinter(printer), drawer, drawerDescription: describeDrawer(drawer) };
   }
 
   async function testBranch(url: string): Promise<Record<string, unknown>> {

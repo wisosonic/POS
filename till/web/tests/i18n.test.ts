@@ -124,6 +124,7 @@ const FROM_LISTS = [
   'Choose the speed',
   'Type the printer address on the shop network, like 192.168.1.50',
   'The port is a number from 1 to 65535',
+  'The pulse is a whole number of milliseconds from 10 to 500',
   // The wallet ledger's kinds and the movement choices (WalletsPage)
   'Sale',
   'Customer payment',

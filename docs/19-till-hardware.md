@@ -1,6 +1,6 @@
 # 19. Till hardware: printer, cash drawer, scanner
 
-Status: **H1 built** (printer connections and storage in the till agent, §6) and **H2 built** (the Settings → Hardware page, §7); H3 to H5 designed, not built (decided 2026-11-28).
+Status: **H1 built** (printer connections and storage in the till agent, §6) **H2 built** (the Settings → Hardware page, §7) and **H3 built** (the cash drawer, §8); H4 and H5 designed, not built (decided 2026-11-28).
 
 ## 1. Today
 
@@ -64,6 +64,17 @@ The page is **Settings → Hardware** (`/settings/hardware`, admin only, like th
 - **English and Arabic:** every text has its Arabic (the dictionary test checks it).
 - **Tested:** `till/web/tests/hardware.test.ts` (the form: each kind becomes exactly the setting the server expects, what is missing is named, a saved setting comes back into the form, shop addresses only); `till/tests/e2e/hardware.spec.ts` (5, a made-up till server: Windows printer chosen, tested, saved, kept after a reload and put back to "the branch server prints"; a COM port at 115200; a network printer where a public address or a bad port cannot be saved and a failed test says why; the page away from the till PC; a cashier is sent back). One deliberate bug (any address accepted) made the network test fail. Not run: the `production-build` project against the real till server, and nothing was sent to a real printer.
 
-## 8. Open
+## 8. H3 as built (2026-11-28)
+
+The drawer setting lives in the same `hardware.json` as the printer (`drawer`, saved and loaded apart: a damaged part is "not set" without taking the other with it), and has its own card on the Hardware page (`DrawerCard.tsx`).
+
+- **The server still decides WHEN.** It builds the receipt with the pulse in it only for the first print of a sale that took cash, and tells the agent through the job's `drawer` flag. The agent passes that flag to the printer (`PrintOptions.drawer`) and **never opens the drawer for a print without it** (a reprint stays closed, whatever the setting says). This setting only says HOW.
+- **Through the printer (the default):** the pulse the server put in the receipt (`ESC p 0 25 50`, right after the 5 bytes of initialisation) is replaced by the chosen connector (pin 2 or 5) and pulse length (10 to 500 ms; the "on" time is half the length in units of 2 ms, the pause twice that, capped at 255). Pin 2 at 50 ms is byte for byte what the server sends, so choosing nothing changes nothing. `drawer.test.ts` pins the server's format: if the pulse ever moves, that test fails instead of the drawer silently ignoring the setting.
+- **On its own COM port or network address:** the receipt goes without the pulse, then the pulse (`ESC @` and the pulse) goes to the drawer's own connection. If that fails, **the receipt is still reported as printed** (the paper is out; a "Retry" would print a duplicate for nothing) and the agent's log says "The receipt printed but the cash drawer did not open: ...". The cashier sees the drawer shut and opens it with the key. A receipt that fails to print never pulses the drawer.
+- **Routes (admin, this PC only):** `PUT /till/hardware` now takes `{ printer }`, `{ drawer }` or both (one never changes the other; a body with neither is refused); `GET /till/hardware` also answers `drawer` and `drawerDescription`; `POST /till/hardware/test-drawer` opens it once with the form's setting (not saved), else the saved one. A drawer through the printer needs a printer set on this PC (`NO_PRINTER`), because with the branch server printing there is nothing here to open it through.
+- **The page:** "How the drawer is opened" (through the printer, its own COM port, network), the connector (pin 2 "most drawers", pin 5, with a hint to try the other pin), the pulse length, **Test drawer** and **Save**. Nothing incomplete or outside 10 to 500 ms can be saved or tested. Nothing saved shows as "through the printer, pin 2, 50 ms", which is today's behaviour. English and Arabic.
+- **Tested:** `till/agent/tests/drawer.test.ts` (28: the server's pulse format pinned, the three settings and what is refused, kept beside the printer, the pulse bytes and their limits, each way of opening with a receipt including a reprint that never opens, a drawer that fails without failing the receipt, a receipt that fails without pulsing, and the routes); `till/web/tests/drawer-form.test.ts` (4); three more browser tests in `till/tests/e2e/hardware.spec.ts` (8 in all). One deliberate bug (the receipt's own pulse not removed when the drawer is on its own port) made the agent test fail. **Not done:** nothing was sent to a real drawer; the cash drawer on a real printer needs the pin and length found by trying (the page says so).
+
+## 9. Open
 
 - Printer model (still deferred by the owner, `docs/QUESTIONS.md`).

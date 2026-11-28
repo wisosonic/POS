@@ -88,7 +88,7 @@ export async function runAgent(opts: AgentOptions, signal: AbortSignal): Promise
     let ok = true;
     let error: string | undefined;
     try {
-      await opts.printer.print(Buffer.from(job.bytes, 'base64'), opts.printerName);
+      await opts.printer.print(Buffer.from(job.bytes, 'base64'), opts.printerName, { drawer: job.drawer });
       remember(job.id);
       log(`Printed job ${job.id}${job.drawer ? ' (drawer)' : ''}${job.duplicate ? ' (duplicate)' : ''}.`);
     } catch (e) {

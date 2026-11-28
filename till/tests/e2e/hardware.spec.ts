@@ -21,9 +21,10 @@ async function adminAt(page: Page, path: string) {
 }
 
 /** A made-up till server: remembers the saved printer, lists a few devices, and keeps what the page sent. */
-async function fakeTill(page: Page, opts: { testOk?: boolean; localOnly?: boolean } = {}) {
+async function fakeTill(page: Page, opts: { testOk?: boolean; localOnly?: boolean; drawerOk?: boolean } = {}) {
   const sent: { method: string; path: string; body: unknown; auth: string | undefined }[] = [];
   let saved: Printer = null;
+  let drawer: Printer = null;
   const describe = (p: Printer) => (p ? `saved:${JSON.stringify(p)}` : "The branch server's own printer");
   await page.route('**/till/hardware**', async (route) => {
     const req = route.request();
@@ -33,11 +34,21 @@ async function fakeTill(page: Page, opts: { testOk?: boolean; localOnly?: boolea
     const json = (status: number, value: unknown) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(value) });
     if (opts.localOnly) return json(403, { code: 'LOCAL_ONLY', detail: 'x' });
-    if (path === '/till/hardware' && req.method() === 'GET') return json(200, { printer: saved, description: describe(saved) });
+    const view = () => ({
+      printer: saved,
+      description: describe(saved),
+      drawer,
+      drawerDescription: drawer ? `drawer:${JSON.stringify(drawer)}` : 'Through the printer, as before',
+    });
+    if (path === '/till/hardware' && req.method() === 'GET') return json(200, view());
     if (path === '/till/hardware' && req.method() === 'PUT') {
-      saved = (body?.printer as Printer) ?? null;
-      return json(200, { printer: saved, description: describe(saved) });
+      // like the real one: a body with only one of them leaves the other as it is
+      if (body && 'printer' in body) saved = (body.printer as Printer) ?? null;
+      if (body && 'drawer' in body) drawer = (body.drawer as Printer) ?? null;
+      return json(200, view());
     }
+    if (path === '/till/hardware/test-drawer')
+      return json(200, opts.drawerOk === false ? { ok: false, detail: 'Cannot open COM9: access denied' } : { ok: true });
     if (path === '/till/hardware/printers') return json(200, { printers: ['Microsoft Print to PDF', 'POS-80'] });
     if (path === '/till/hardware/ports')
       return json(200, {
@@ -53,8 +64,11 @@ async function fakeTill(page: Page, opts: { testOk?: boolean; localOnly?: boolea
       );
     return json(404, { code: 'NOT_FOUND' });
   });
-  return { sent, saved: () => saved };
+  return { sent, saved: () => saved, drawer: () => drawer };
 }
+
+const printerForm = (page: Page) => page.getByRole('form', { name: 'Receipt printer' });
+const drawerForm = (page: Page) => page.getByRole('form', { name: 'Cash drawer' });
 
 test('the admin chooses a Windows printer, tests it, saves it, and can go back to the branch server printer', async ({ page }) => {
   const till = await fakeTill(page);
@@ -64,7 +78,7 @@ test('the admin chooses a Windows printer, tests it, saves it, and can go back t
   await expect(page.getByRole('button', { name: 'Test print' })).toBeDisabled(); // nothing to test while the branch server prints
 
   await page.getByLabel('How the printer is connected').selectOption({ label: 'USB: a printer installed in Windows' });
-  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled(); // no printer chosen yet
+  await expect(printerForm(page).getByRole('button', { name: 'Save' })).toBeDisabled(); // no printer chosen yet
   await expect(page.getByText('Choose the printer from the list')).toBeVisible();
   await page.getByRole('combobox', { name: /^Printer/ }).selectOption('POS-80');
 
@@ -75,7 +89,7 @@ test('the admin chooses a Windows printer, tests it, saves it, and can go back t
   expect(tested?.auth).toMatch(/^Bearer \S+/); // the admin's sign-in goes along
   expect(till.saved()).toBeNull(); // trying is not saving
 
-  await page.getByRole('button', { name: 'Save' }).click();
+  await printerForm(page).getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved. Receipts from this till now use this printer.')).toBeVisible();
   expect(till.saved()).toEqual({ transport: 'windows', name: 'POS-80' });
 
@@ -83,7 +97,7 @@ test('the admin chooses a Windows printer, tests it, saves it, and can go back t
   await expect(page.getByRole('combobox', { name: /^Printer/ })).toHaveValue('POS-80'); // kept
 
   await page.getByLabel('How the printer is connected').selectOption({ label: 'The branch server prints (as before)' });
-  await page.getByRole('button', { name: 'Save' }).click();
+  await printerForm(page).getByRole('button', { name: 'Save' }).click();
   await expect.poll(() => till.saved()).toBeNull();
 });
 
@@ -94,7 +108,7 @@ test('a COM port printer: the ports Windows lists, the speed, and a saved settin
   await expect(page.getByText('pair it in Windows first')).toBeVisible();
   await page.getByRole('combobox', { name: /^COM port/ }).selectOption({ label: 'Standard Serial over Bluetooth link (COM6)' });
   await page.getByRole('combobox', { name: /^Speed/ }).selectOption('115200');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await printerForm(page).getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved. Receipts from this till now use this printer.')).toBeVisible();
   expect(till.saved()).toEqual({ transport: 'com', port: 'COM6', baudRate: 115200 });
 });
@@ -104,11 +118,11 @@ test('a network printer: only a shop network address can be saved, and a failed 
   await adminAt(page, '/settings/hardware');
   await page.getByLabel('How the printer is connected').selectOption({ label: 'Network (LAN)' });
   await page.getByRole('textbox', { name: /^Printer address/ }).fill('8.8.8.8');
-  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(printerForm(page).getByRole('button', { name: 'Save' })).toBeDisabled();
   await expect(page.getByText('Type the printer address on the shop network')).toBeVisible();
   await page.getByRole('textbox', { name: /^Printer address/ }).fill('192.168.1.9');
   await page.getByRole('textbox', { name: /^Port/ }).fill('70000');
-  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(printerForm(page).getByRole('button', { name: 'Save' })).toBeDisabled();
   await page.getByRole('textbox', { name: /^Port/ }).fill('9100');
   await page.getByRole('button', { name: 'Test print' }).click();
   await expect(page.getByTestId('printer-result')).toContainText('Cannot reach the network printer');
@@ -130,4 +144,57 @@ test('only the admin has the Hardware page', async ({ page }) => {
   await expect(page.getByTestId('checkout').or(page.getByRole('button', { name: 'Open register' }))).toBeVisible();
   await page.goto('/settings/hardware');
   await expect(page).toHaveURL(/\/settings\/appearance/); // sent back, like the other admin pages
+});
+
+test('the cash drawer: through the printer with the other pin and a longer pulse, tested before it is saved, and the printer is left alone', async ({
+  page,
+}) => {
+  const till = await fakeTill(page);
+  await adminAt(page, '/settings/hardware');
+  await expect(drawerForm(page).getByText('Through the printer, as before')).toBeVisible(); // nothing saved: the default
+  await drawerForm(page).getByLabel('Drawer connector on the printer').selectOption('5');
+  await drawerForm(page).getByLabel('Pulse length (milliseconds)').fill('5'); // too short
+  await expect(drawerForm(page).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(drawerForm(page).getByText('The pulse is a whole number of milliseconds from 10 to 500')).toBeVisible();
+  await drawerForm(page).getByLabel('Pulse length (milliseconds)').fill('120');
+
+  await drawerForm(page).getByRole('button', { name: 'Test drawer' }).click();
+  await expect(page.getByTestId('drawer-result')).toContainText('The drawer was told to open');
+  const tested = till.sent.find((c) => c.path === '/till/hardware/test-drawer');
+  expect(tested?.body).toEqual({ drawer: { transport: 'printer', pin: 5, pulseMs: 120 } });
+  expect(till.drawer()).toBeNull(); // trying is not saving
+
+  await drawerForm(page).getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved. The cash drawer now opens this way.')).toBeVisible();
+  expect(till.drawer()).toEqual({ transport: 'printer', pin: 5, pulseMs: 120 });
+  expect(till.saved()).toBeNull(); // saving the drawer sent no printer
+  const put = till.sent.filter((c) => c.method === 'PUT').at(-1);
+  expect(put?.body).toEqual({ drawer: { transport: 'printer', pin: 5, pulseMs: 120 } });
+
+  await page.reload();
+  await expect(drawerForm(page).getByLabel('Drawer connector on the printer')).toHaveValue('5'); // kept
+  await expect(drawerForm(page).getByLabel('Pulse length (milliseconds)')).toHaveValue('120');
+});
+
+test('a drawer on its own COM port: the ports Windows lists, and a drawer that does not open says why', async ({ page }) => {
+  const till = await fakeTill(page, { drawerOk: false });
+  await adminAt(page, '/settings/hardware');
+  await drawerForm(page).getByLabel('How the drawer is opened').selectOption({ label: 'Its own COM port' });
+  await expect(drawerForm(page).getByRole('button', { name: 'Test drawer' })).toBeDisabled(); // no port yet
+  await drawerForm(page).getByLabel('Drawer COM port').selectOption({ label: 'USB Serial (COM3)' });
+  await drawerForm(page).getByRole('button', { name: 'Test drawer' }).click();
+  await expect(page.getByTestId('drawer-result')).toContainText('Cannot open COM9');
+  await drawerForm(page).getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => till.drawer()).toEqual({ transport: 'com', port: 'COM3', baudRate: 9600, pin: 2, pulseMs: 50 });
+});
+
+test('a drawer on the network accepts only a shop network address', async ({ page }) => {
+  const till = await fakeTill(page);
+  await adminAt(page, '/settings/hardware');
+  await drawerForm(page).getByLabel('How the drawer is opened').selectOption({ label: 'Network (LAN)' });
+  await drawerForm(page).getByLabel('Drawer address').fill('8.8.8.8');
+  await expect(drawerForm(page).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await drawerForm(page).getByLabel('Drawer address').fill('192.168.1.60');
+  await drawerForm(page).getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => till.drawer()).toEqual({ transport: 'lan', host: '192.168.1.60', port: 9100, pin: 2, pulseMs: 50 });
 });

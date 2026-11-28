@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HardwareConfig, PrinterConfig } from './hardware';
+import type { DrawerConfig, HardwareConfig, PrinterConfig } from './hardware';
 import { PrinterError, type ReceiptPrinter, windowsSpoolerPrinter } from './printer';
 
 // The ways a receipt reaches the printer on this till PC (docs/19-till-hardware.md): a Windows printer queue (printer.ts), a COM port
@@ -99,13 +99,76 @@ export function createConfiguredPrinter(opts: {
   load: () => HardwareConfig;
   spooler?: ReceiptPrinter;
   run?: PowerShellRunner;
+  /** Called when the receipt printed but a separate drawer did not open (the receipt is never failed for it). */
+  onDrawerError?: (message: string) => void;
 }): ReceiptPrinter {
   const spooler = opts.spooler ?? windowsSpoolerPrinter;
   return {
-    print(bytes, fallbackName) {
-      return printerFor(opts.load().printer, fallbackName, spooler, opts.run).print(bytes, fallbackName);
+    async print(bytes, fallbackName, printOptions) {
+      const { printer, drawer } = opts.load();
+      let out: Uint8Array = bytes;
+      let pulseSeparately = false;
+      // The server decided this print may open the drawer (printOptions.drawer) and built the pulse into the receipt. This till's own
+      // drawer setting says HOW: through the printer with the chosen pin and length, or on its own connection after the receipt.
+      if (drawer && printOptions?.drawer === true) {
+        if (drawer.transport === 'printer') {
+          if (hasServerKick(bytes)) out = replaceServerKick(bytes, drawerPulse(drawer.pin, drawer.pulseMs));
+        } else {
+          if (hasServerKick(bytes)) out = replaceServerKick(bytes, new Uint8Array());
+          pulseSeparately = true;
+        }
+      }
+      await printerFor(printer, fallbackName, spooler, opts.run).print(out, fallbackName);
+      if (pulseSeparately && drawer && drawer.transport !== 'printer') {
+        try {
+          await drawerSender(drawer, printer, fallbackName, spooler, opts.run).print(drawerBytes(drawer), fallbackName);
+        } catch (e) {
+          opts.onDrawerError?.(`The receipt printed but the cash drawer did not open: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     },
   };
+}
+
+// ---- the cash drawer (docs/19 §3)
+
+const ESC = 0x1b;
+/** What the branch server puts in a receipt that may open the drawer: `ESC p 0 25 50` (pin 2, 50 ms), straight after the 5 bytes of initialisation. */
+const SERVER_KICK = [ESC, 0x70, 0x00, 25, 50];
+const SERVER_KICK_AT = 5;
+
+/** The ESC/POS drawer pulse: `ESC p pin on off` (the times are in units of 2 ms; the pause is twice the pulse). */
+export function drawerPulse(pin: 2 | 5, pulseMs: number): Uint8Array {
+  const on = Math.min(255, Math.max(1, Math.round(pulseMs / 2)));
+  return Uint8Array.from([ESC, 0x70, pin === 5 ? 1 : 0, on, Math.min(255, on * 2)]);
+}
+
+/** What goes to a drawer on its own connection (or to the printer to test the drawer): initialise, then the pulse. */
+export const drawerBytes = (drawer: DrawerConfig): Uint8Array => Uint8Array.from([ESC, 0x40, ...drawerPulse(drawer.pin, drawer.pulseMs)]);
+
+function hasServerKick(bytes: Uint8Array): boolean {
+  return bytes.length >= SERVER_KICK_AT + SERVER_KICK.length && SERVER_KICK.every((b, i) => bytes[SERVER_KICK_AT + i] === b);
+}
+
+function replaceServerKick(bytes: Uint8Array, replacement: Uint8Array): Uint8Array {
+  const out = new Uint8Array(bytes.length - SERVER_KICK.length + replacement.length);
+  out.set(bytes.subarray(0, SERVER_KICK_AT), 0);
+  out.set(replacement, SERVER_KICK_AT);
+  out.set(bytes.subarray(SERVER_KICK_AT + SERVER_KICK.length), SERVER_KICK_AT + replacement.length);
+  return out;
+}
+
+/** Where a drawer pulse is sent: through the printer's own connection, or the drawer's own COM port or network address. */
+export function drawerSender(
+  drawer: DrawerConfig,
+  printer: PrinterConfig | null,
+  fallbackName: string,
+  spooler: ReceiptPrinter = windowsSpoolerPrinter,
+  run?: PowerShellRunner,
+): ReceiptPrinter {
+  if (drawer.transport === 'printer') return printerFor(printer, fallbackName, spooler, run);
+  if (drawer.transport === 'com') return comPrinter(drawer.port, drawer.baudRate, run);
+  return lanPrinter(drawer.host, drawer.port);
 }
 
 export function printerFor(

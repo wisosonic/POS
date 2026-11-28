@@ -101,7 +101,10 @@ if (command === 'serve') {
     `Print agent running for ${config.server}, printer: ${describePrinter(hardware.load().printer ?? null)}${printerName ? ` (Windows name "${printerName}" when none is chosen)` : ''}.`,
   );
   try {
-    await runAgent({ ...config, printerName, printer: createConfiguredPrinter({ load: hardware.load }), log }, stop.signal);
+    await runAgent(
+      { ...config, printerName, printer: createConfiguredPrinter({ load: hardware.load, onDrawerError: log }), log },
+      stop.signal,
+    );
   } catch (e) {
     if (e instanceof AgentRefusedError) {
       console.error(e.message);

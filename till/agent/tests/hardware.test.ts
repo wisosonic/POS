@@ -71,23 +71,26 @@ describe('the hardware file (docs/19 §2)', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it('is "nothing set" until something is saved, so a till without hardware works as before', () => {
-    expect(createHardwareStore(join(dir, 'none')).load()).toEqual({ printer: null });
+    expect(createHardwareStore(join(dir, 'none')).load()).toEqual({ printer: null, drawer: null });
   });
 
   it('keeps what was saved and can be cleared', () => {
     const store = createHardwareStore(join(dir, 'a'));
-    store.save({ printer: { transport: 'lan', host: '10.0.0.7', port: 9100 } });
-    expect(createHardwareStore(join(dir, 'a')).load()).toEqual({ printer: { transport: 'lan', host: '10.0.0.7', port: 9100 } });
-    store.save({ printer: null });
-    expect(store.load()).toEqual({ printer: null });
+    store.save({ printer: { transport: 'lan', host: '10.0.0.7', port: 9100 }, drawer: null });
+    expect(createHardwareStore(join(dir, 'a')).load()).toEqual({
+      printer: { transport: 'lan', host: '10.0.0.7', port: 9100 },
+      drawer: null,
+    });
+    store.save({ printer: null, drawer: null });
+    expect(store.load()).toEqual({ printer: null, drawer: null });
   });
 
   it('treats a damaged or hand-edited file as nothing set, and never lets a bad value through', () => {
     const store = createHardwareStore(dir);
     writeFileSync(join(dir, 'hardware.json'), '{ not json');
-    expect(store.load()).toEqual({ printer: null });
+    expect(store.load()).toEqual({ printer: null, drawer: null });
     writeFileSync(join(dir, 'hardware.json'), JSON.stringify({ printer: { transport: 'lan', host: '8.8.8.8' } }));
-    expect(store.load()).toEqual({ printer: null });
+    expect(store.load()).toEqual({ printer: null, drawer: null });
   });
 });
 
@@ -151,16 +154,16 @@ describe('sending the bytes', () => {
         calls.push(`spooler:${name}`);
       },
     };
-    let config: HardwareConfig = { printer: null };
+    let config: HardwareConfig = { printer: null, drawer: null };
     const run: PowerShellRunner = async (_s, env) => {
       calls.push(`com:${env.POS_PORT}`);
       return '';
     };
     const printer = createConfiguredPrinter({ load: () => config, spooler, run });
     await printer.print(bytes, 'POS-80'); // nothing chosen: as before
-    config = { printer: { transport: 'windows', name: 'Epson TM-T20' } };
+    config = { printer: { transport: 'windows', name: 'Epson TM-T20' }, drawer: null };
     await printer.print(bytes, 'POS-80');
-    config = { printer: { transport: 'com', port: 'COM6', baudRate: 9600 } };
+    config = { printer: { transport: 'com', port: 'COM6', baudRate: 9600 }, drawer: null };
     await printer.print(bytes, 'POS-80'); // a change needs no restart
     expect(calls).toEqual(['spooler:POS-80', 'spooler:Epson TM-T20', 'com:COM6']);
   });
@@ -274,8 +277,8 @@ describe('the till server hardware routes (docs/19 §2, §4)', () => {
   });
 
   it('refuses a change without a sign-in, from a cashier, and when the branch server cannot say who it is', async () => {
-    expect((await call('PUT', '/till/hardware', { printer: null })).status).toBe(401);
-    expect((await call('PUT', '/till/hardware', { printer: null }, 'bogus')).status).toBe(401);
+    expect((await call('PUT', '/till/hardware', { printer: null, drawer: null })).status).toBe(401);
+    expect((await call('PUT', '/till/hardware', { printer: null, drawer: null }, 'bogus')).status).toBe(401);
     const cashier = await call('PUT', '/till/hardware', { printer: { transport: 'com', port: 'COM3' } }, 'cashier-token');
     expect(cashier.status).toBe(403);
     expect((await call('GET', '/till/hardware')).json.printer).toBeNull(); // nothing was saved
@@ -307,7 +310,7 @@ describe('the till server hardware routes (docs/19 §2, §4)', () => {
     const again = await call('POST', '/till/hardware/test-print', {}, 'admin-token'); // with nothing in the form, the saved one
     expect(again.json.ok).toBe(true);
     expect(printed.at(-1)?.toString('ascii')).toContain('COM3 at 19200');
-    expect((await call('PUT', '/till/hardware', { printer: null }, 'admin-token')).json.printer).toBeNull();
+    expect((await call('PUT', '/till/hardware', { printer: null, drawer: null }, 'admin-token')).json.printer).toBeNull();
     expect((await call('POST', '/till/hardware/test-print', {}, 'admin-token')).status).toBe(400); // nothing to test
   });
 
@@ -321,7 +324,10 @@ describe('the till server hardware routes (docs/19 §2, §4)', () => {
   });
 
   it('never repeats the token in an answer', async () => {
-    for (const r of [await call('PUT', '/till/hardware', { printer: null }, 'admin-token'), await call('GET', '/till/hardware')])
+    for (const r of [
+      await call('PUT', '/till/hardware', { printer: null, drawer: null }, 'admin-token'),
+      await call('GET', '/till/hardware'),
+    ])
       expect(r.raw).not.toContain('admin-token');
     expect(asked.length).toBeGreaterThan(0);
   });
