@@ -3,6 +3,9 @@ import http, { type IncomingMessage, type Server, type ServerResponse } from 'no
 import https from 'node:https';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { createCatalogCopy, type CatalogCopy } from './catalogCopy';
+import { createHardwareStore, describePrinter, HardwareConfigError, parsePrinterConfig, type PrinterConfig } from './hardware';
+import type { ReceiptPrinter } from './printer';
+import { listComPorts, listWindowsPrinters, type PowerShellRunner, printerFor, testSlip } from './transports';
 import { type Journal, MAX_JOURNAL_BYTES, openJournal } from './journal';
 import { createLinkMonitor, type LinkMonitor, type LinkSnapshot } from './link';
 
@@ -35,6 +38,8 @@ export type TillServerOptions = {
   link?: { intervalMs?: number; timeoutMs?: number; missesToFail?: number; enabled?: boolean };
   /** The catalog copy kept on disk (docs/14 §4). `enabled: false` turns it off (everything is then passed to the branch server). */
   catalog?: { enabled?: boolean; pageSize?: number; safetyMs?: number; pageTimeoutMs?: number };
+  /** Replaced in tests: the printer a test slip goes to, and how PowerShell is run to list printers and COM ports. */
+  hardware?: { printer?: ReceiptPrinter; run?: PowerShellRunner };
   log?: (message: string) => void;
 };
 
@@ -212,6 +217,50 @@ export function createTillServer(opts: TillServerOptions): TillServer {
     return { url: null, source: null };
   }
 
+  const hardwareStore = createHardwareStore(opts.dataDir);
+  const hardwareRun = opts.hardware?.run;
+
+  /** Read a small JSON body, or answer 400 and give back undefined. */
+  async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+    try {
+      return await readJson(req);
+    } catch {
+      problem(res, 400, 'VALIDATION', 'The request was not valid JSON');
+      return undefined;
+    }
+  }
+
+  /** True when the signed-in person (the `Authorization` the screen sent) is an admin on the branch server; otherwise answers and says false. */
+  async function requireAdmin(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+    const auth = req.headers.authorization;
+    if (typeof auth !== 'string' || !/^Bearer\s+\S+$/.test(auth)) {
+      problem(res, 401, 'UNAUTHENTICATED', 'Sign in as an admin to change the hardware');
+      return false;
+    }
+    const { url } = currentBranchServer();
+    if (!url) {
+      problem(res, 503, 'BRANCH_NOT_CONFIGURED', 'The branch server address is not set yet, so the sign-in cannot be checked');
+      return false;
+    }
+    try {
+      const answer = await fetch(`${url}/api/v1/me`, {
+        headers: { Authorization: auth, Accept: 'application/json' },
+        signal: AbortSignal.timeout(connectTimeout),
+      });
+      if (answer.status === 401) {
+        problem(res, 401, 'UNAUTHENTICATED', 'Sign in again to change the hardware');
+        return false;
+      }
+      const role = ((await answer.json().catch(() => ({}))) as { user?: { role?: unknown } }).user?.role;
+      if (answer.ok && role === 'admin') return true;
+      problem(res, 403, 'FORBIDDEN', 'Only an admin can change the hardware');
+      return false;
+    } catch {
+      problem(res, 503, 'BRANCH_UNREACHABLE', 'The branch server did not answer, so the sign-in cannot be checked');
+      return false;
+    }
+  }
+
   // ---- /till/*: this till's own settings (this PC only)
   async function tillRoute(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     if (path === '/till/health' && req.method === 'GET')
@@ -290,6 +339,63 @@ export function createTillServer(opts: TillServerOptions): TillServer {
       }
       if (!url) return json(res, 200, { ok: false, reason: 'NOT_CONFIGURED', detail: 'No branch server address is set yet' });
       return json(res, 200, await testBranch(url));
+    }
+    // ---- The hardware of this till PC (docs/19). Reading is open to this PC; everything else needs an admin's sign-in: the screen sends
+    // the signed-in person's token, this server asks the branch server who it is, and forgets the token at once (it is never stored or logged).
+    if (path === '/till/hardware' && req.method === 'GET') {
+      const { printer } = hardwareStore.load();
+      return json(res, 200, { printer, description: describePrinter(printer) });
+    }
+    if (path.startsWith('/till/hardware/') || (path === '/till/hardware' && req.method === 'PUT')) {
+      if (!(await requireAdmin(req, res))) return;
+      if (path === '/till/hardware' && req.method === 'PUT') {
+        const body = await readBody(req, res);
+        if (body === undefined) return;
+        const raw = (body as { printer?: unknown }).printer;
+        let printer: PrinterConfig | null;
+        try {
+          printer = raw === null ? null : parsePrinterConfig(raw);
+        } catch (e) {
+          return problem(res, 400, 'VALIDATION', e instanceof HardwareConfigError ? e.message : 'That setting cannot be used');
+        }
+        hardwareStore.save({ printer });
+        log(`Printer set to: ${describePrinter(printer)}`);
+        return json(res, 200, { printer, description: describePrinter(printer) });
+      }
+      if (path === '/till/hardware/printers' && req.method === 'GET') {
+        try {
+          return json(res, 200, { printers: await listWindowsPrinters(hardwareRun) });
+        } catch (e) {
+          return json(res, 200, { printers: [], detail: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      if (path === '/till/hardware/ports' && req.method === 'GET') {
+        try {
+          return json(res, 200, { ports: await listComPorts(hardwareRun) });
+        } catch (e) {
+          return json(res, 200, { ports: [], detail: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      if (path === '/till/hardware/test-print' && req.method === 'POST') {
+        const body = await readBody(req, res);
+        if (body === undefined) return;
+        // The setting in the form is tried before it is saved; with none in the form, the saved one is tried.
+        const raw = (body as { printer?: unknown }).printer;
+        let printer: PrinterConfig | null;
+        try {
+          printer = raw === undefined ? hardwareStore.load().printer : parsePrinterConfig(raw);
+        } catch (e) {
+          return problem(res, 400, 'VALIDATION', e instanceof HardwareConfigError ? e.message : 'That setting cannot be used');
+        }
+        if (!printer) return problem(res, 400, 'NO_PRINTER', 'No printer is set here: this till prints through the branch server');
+        try {
+          const target = opts.hardware?.printer ?? printerFor(printer, '', undefined, hardwareRun);
+          await target.print(testSlip(describePrinter(printer)), printer.transport === 'windows' ? printer.name : '');
+          return json(res, 200, { ok: true });
+        } catch (e) {
+          return json(res, 200, { ok: false, detail: e instanceof Error ? e.message : String(e) });
+        }
+      }
     }
     return problem(res, 404, 'NOT_FOUND', 'Unknown till route');
   }

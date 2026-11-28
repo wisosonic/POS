@@ -19,10 +19,11 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AgentRefusedError, runAgent } from './agent';
-import { windowsSpoolerPrinter } from './printer';
+import { createHardwareStore, describePrinter } from './hardware';
 import { createTillServer } from './tillServer';
+import { createConfiguredPrinter } from './transports';
 
-type Config = { server: string; token: string; printerName: string };
+type Config = { server: string; token: string; printerName?: string };
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -60,9 +61,11 @@ if (command === 'serve') {
 } else if (command === 'enrol') {
   const server = arg('server');
   const code = arg('code');
-  const printerName = arg('printer');
-  if (!server || !code || !printerName) {
-    console.error('Usage: print-agent enrol --server <url> --code <XXXXX-XXXXX> --printer "<Windows printer name>" [--config agent.json]');
+  const printerName = arg('printer') ?? '';
+  if (!server || !code) {
+    console.error(
+      'Usage: print-agent enrol --server <url> --code <XXXXX-XXXXX> [--printer "<Windows printer name>"] [--config agent.json]  (without --printer, choose the printer on the till\'s Hardware page)',
+    );
     process.exit(1);
   }
   const res = await fetch(`${server.replace(/\/+$/, '')}/api/v1/agent/enrol`, {
@@ -81,16 +84,24 @@ if (command === 'serve') {
   let config: Config;
   try {
     config = JSON.parse(readFileSync(configPath, 'utf8')) as Config;
-    if (!config.server || !config.token || !config.printerName) throw new Error('incomplete');
+    if (!config.server || !config.token) throw new Error('incomplete');
   } catch {
     console.error(`No usable agent file at ${configPath}. Run "print-agent enrol" first.`);
     process.exit(1);
   }
+  // The printer the admin chose on the Hardware page (hardware.json in the till's data folder, read again for every receipt) wins; the
+  // Windows printer name from `enrol` is what is used when nothing is chosen.
+  const hardware = createHardwareStore(resolve(arg('data-dir') ?? process.env.TILL_DATA_DIR ?? 'data'));
+  const printerName = config.printerName ?? '';
+  if (!printerName && !hardware.load().printer)
+    log("No printer is set yet: choose one on the till's Hardware page (until then every receipt is reported as not printed).");
   const stop = new AbortController();
   for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => stop.abort());
-  log(`Print agent running for ${config.server}, printer "${config.printerName}".`);
+  log(
+    `Print agent running for ${config.server}, printer: ${describePrinter(hardware.load().printer ?? null)}${printerName ? ` (Windows name "${printerName}" when none is chosen)` : ''}.`,
+  );
   try {
-    await runAgent({ ...config, printer: windowsSpoolerPrinter, log }, stop.signal);
+    await runAgent({ ...config, printerName, printer: createConfiguredPrinter({ load: hardware.load }), log }, stop.signal);
   } catch (e) {
     if (e instanceof AgentRefusedError) {
       console.error(e.message);
