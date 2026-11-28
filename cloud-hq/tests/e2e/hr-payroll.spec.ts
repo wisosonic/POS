@@ -47,13 +47,13 @@ test('pay setup: a rule and a pay from a day on; a fraction of a lira cannot eve
   await page.getByLabel('Code', { exact: true }).fill('nssf');
   await page.getByLabel('Name', { exact: true }).fill('NSSF employee');
   await page.getByLabel('Rate (%)').fill('2');
-  await page.getByLabel('From').fill(period.longAgo);
+  await page.getByLabel('From', { exact: true }).fill(period.longAgo);
   await page.getByRole('button', { name: 'Save from this day' }).last().click();
   await expect(page.getByText('The rule is saved')).toBeVisible();
   await expect(page.getByRole('cell', { name: 'NSSF employee' })).toBeVisible();
 
   await page.getByLabel('Person').first().selectOption({ label: 'Lina Khoury' });
-  await page.getByLabel('From').first().fill(period.longAgo);
+  await page.getByLabel('From', { exact: true }).first().fill(period.longAgo);
   await page.getByLabel(/^Amount \(per month\)/).fill('900000');
   await page.getByLabel('NSSF').check();
   await page.getByRole('button', { name: 'Save from this day' }).first().click();
@@ -68,7 +68,7 @@ test('attendance: a lone clock-in is flagged, the missing clock-out is added wit
   await signIn(page, ADMIN.name, ADMIN.password);
   await page.getByRole('link', { name: 'Attendance' }).click();
   await expect(page.getByRole('heading', { name: 'Add a missed punch' })).toBeVisible();
-  await page.getByLabel('From').first().fill(period.first);
+  await page.getByLabel('From', { exact: true }).first().fill(period.first);
   await expect(page.getByLabel('Person').last().locator('option', { hasText: 'Lina Khoury' })).toHaveCount(1);
 
   const add = async (day: string, kind: 'in' | 'out', time: string, reason: string) => {
@@ -97,8 +97,8 @@ test('payroll: calculate, see the NSSF line, add and remove an extra line, appro
   await signIn(page, ADMIN.name, ADMIN.password);
   await page.getByRole('link', { name: 'Payroll' }).click();
   await page.getByRole('heading', { name: 'Start a payroll run' }).waitFor();
-  await page.getByLabel('From').fill(period.first);
-  await page.getByLabel('To').fill(period.last);
+  await page.getByLabel('From', { exact: true }).fill(period.first);
+  await page.getByLabel('To', { exact: true }).fill(period.last);
   await page.getByRole('button', { name: 'Start', exact: true }).click();
   await expect(page.getByRole('heading', { name: `Payroll ${period.first} to ${period.last}` })).toBeVisible();
 

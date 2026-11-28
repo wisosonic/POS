@@ -37,6 +37,7 @@ export async function apiAs(page: Page) {
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
   return {
     post: (path: string, data: unknown) => page.request.post(`/api/v1${path}`, { headers, data }),
+    get: (path: string) => page.request.get(`/api/v1${path}`, { headers }),
   };
 }
 

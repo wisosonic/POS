@@ -6,7 +6,9 @@ import { canPayroll, clearSession, getMe, isAdmin, setSession, type Me } from '.
 import { AttendancePage } from './pages/AttendancePage';
 import { BackupsPage } from './pages/BackupsPage';
 import { BranchesPage } from './pages/BranchesPage';
+import { CatalogPage } from './pages/CatalogPage';
 import { ChoosePasswordPage } from './pages/ChoosePasswordPage';
+import { CustomersPage } from './pages/CustomersPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyPayPage } from './pages/MyPayPage';
 import { OverviewPage } from './pages/OverviewPage';
@@ -70,6 +72,8 @@ export function App() {
           Overview
         </NavLink>
         <NavLink to="/branches">Branches</NavLink>
+        <NavLink to="/catalog">Catalog</NavLink>
+        <NavLink to="/customers">Customers</NavLink>
         <NavLink to="/purchasing">Purchasing</NavLink>
         <NavLink to="/restock">Stock suggestions</NavLink>
         <NavLink to="/people">People</NavLink>
@@ -92,6 +96,8 @@ export function App() {
         <Routes>
           <Route path="/" element={<OverviewPage />} />
           <Route path="/branches" element={<BranchesPage me={me} />} />
+          <Route path="/catalog" element={<CatalogPage me={me} />} />
+          <Route path="/customers" element={<CustomersPage />} />
           <Route path="/purchasing" element={<PurchasingPage me={me} />} />
           <Route path="/restock" element={<RestockPage me={me} />} />
           <Route path="/people" element={<PeoplePage me={me} />} />

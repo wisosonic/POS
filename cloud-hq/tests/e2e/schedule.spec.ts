@@ -20,8 +20,8 @@ const open = async (page: Page, tab?: string) => {
 const cell = (page: Page, day: string) => page.getByLabel(`Rami Saad, ${day}`);
 const planOf = async (page: Page, day: string) => {
   await page.getByRole('tab', { name: 'Plan and what happened' }).click();
-  await page.getByLabel('From').fill(day);
-  await page.getByLabel('To').fill(day);
+  await page.getByLabel('From', { exact: true }).fill(day);
+  await page.getByLabel('To', { exact: true }).fill(day);
   await page.getByLabel('Branch').selectOption({ label: 'Schedule Shop' });
 };
 

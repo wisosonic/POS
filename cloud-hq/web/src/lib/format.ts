@@ -168,3 +168,42 @@ const ORDER_WORDS: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 export const orderStatusText = (s: string): string => ORDER_WORDS[s] ?? s;
+
+/**
+ * A stock alert as typed: empty means "never alert", otherwise a whole or decimal number with at most three decimals (the till counts in
+ * thousandths). Anything else is not accepted.
+ */
+export function parseAlert(text: string): { ok: true; value: number | null } | { ok: false } {
+  const t = text.trim();
+  if (t === '') return { ok: true, value: null };
+  return /^\d{1,9}(\.\d{1,3})?$/.test(t) ? { ok: true, value: Number(t) } : { ok: false };
+}
+
+/** A customer's phone key (digits with the country code in front, docs/15 §7.1) the way a person reads a number: 96171123456 -> "+961 71 123 456". */
+export function phoneText(key: string): string {
+  const m = /^961(\d{1,2})(\d{3})(\d{3})$/.exec(key);
+  return m ? `+961 ${m[1]} ${m[2]} ${m[3]}` : `+${key}`;
+}
+
+/** The first line of a spreadsheet file for a product import, with one example row, so a person starts from the right columns. */
+export const IMPORT_TEMPLATE =
+  'name,barcode,price,cost,currency,category,brand,unit,supplier,stock_alert,receipt_name\r\n' +
+  'Olive Oil 1L,5287000100011,5.50,3.50,USD,Oils,,Piece,,10,\r\n';
+
+const IMPORT_ACTIONS: Record<string, string> = {
+  create: 'New product',
+  update: 'Changes a product',
+  unchanged: 'Nothing to change',
+  error: 'Problem: not imported',
+};
+export const importActionText = (a: string): string => IMPORT_ACTIONS[a] ?? a;
+
+/**
+ * Money typed on the catalog pages: like `parseMinor`, but a comma is only accepted as a thousands separator ("1,500.50", "450,000"). "5,5" is
+ * refused instead of being read as 55: a price ten times too high would reach every shop in the chain.
+ */
+export function parseMinorStrict(text: string, currency: string): number | null {
+  const t = text.trim();
+  if (t.includes(',') && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return null;
+  return parseMinor(t, currency);
+}
