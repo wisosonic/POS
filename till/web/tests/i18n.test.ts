@@ -118,6 +118,12 @@ const FROM_LISTS = [
   'Select a registered customer to leave a balance on account',
   'A Whish or OMT payment cannot be more than the total, because change can only be given in cash',
   'This payment cannot be used',
+  // What the hardware form says is missing (HardwarePage translates printerFromForm's sentence)
+  'Choose the printer from the list',
+  'Choose the COM port',
+  'Choose the speed',
+  'Type the printer address on the shop network, like 192.168.1.50',
+  'The port is a number from 1 to 65535',
   // The wallet ledger's kinds and the movement choices (WalletsPage)
   'Sale',
   'Customer payment',

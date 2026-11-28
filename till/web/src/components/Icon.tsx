@@ -130,6 +130,13 @@ const PATHS = {
       <path d="M6.5 9v3.5h11V15" />
     </>
   ),
+  hardware: (
+    <>
+      <path d="M7 9V3h10v6" />
+      <rect x="3.5" y="9" width="17" height="8" rx="2" />
+      <path d="M7 14h10v7H7z" />
+    </>
+  ),
   backups: (
     <>
       <ellipse cx="12" cy="5.5" rx="8" ry="3" />

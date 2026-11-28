@@ -1,6 +1,6 @@
 # 19. Till hardware: printer, cash drawer, scanner
 
-Status: **H1 built** (printer connections and storage in the till agent, §6); H2 to H5 designed, not built (decided 2026-11-28).
+Status: **H1 built** (printer connections and storage in the till agent, §6) and **H2 built** (the Settings → Hardware page, §7); H3 to H5 designed, not built (decided 2026-11-28).
 
 ## 1. Today
 
@@ -54,6 +54,16 @@ Files in `till/agent/src`: `hardware.ts` (the setting, its checks, `hardware.jso
 - **COM ports use Windows' own serial support through PowerShell**, like the spooler printing, so the project gets no new program to install. (`serialport` was tried first; npm crashed on installing it into this workspace, with an arborist error that has nothing to do with the package.) Speeds offered: 1200 to 115200, default 9600, 8 data bits, no parity, one stop bit, no flow control. A scanner that must be READ from a COM port (H4) may need a different approach.
 - **Checked on this PC:** the printer and port lists run for real (Windows printers, and three COM ports, two of them Bluetooth). **Not done:** no byte was sent to a real port or printer; the COM script is exercised only through a replaced runner. Code page and paper width are not settings here: the server builds the bytes (`receipt_width` in the store settings).
 
-## 7. Open
+## 7. H2 as built (2026-11-28)
+
+The page is **Settings → Hardware** (`/settings/hardware`, admin only, like the other administration pages; `till/web/src/features/settings/HardwarePage.tsx`, the calls and the form logic in `lib/hardware.ts`).
+
+- **What it offers:** one choice, "How the printer is connected": *The branch server prints (as before)* (saves as no setting), *USB: a printer installed in Windows* (a list of the installed printers), *COM port (USB-serial or Bluetooth)* (a list of the PC's ports with the device name where Windows knows it, and the speed), *Network (LAN)* (address and port). Each choice shows only its own fields, with a hint (a Bluetooth printer is paired in Windows first and then appears as a COM port). **Refresh the lists** reads the PC again. **Test print** sends the slip to the setting in the form, **before** it is saved; **Save** keeps it.
+- **What it never sends:** a form with something missing or wrong (no printer chosen, a COM name that is not a COM port, an address outside the shop network, a port outside 1 to 65535) cannot be saved or tested, and says what is missing; the till's server checks the same things again.
+- **Sign-in:** the calls carry the signed-in admin's token (`getAccessToken`) and ask for a new one once if it has expired; the till's server checks it with the branch server (§6). Opened away from the till PC (the routes are loopback only) the page says to open it on the till PC. When the app is served by the branch server itself there is no till server and the page says there is nothing to set.
+- **English and Arabic:** every text has its Arabic (the dictionary test checks it).
+- **Tested:** `till/web/tests/hardware.test.ts` (the form: each kind becomes exactly the setting the server expects, what is missing is named, a saved setting comes back into the form, shop addresses only); `till/tests/e2e/hardware.spec.ts` (5, a made-up till server: Windows printer chosen, tested, saved, kept after a reload and put back to "the branch server prints"; a COM port at 115200; a network printer where a public address or a bad port cannot be saved and a failed test says why; the page away from the till PC; a cashier is sent back). One deliberate bug (any address accepted) made the network test fail. Not run: the `production-build` project against the real till server, and nothing was sent to a real printer.
+
+## 8. Open
 
 - Printer model (still deferred by the owner, `docs/QUESTIONS.md`).

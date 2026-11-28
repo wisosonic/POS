@@ -25,6 +25,8 @@ let onSessionLost: () => void = () => undefined;
 export const setAccessToken = (token: string | null) => {
   accessToken = token;
 };
+/** The signed-in person's token, for the few calls that go to the till's own server instead of the branch server (lib/hardware.ts). */
+export const getAccessToken = () => accessToken;
 export const onAuthLost = (fn: () => void) => {
   onSessionLost = fn;
 };
