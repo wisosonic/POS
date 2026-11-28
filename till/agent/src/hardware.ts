@@ -26,7 +26,17 @@ export type DrawerConfig =
   /** A drawer on the network (a relay or print-server box). */
   | { transport: 'lan'; host: string; port: number; pin: 2 | 5; pulseMs: number };
 
-export type HardwareConfig = { printer: PrinterConfig | null; drawer: DrawerConfig | null };
+/**
+ * How the barcode scanner is read. A keyboard scanner (USB or Bluetooth, the usual kind) needs no setting at all: it types the code like a
+ * keyboard and the screen already listens for that. A scanner that talks over a COM port (USB-serial, or Bluetooth paired in Windows) or
+ * over the network is read HERE, by the till's own server, and the codes reach the screen through its scan feed.
+ */
+export type ScannerConfig =
+  | { transport: 'com'; port: string; baudRate: number }
+  /** The scanner (or its network adapter) listens on this address and the till connects to it. */
+  | { transport: 'lan'; host: string; port: number };
+
+export type HardwareConfig = { printer: PrinterConfig | null; drawer: DrawerConfig | null; scanner: ScannerConfig | null };
 
 export const DEFAULT_PULSE_MS = 50;
 export const MIN_PULSE_MS = 10;
@@ -124,6 +134,21 @@ export function describeDrawer(d: DrawerConfig | null): string {
   return `Network ${d.host}:${d.port} (${how})`;
 }
 
+/** Check how a scanner that is not a keyboard was chosen (a COM port or a network address: the same rules as a printer's). */
+export function parseScannerConfig(input: unknown): ScannerConfig {
+  if (isRecord(input) && (input.transport === 'com' || input.transport === 'lan')) {
+    const link = parsePrinterConfig(input);
+    if (link.transport === 'com' || link.transport === 'lan') return link;
+  }
+  throw new HardwareConfigError('Choose how the scanner is connected: a COM port or the network (a keyboard scanner needs nothing)');
+}
+
+/** Words for a person: what the scanner setting is. */
+export function describeScanner(s: ScannerConfig | null): string {
+  if (!s) return 'Keyboard scanner (nothing to set up)';
+  return s.transport === 'com' ? `${s.port} at ${s.baudRate}` : `Network ${s.host}:${s.port}`;
+}
+
 export type HardwareStore = {
   /** The saved settings; a missing or damaged file is "nothing set" (the till then works as before). */
   load(): HardwareConfig;
@@ -147,16 +172,21 @@ export function createHardwareStore(dir: string): HardwareStore {
       try {
         const raw = JSON.parse(readFileSync(file, 'utf8')) as unknown;
         // Whatever is in the file is checked again: a hand-edited or damaged file must never reach the printer code.
-        if (isRecord(raw)) return { printer: tryParse(raw.printer, parsePrinterConfig), drawer: tryParse(raw.drawer, parseDrawerConfig) };
+        if (isRecord(raw))
+          return {
+            printer: tryParse(raw.printer, parsePrinterConfig),
+            drawer: tryParse(raw.drawer, parseDrawerConfig),
+            scanner: tryParse(raw.scanner, parseScannerConfig),
+          };
       } catch {
         /* no file, or a damaged one: nothing is set */
       }
-      return { printer: null, drawer: null };
+      return { printer: null, drawer: null, scanner: null };
     },
     save(config) {
       mkdirSync(dir, { recursive: true });
       const tmp = `${file}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ printer: config.printer, drawer: config.drawer }, null, 2));
+      writeFileSync(tmp, JSON.stringify({ printer: config.printer, drawer: config.drawer, scanner: config.scanner }, null, 2));
       renameSync(tmp, file); // never leave a half-written file
     },
   };

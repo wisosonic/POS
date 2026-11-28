@@ -16,11 +16,19 @@ export type DrawerConfig =
   | { transport: 'com'; port: string; baudRate: number; pin: 2 | 5; pulseMs: number }
   | { transport: 'lan'; host: string; port: number; pin: 2 | 5; pulseMs: number };
 
+/**
+ * A scanner that is not a keyboard: on a COM port (USB-serial, or Bluetooth paired in Windows) or on the network. A keyboard scanner (USB or
+ * Bluetooth) needs no setting: it is `null` here, and the screen already listens for what it types.
+ */
+export type ScannerConfig = { transport: 'com'; port: string; baudRate: number } | { transport: 'lan'; host: string; port: number };
+
 export type HardwareState = {
   printer: PrinterConfig | null;
   description: string;
   drawer: DrawerConfig | null;
   drawerDescription: string;
+  scanner: ScannerConfig | null;
+  scannerDescription: string;
 };
 
 export const MIN_PULSE_MS = 10;
@@ -141,6 +149,36 @@ export function drawerFromForm(f: DrawerForm): { ok: true; drawer: DrawerConfig 
   return { ok: true, drawer: { transport: 'lan', host: f.lanHost.trim(), port, pin, pulseMs } };
 }
 
+// ---- the scanner form
+
+export type ScannerKind = 'keyboard' | 'com' | 'lan';
+export type ScannerForm = { kind: ScannerKind; comPort: string; baud: string; lanHost: string; lanPort: string };
+
+export const emptyScannerForm = (): ScannerForm => ({ kind: 'keyboard', comPort: '', baud: '9600', lanHost: '', lanPort: '' });
+
+export function formFromScanner(s: ScannerConfig | null): ScannerForm {
+  const form = emptyScannerForm();
+  if (!s) return form;
+  if (s.transport === 'com') return { ...form, kind: 'com', comPort: s.port, baud: String(s.baudRate) };
+  return { ...form, kind: 'lan', lanHost: s.host, lanPort: String(s.port) };
+}
+
+/** What the scanner form says as a setting (`null` = a keyboard scanner), or the English sentence that says what is missing. */
+export function scannerFromForm(f: ScannerForm): { ok: true; scanner: ScannerConfig | null } | { ok: false; problem: string } {
+  if (f.kind === 'keyboard') return { ok: true, scanner: null };
+  if (f.kind === 'com') {
+    if (!/^COM\d{1,2}$/.test(f.comPort)) return { ok: false, problem: 'Choose the COM port' };
+    const baudRate = Number(f.baud);
+    if (!(BAUD_RATES as readonly number[]).includes(baudRate)) return { ok: false, problem: 'Choose the speed' };
+    return { ok: true, scanner: { transport: 'com', port: f.comPort, baudRate } };
+  }
+  if (!isShopAddress(f.lanHost)) return { ok: false, problem: 'Type the scanner address on the shop network, like 192.168.1.70' };
+  const port = Number(f.lanPort.trim());
+  if (!/^\d{1,5}$/.test(f.lanPort.trim()) || port < 1 || port > 65535)
+    return { ok: false, problem: 'The port is a number from 1 to 65535' };
+  return { ok: true, scanner: { transport: 'lan', host: f.lanHost.trim(), port } };
+}
+
 // ---- the calls
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -194,3 +232,53 @@ export const saveDrawer = (drawer: DrawerConfig | null) => call<HardwareState>('
 /** Open the drawer once: with the setting in the form (not saved yet), or with `undefined` the saved one. A drawer through the printer uses the saved printer. */
 export const testDrawer = (drawer?: DrawerConfig) =>
   call<{ ok: boolean; detail?: string }>('POST', '/till/hardware/test-drawer', drawer ? { drawer } : {});
+
+export const saveScanner = (scanner: ScannerConfig | null) => call<HardwareState>('PUT', '/till/hardware', { scanner });
+/** Wait for one scan from the setting in the form (not saved yet), or with `undefined` the saved one. Takes up to about 15 seconds. */
+export const testScan = (scanner?: ScannerConfig) =>
+  call<{ ok: boolean; code?: string; detail?: string }>('POST', '/till/hardware/test-scan', scanner ? { scanner } : {});
+
+// ---- the scanner feed (what the cashier screens read; no sign-in needed, this PC only)
+
+export type ScannerInfo = {
+  configured: boolean;
+  /** The number of the newest scan: a screen starts listening after it, so it never replays an old one. */
+  seq: number;
+  state: 'off' | 'connecting' | 'connected' | 'error';
+  detail: string | null;
+  lastScanAt: string | null;
+  description: string;
+};
+
+const jsonOk = (res: Response) => res.ok && (res.headers.get('content-type') ?? '').includes('json');
+
+/** The scanner's state, or null when this app is not served by a till's own server (or not on the till PC): then there is nothing to read. */
+export async function getScannerInfo(): Promise<ScannerInfo | null> {
+  try {
+    const res = await fetch('/till/scanner', { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
+    if (!jsonOk(res)) return null;
+    const body = (await res.json()) as Partial<ScannerInfo>;
+    return typeof body.configured === 'boolean' && typeof body.seq === 'number' ? (body as ScannerInfo) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Ask for scans after number `after`, waiting up to `waitSeconds` for one. Throws when the till program does not answer. */
+export async function pollScans(
+  after: number,
+  waitSeconds: number,
+  signal: AbortSignal,
+): Promise<{ seq: number; scans: { seq: number; code: string }[] }> {
+  const res = await fetch(`/till/scans?after=${after}&wait=${waitSeconds}`, {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+  });
+  if (!jsonOk(res)) throw new Error(`The till program answered ${res.status}`);
+  const body = (await res.json()) as { seq?: unknown; scans?: unknown };
+  if (typeof body.seq !== 'number' || !Array.isArray(body.scans))
+    throw new Error('The till program gave an answer that is not a scan list');
+  return { seq: body.seq, scans: body.scans as { seq: number; code: string }[] };
+}

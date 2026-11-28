@@ -84,13 +84,17 @@ describe('the drawer setting', () => {
       const both: HardwareConfig = {
         printer: { transport: 'lan', host: '10.0.0.7', port: 9100 },
         drawer: { transport: 'printer', pin: 5, pulseMs: 80 },
+        scanner: null,
       };
       store.save(both);
       expect(createHardwareStore(dir).load()).toEqual(both);
-      writeFileSync(join(dir, 'hardware.json'), JSON.stringify({ printer: both.printer, drawer: { transport: 'lan', host: '8.8.8.8' } }));
-      expect(store.load()).toEqual({ printer: both.printer, drawer: null });
-      writeFileSync(join(dir, 'hardware.json'), JSON.stringify({ printer: { transport: 'nope' }, drawer: both.drawer }));
-      expect(store.load()).toEqual({ printer: null, drawer: both.drawer });
+      writeFileSync(
+        join(dir, 'hardware.json'),
+        JSON.stringify({ printer: both.printer, drawer: { transport: 'lan', host: '8.8.8.8' }, scanner: null }),
+      );
+      expect(store.load()).toEqual({ printer: both.printer, drawer: null, scanner: null });
+      writeFileSync(join(dir, 'hardware.json'), JSON.stringify({ printer: { transport: 'nope' }, drawer: both.drawer, scanner: null }));
+      expect(store.load()).toEqual({ printer: null, drawer: both.drawer, scanner: null });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -111,7 +115,7 @@ describe('the drawer setting', () => {
 describe('opening it with a receipt', () => {
   type Sent = { via: string; bytes: number[] };
   let sent: Sent[] = [];
-  let config: HardwareConfig = { printer: null, drawer: null };
+  let config: HardwareConfig = { printer: null, drawer: null, scanner: null };
   const spooler: ReceiptPrinter = {
     async print(b, name) {
       sent.push({ via: `spooler:${name}`, bytes: [...b] });
@@ -131,13 +135,13 @@ describe('opening it with a receipt', () => {
   const COM_DRAWER = { transport: 'com', port: 'COM9', baudRate: 9600, pin: 2, pulseMs: 50 } as const;
 
   it('with no drawer setting the receipt goes exactly as the server built it', async () => {
-    reset({ printer: WINDOWS, drawer: null });
+    reset({ printer: WINDOWS, drawer: null, scanner: null });
     await make().print(withKick, '', { drawer: true });
     expect(sent).toEqual([{ via: 'spooler:POS-80', bytes: [...withKick] }]);
   });
 
   it('through the printer: the pulse in the receipt is replaced by the chosen pin and length, and nothing else changes', async () => {
-    reset({ printer: WINDOWS, drawer: { transport: 'printer', pin: 5, pulseMs: 120 } });
+    reset({ printer: WINDOWS, drawer: { transport: 'printer', pin: 5, pulseMs: 120 }, scanner: null });
     await make().print(withKick, '', { drawer: true });
     expect(sent).toHaveLength(1);
     const got = sent[0]!.bytes;
@@ -146,7 +150,7 @@ describe('opening it with a receipt', () => {
   });
 
   it('never opens the drawer for a print the server did not allow (a reprint), whatever the setting says', async () => {
-    reset({ printer: WINDOWS, drawer: COM_DRAWER });
+    reset({ printer: WINDOWS, drawer: COM_DRAWER, scanner: null });
     await make().print(noKick, '', { drawer: false });
     await make().print(noKick, ''); // no option at all
     expect(sent.map((s) => s.via)).toEqual(['spooler:POS-80', 'spooler:POS-80']);
@@ -154,7 +158,7 @@ describe('opening it with a receipt', () => {
   });
 
   it('on its own COM port: the receipt goes without the pulse, then the pulse goes to the drawer', async () => {
-    reset({ printer: WINDOWS, drawer: COM_DRAWER });
+    reset({ printer: WINDOWS, drawer: COM_DRAWER, scanner: null });
     await make().print(withKick, '', { drawer: true });
     expect(sent.map((s) => s.via)).toEqual(['spooler:POS-80', 'com:COM9']);
     expect(sent[0]!.bytes).toEqual([...noKick]); // the printer is not asked to pulse as well
@@ -169,6 +173,7 @@ describe('opening it with a receipt', () => {
       reset({
         printer: WINDOWS,
         drawer: { transport: 'lan', host: '127.0.0.1', port: (box.address() as AddressInfo).port, pin: 5, pulseMs: 50 },
+        scanner: null,
       });
       await make().print(withKick, '', { drawer: true });
       await new Promise((r) => setTimeout(r, 30));
@@ -181,7 +186,7 @@ describe('opening it with a receipt', () => {
 
   it('a drawer that does not open never fails the receipt: it is reported on its own', async () => {
     const errors: string[] = [];
-    reset({ printer: WINDOWS, drawer: COM_DRAWER });
+    reset({ printer: WINDOWS, drawer: COM_DRAWER, scanner: null });
     const failing: PowerShellRunner = async () => {
       throw new PrinterError('PRINTER_OFFLINE', 'Cannot open COM9: access denied');
     };
@@ -194,7 +199,7 @@ describe('opening it with a receipt', () => {
   });
 
   it('a receipt that failed to print does not pulse the drawer', async () => {
-    reset({ printer: WINDOWS, drawer: COM_DRAWER });
+    reset({ printer: WINDOWS, drawer: COM_DRAWER, scanner: null });
     const broken: ReceiptPrinter = {
       async print() {
         throw new PrinterError('PRINTER_OFFLINE', 'no paper');
@@ -291,20 +296,20 @@ describe('the till server drawer routes', () => {
   it('saves the drawer and the printer apart: one never changes the other', async () => {
     const printer = { transport: 'lan', host: '192.168.1.50', port: 9100 };
     expect((await call('PUT', '/till/hardware', { printer })).status).toBe(200);
-    const saved = await call('PUT', '/till/hardware', { drawer: { transport: 'printer', pin: 5, pulseMs: 80 } });
+    const saved = await call('PUT', '/till/hardware', { drawer: { transport: 'printer', pin: 5, pulseMs: 80 }, scanner: null });
     expect(saved.status).toBe(200);
     expect(saved.json.printer).toEqual(printer); // the printer is still there
     expect(saved.json.drawer).toEqual({ transport: 'printer', pin: 5, pulseMs: 80 });
     const again = await call('PUT', '/till/hardware', { printer: null });
     expect(again.json.drawer).toEqual({ transport: 'printer', pin: 5, pulseMs: 80 }); // and the drawer is still there
     expect((await call('PUT', '/till/hardware', {})).status).toBe(400); // nothing to save
-    expect((await call('PUT', '/till/hardware', { drawer: { transport: 'printer', pin: 7 } })).status).toBe(400);
+    expect((await call('PUT', '/till/hardware', { drawer: { transport: 'printer', pin: 7 }, scanner: null })).status).toBe(400);
     expect((await call('GET', '/till/hardware')).json.drawer).toEqual({ transport: 'printer', pin: 5, pulseMs: 80 });
-    expect((await call('PUT', '/till/hardware', { drawer: null })).json.drawer).toBeNull();
+    expect((await call('PUT', '/till/hardware', { drawer: null, scanner: null })).json.drawer).toBeNull();
   });
 
   it('needs an admin to change or test the drawer', async () => {
-    expect((await call('PUT', '/till/hardware', { drawer: null }, 'cashier-token')).status).toBe(403);
+    expect((await call('PUT', '/till/hardware', { drawer: null, scanner: null }, 'cashier-token')).status).toBe(403);
     expect((await call('POST', '/till/hardware/test-drawer', {}, 'cashier-token')).status).toBe(403);
     expect(pulses).toEqual([]);
   });
@@ -312,9 +317,10 @@ describe('the till server drawer routes', () => {
   it('tests the drawer in the form before it is saved, and says what is missing', async () => {
     expect((await call('POST', '/till/hardware/test-drawer', {})).json.code).toBe('NO_DRAWER');
     // through the printer, with no printer on this PC: there is nothing to open it through
-    expect((await call('POST', '/till/hardware/test-drawer', { drawer: { transport: 'printer', pin: 2, pulseMs: 50 } })).json.code).toBe(
-      'NO_PRINTER',
-    );
+    expect(
+      (await call('POST', '/till/hardware/test-drawer', { drawer: { transport: 'printer', pin: 2, pulseMs: 50 }, scanner: null })).json
+        .code,
+    ).toBe('NO_PRINTER');
     const form = { drawer: { transport: 'com', port: 'COM9' }, printer: null };
     const r = await call('POST', '/till/hardware/test-drawer', form);
     expect(r.json.ok).toBe(true);
@@ -326,12 +332,14 @@ describe('the till server drawer routes', () => {
     expect(withPrinter.json.ok).toBe(true);
     expect(pulses.at(-1)).toEqual([0x1b, 0x40, 0x1b, 0x70, 0x01, 50, 100]);
     expect((await call('GET', '/till/hardware')).json.drawer).toBeNull(); // trying is not saving
-    expect((await call('POST', '/till/hardware/test-drawer', { drawer: { transport: 'lan', host: '8.8.8.8' } })).status).toBe(400);
+    expect(
+      (await call('POST', '/till/hardware/test-drawer', { drawer: { transport: 'lan', host: '8.8.8.8' }, scanner: null })).status,
+    ).toBe(400);
   });
 
   it('answers normally when the drawer does not open, with the reason', async () => {
     failPulse = true;
-    const r = await call('POST', '/till/hardware/test-drawer', { drawer: { transport: 'com', port: 'COM9' } });
+    const r = await call('POST', '/till/hardware/test-drawer', { drawer: { transport: 'com', port: 'COM9' }, scanner: null });
     failPulse = false;
     expect(r.status).toBe(200);
     expect(r.json.ok).toBe(false);

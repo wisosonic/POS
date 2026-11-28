@@ -1,5 +1,6 @@
 import { createScanDetector } from '@pos/shared';
 import { useEffect, useRef } from 'react';
+import { watchScans } from '../lib/scanFeed';
 
 const typing = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName));
@@ -25,6 +26,18 @@ export function useScanner(onScan: (code: string) => void, enabled = true) {
       detector.feed(e.key, e.timeStamp);
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // A scanner on a COM port or the network (Settings → Hardware) is read by the till's own server: its codes come from there and go
+    // the same way. With a keyboard scanner (or no till server) this finds nothing to read and stops. A dialog open drops the scan, as
+    // it does for a keyboard scan; a field with the focus does not, because a serial scanner never types into it.
+    const stop = new AbortController();
+    void watchScans(
+      (code) => callback.current(code),
+      stop.signal,
+      () => document.querySelector('dialog[open]') !== null,
+    );
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      stop.abort();
+    };
   }, [enabled]);
 }

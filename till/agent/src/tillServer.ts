@@ -6,13 +6,17 @@ import { createCatalogCopy, type CatalogCopy } from './catalogCopy';
 import {
   createHardwareStore,
   describeDrawer,
+  describeScanner,
   describePrinter,
   type DrawerConfig,
   HardwareConfigError,
   parseDrawerConfig,
+  parseScannerConfig,
   parsePrinterConfig,
   type PrinterConfig,
+  type ScannerConfig,
 } from './hardware';
+import { createScanFeed, createScannerReader } from './scanner';
 import type { ReceiptPrinter } from './printer';
 import { drawerBytes, drawerSender, listComPorts, listWindowsPrinters, type PowerShellRunner, printerFor, testSlip } from './transports';
 import { type Journal, MAX_JOURNAL_BYTES, openJournal } from './journal';
@@ -49,6 +53,8 @@ export type TillServerOptions = {
   catalog?: { enabled?: boolean; pageSize?: number; safetyMs?: number; pageTimeoutMs?: number };
   /** Replaced in tests: the printer a test slip goes to, and how PowerShell is run to list printers and COM ports. */
   hardware?: { printer?: ReceiptPrinter; run?: PowerShellRunner };
+  /** The scanner on a COM port or the network (docs/19, H4). Replaced in tests: how a COM port is read, how soon it is tried again, how long a test waits. */
+  scanner?: { spawn?: Parameters<typeof createScannerReader>[0]['spawn']; reconnectMs?: [number, number]; testMs?: number };
   log?: (message: string) => void;
 };
 
@@ -228,6 +234,15 @@ export function createTillServer(opts: TillServerOptions): TillServer {
 
   const hardwareStore = createHardwareStore(opts.dataDir);
   const hardwareRun = opts.hardware?.run;
+  // The scanner that is not a keyboard: read here, the newest codes kept for the screen to ask for (scanner.ts).
+  const scanFeed = createScanFeed();
+  const scannerReader = createScannerReader({
+    load: () => hardwareStore.load().scanner,
+    feed: scanFeed,
+    spawn: opts.scanner?.spawn,
+    reconnectMs: opts.scanner?.reconnectMs,
+    log,
+  });
 
   /** Read a small JSON body, or answer 400 and give back undefined. */
   async function readBody(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
@@ -349,6 +364,29 @@ export function createTillServer(opts: TillServerOptions): TillServer {
       if (!url) return json(res, 200, { ok: false, reason: 'NOT_CONFIGURED', detail: 'No branch server address is set yet' });
       return json(res, 200, await testBranch(url));
     }
+    // ---- The scanner that is not a keyboard (docs/19, H4). The screen reads these two (no sign-in: they only hand out what a scanner
+    // read, and only to this PC). `/till/scanner` says whether one is set and how it is doing; `/till/scans` waits for new codes.
+    if (path === '/till/scanner' && req.method === 'GET') {
+      const { scanner } = hardwareStore.load();
+      return json(res, 200, {
+        configured: scanner !== null,
+        seq: scanFeed.head(),
+        ...scannerReader.status(),
+        description: describeScanner(scanner),
+      });
+    }
+    if (path === '/till/scans' && req.method === 'GET') {
+      const q = new URL(req.url ?? '', 'http://till.local').searchParams;
+      const after = Number(q.get('after') ?? 0);
+      const wait = Number(q.get('wait') ?? 0);
+      if (!Number.isInteger(after) || after < 0 || !Number.isFinite(wait) || wait < 0 || wait > 25)
+        return problem(res, 400, 'VALIDATION', 'after is a whole number and wait is 0 to 25 seconds');
+      const gone = new AbortController();
+      res.on('close', () => gone.abort()); // the screen went away: stop waiting for it
+      const scans = await scanFeed.wait(after, wait * 1000, gone.signal);
+      if (gone.signal.aborted) return;
+      return json(res, 200, { seq: scanFeed.head(), scans: scans.map((s) => ({ seq: s.seq, code: s.code })) });
+    }
     // ---- The hardware of this till PC (docs/19). Reading is open to this PC; everything else needs an admin's sign-in: the screen sends
     // the signed-in person's token, this server asks the branch server who it is, and forgets the token at once (it is never stored or logged).
     if (path === '/till/hardware' && req.method === 'GET') {
@@ -360,19 +398,28 @@ export function createTillServer(opts: TillServerOptions): TillServer {
         const body = await readBody(req, res);
         if (body === undefined) return;
         // The printer and the drawer are saved apart: a body with only one of them leaves the other as it is.
-        const { printer: rawPrinter, drawer: rawDrawer } = body as { printer?: unknown; drawer?: unknown };
-        if (rawPrinter === undefined && rawDrawer === undefined)
-          return problem(res, 400, 'VALIDATION', 'Say which setting to save: the printer or the drawer');
+        const {
+          printer: rawPrinter,
+          drawer: rawDrawer,
+          scanner: rawScanner,
+        } = body as { printer?: unknown; drawer?: unknown; scanner?: unknown };
+        if (rawPrinter === undefined && rawDrawer === undefined && rawScanner === undefined)
+          return problem(res, 400, 'VALIDATION', 'Say which setting to save: the printer, the drawer or the scanner');
         const next = hardwareStore.load();
         try {
           if (rawPrinter !== undefined) next.printer = rawPrinter === null ? null : parsePrinterConfig(rawPrinter);
           if (rawDrawer !== undefined) next.drawer = rawDrawer === null ? null : parseDrawerConfig(rawDrawer);
+          if (rawScanner !== undefined) next.scanner = rawScanner === null ? null : parseScannerConfig(rawScanner);
         } catch (e) {
           return problem(res, 400, 'VALIDATION', e instanceof HardwareConfigError ? e.message : 'That setting cannot be used');
         }
         hardwareStore.save(next);
         if (rawPrinter !== undefined) log(`Printer set to: ${describePrinter(next.printer)}`);
         if (rawDrawer !== undefined) log(`Cash drawer set to: ${describeDrawer(next.drawer)}`);
+        if (rawScanner !== undefined) {
+          log(`Scanner set to: ${describeScanner(next.scanner)}`);
+          scannerReader.reload(); // read the new setting at once
+        }
         return json(res, 200, hardwareView());
       }
       if (path === '/till/hardware/printers' && req.method === 'GET') {
@@ -409,6 +456,20 @@ export function createTillServer(opts: TillServerOptions): TillServer {
           return json(res, 200, { ok: false, detail: e instanceof Error ? e.message : String(e) });
         }
       }
+      if (path === '/till/hardware/test-scan' && req.method === 'POST') {
+        const body = await readBody(req, res);
+        if (body === undefined) return;
+        // The setting in the form is tried before it is saved; with none in the form, the saved one. A keyboard scanner has nothing to test here.
+        const raw = (body as { scanner?: unknown }).scanner;
+        let scanner: ScannerConfig | null;
+        try {
+          scanner = raw === undefined ? hardwareStore.load().scanner : parseScannerConfig(raw);
+        } catch (e) {
+          return problem(res, 400, 'VALIDATION', e instanceof HardwareConfigError ? e.message : 'That setting cannot be used');
+        }
+        if (!scanner) return problem(res, 400, 'NO_SCANNER', 'A keyboard scanner needs no setup here: just scan a barcode on the page');
+        return json(res, 200, await scannerReader.test(scanner, opts.scanner?.testMs ?? 15_000));
+      }
       if (path === '/till/hardware/test-drawer' && req.method === 'POST') {
         const body = await readBody(req, res);
         if (body === undefined) return;
@@ -442,7 +503,15 @@ export function createTillServer(opts: TillServerOptions): TillServer {
   /** What the Hardware page shows: the saved printer and drawer, each with a sentence for a person. */
   function hardwareView() {
     const { printer, drawer } = hardwareStore.load();
-    return { printer, description: describePrinter(printer), drawer, drawerDescription: describeDrawer(drawer) };
+    const { scanner } = hardwareStore.load();
+    return {
+      printer,
+      description: describePrinter(printer),
+      drawer,
+      drawerDescription: describeDrawer(drawer),
+      scanner,
+      scannerDescription: describeScanner(scanner),
+    };
   }
 
   async function testBranch(url: string): Promise<Record<string, unknown>> {
@@ -621,12 +690,15 @@ export function createTillServer(opts: TillServerOptions): TillServer {
           const address = server.address();
           selfPort = typeof address === 'object' && address ? address.port : opts.port;
           if (linkOpts.enabled !== false) link.start();
+          scannerReader.reload();
           resolveListen(selfPort);
         });
       }),
     close: () =>
       new Promise((resolveClose) => {
         link.stop();
+        scannerReader.stop();
+        scanFeed.closeAll(); // answer the screens that are waiting for a scan, so the server can close
         // Held connections (the live-update stream) would keep the server open for ever: end them first.
         server.closeAllConnections();
         server.close(

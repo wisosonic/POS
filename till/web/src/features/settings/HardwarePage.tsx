@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { DrawerCard } from './DrawerCard';
+import { ScannerCard } from './ScannerCard';
 import {
   BAUD_RATES,
   formFromPrinter,
@@ -287,6 +288,13 @@ export function HardwarePage() {
           <DrawerCard
             saved={saved?.drawer ?? null}
             description={saved?.drawerDescription ?? ''}
+            ports={ports}
+            explain={explain}
+            onSaved={() => queryClient.invalidateQueries({ queryKey: ['till-hardware'] })}
+          />
+          <ScannerCard
+            saved={saved?.scanner ?? null}
+            description={saved?.scannerDescription ?? ''}
             ports={ports}
             explain={explain}
             onSaved={() => queryClient.invalidateQueries({ queryKey: ['till-hardware'] })}
