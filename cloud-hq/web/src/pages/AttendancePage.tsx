@@ -4,6 +4,7 @@ import { ApiError, get, post } from '../lib/api';
 import { clock, flagText, hm } from '../lib/format';
 import { canHr, type Me } from '../lib/session';
 import { useBranches, useEmployees } from './PeoplePage';
+import { useT } from '../lib/lang';
 
 type Punch = { at: string; kind: 'in' | 'out'; branchId: number; source: 'punch' | 'adjustment'; id: number };
 type Day = { employeeId: number; code: string; name: string; day: string; minutes: number; punches: Punch[]; flags: string[] };
@@ -13,6 +14,7 @@ const daysAgo = (n: number) => isoDay(new Date(Date.now() - n * 86_400_000));
 
 /** Who worked when. A punch a branch recorded is never edited: a mistake is fixed by adding a punch or cancelling one, with a reason that is kept. */
 export function AttendancePage({ me }: { me: Me }) {
+  const t = useT();
   const hr = canHr(me);
   const queryClient = useQueryClient();
   const employees = useEmployees();
@@ -34,9 +36,9 @@ export function AttendancePage({ me }: { me: Me }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['attendance'] });
   const fail = (e: unknown) => {
     setNotice('');
-    setError(e instanceof ApiError ? e.message : 'That could not be done.');
+    setError(e instanceof ApiError ? e.message : t('That could not be done.'));
   };
-  const branchName = (id: number) => (branches.data ?? []).find((b) => b.id === id)?.name ?? `Branch ${id}`;
+  const branchName = (id: number) => (branches.data ?? []).find((b) => b.id === id)?.name ?? t('Branch {id}', { id });
 
   const [addEmp, setAddEmp] = useState('');
   const [addBranch, setAddBranch] = useState('');
@@ -55,7 +57,7 @@ export function AttendancePage({ me }: { me: Me }) {
       }),
     onSuccess: async () => {
       setError('');
-      setNotice('The punch is added, with your reason.');
+      setNotice(t('The punch is added, with your reason.'));
       setAddReason('');
       await refresh();
     },
@@ -66,19 +68,25 @@ export function AttendancePage({ me }: { me: Me }) {
       post('/attendance/adjustments', { action: 'cancel', employeeId: d.employeeId, branchId: p.branchId, punchId: p.id, reason }),
     onSuccess: async () => {
       setError('');
-      setNotice('The punch is cancelled. It stays on record with your reason.');
+      setNotice(t('The punch is cancelled. It stays on record with your reason.'));
       await refresh();
     },
     onError: fail,
   });
 
   function askCancel(d: Day, p: Punch) {
-    const reason = window.prompt(`Why cancel ${d.name}'s clock-${p.kind} at ${clock(p.at)}? (at least 3 characters; it is kept)`);
+    const reason = window.prompt(
+      t('Why cancel the clock-{kind} of {name} at {time}? (at least 3 characters; it is kept)', {
+        kind: p.kind === 'in' ? t('in') : t('out'),
+        name: d.name,
+        time: clock(p.at),
+      }),
+    );
     if (reason && reason.trim().length >= 3) cancel.mutate({ d, p, reason: reason.trim() });
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (Number.isNaN(new Date(addAt).getTime())) return setError('Choose the date and time of the punch.');
+    if (Number.isNaN(new Date(addAt).getTime())) return setError(t('Choose the date and time of the punch.'));
     add.mutate();
   }
 
@@ -87,21 +95,21 @@ export function AttendancePage({ me }: { me: Me }) {
 
   return (
     <div className="stack">
-      <h1>Attendance</h1>
+      <h1>{t('Attendance')}</h1>
       <section className="card">
         <div className="row">
           <label className="field">
-            From
+            {t('From')}
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
           <label className="field">
-            To
+            {t('To')}
             <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
           <label className="field">
-            Branch
+            {t('Branch')}
             <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              <option value="">All branches</option>
+              <option value="">{t('All branches')}</option>
               {(branches.data ?? []).map((b) => (
                 <option key={b.id} value={b.id}>
                   {b.name}
@@ -110,9 +118,9 @@ export function AttendancePage({ me }: { me: Me }) {
             </select>
           </label>
           <label className="field">
-            Person
+            {t('Person')}
             <select value={employeeId} onChange={(e) => setEmployeeId(e.target.value)}>
-              <option value="">Everyone</option>
+              <option value="">{t('Everyone')}</option>
               {(employees.data ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -131,24 +139,26 @@ export function AttendancePage({ me }: { me: Me }) {
       {notice && <div className="banner ok">{notice}</div>}
       {problems > 0 && (
         <div className="banner warn">
-          {problems} day{problems === 1 ? '' : 's'} need a look: a missing clock-in or clock-out adds no time until it is corrected.
+          {problems === 1
+            ? t('1 day needs a look: a missing clock-in or clock-out adds no time until it is corrected.')
+            : t('{n} days need a look: a missing clock-in or clock-out adds no time until it is corrected.', { n: problems })}
         </div>
       )}
 
       <section className="card">
         {days.isLoading ? (
-          <p className="muted">Loading&hellip;</p>
+          <p className="muted">{t('Loading…')}</p>
         ) : rows.length === 0 ? (
-          <p className="muted">No punches in this period.</p>
+          <p className="muted">{t('No punches in this period.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Day</th>
-                  <th>Person</th>
-                  <th>Punches</th>
-                  <th className="num">Worked</th>
+                  <th>{t('Day')}</th>
+                  <th>{t('Person')}</th>
+                  <th>{t('Punches')}</th>
+                  <th className="num">{t('Worked')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -162,18 +172,22 @@ export function AttendancePage({ me }: { me: Me }) {
                       <ul className="plain">
                         {d.punches.map((p) => (
                           <li key={`${p.source}${p.id}`}>
-                            <span className={`pill ${p.kind === 'in' ? 'ok' : ''}`}>{p.kind}</span> {clock(p.at)}{' '}
+                            <span className={`pill ${p.kind === 'in' ? 'ok' : ''}`}>{p.kind === 'in' ? t('in') : t('out')}</span>{' '}
+                            {clock(p.at)}{' '}
                             <span className="muted small">
                               {branchName(p.branchId)}
-                              {p.source === 'adjustment' ? ' · added by HR' : ''}
+                              {p.source === 'adjustment' ? ` · ${t('added by HR')}` : ''}
                             </span>
                             {hr && p.source === 'punch' && (
                               <button
                                 className="link"
                                 onClick={() => askCancel(d, p)}
-                                aria-label={`Cancel the ${p.kind} at ${clock(p.at)}`}
+                                aria-label={t('Cancel the clock-{kind} at {time}', {
+                                  kind: p.kind === 'in' ? t('in') : t('out'),
+                                  time: clock(p.at),
+                                })}
                               >
-                                cancel
+                                {t('cancel')}
                               </button>
                             )}
                           </li>
@@ -196,12 +210,12 @@ export function AttendancePage({ me }: { me: Me }) {
 
       {hr && (
         <form className="card" onSubmit={submit}>
-          <h2>Add a missed punch</h2>
+          <h2>{t('Add a missed punch')}</h2>
           <div className="row">
             <label className="field">
-              Person
+              {t('Person')}
               <select value={addEmp} onChange={(e) => setAddEmp(e.target.value)} required>
-                <option value="">Choose&hellip;</option>
+                <option value="">{t('Choose…')}</option>
                 {(employees.data ?? []).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -210,9 +224,9 @@ export function AttendancePage({ me }: { me: Me }) {
               </select>
             </label>
             <label className="field">
-              Branch
+              {t('Branch')}
               <select value={addBranch} onChange={(e) => setAddBranch(e.target.value)} required>
-                <option value="">Choose&hellip;</option>
+                <option value="">{t('Choose…')}</option>
                 {(branches.data ?? []).map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
@@ -221,19 +235,19 @@ export function AttendancePage({ me }: { me: Me }) {
               </select>
             </label>
             <label className="field">
-              Clock
+              {t('Clock')}
               <select value={addKind} onChange={(e) => setAddKind(e.target.value === 'out' ? 'out' : 'in')}>
-                <option value="in">in</option>
-                <option value="out">out</option>
+                <option value="in">{t('in')}</option>
+                <option value="out">{t('out')}</option>
               </select>
             </label>
             <label className="field">
-              When
+              {t('When')}
               <input type="datetime-local" value={addAt} onChange={(e) => setAddAt(e.target.value)} required />
             </label>
           </div>
           <label className="field">
-            Reason (kept on record)
+            {t('Reason (kept on record)')}
             <input value={addReason} onChange={(e) => setAddReason(e.target.value)} autoComplete="off" />
           </label>
           <button
@@ -241,7 +255,7 @@ export function AttendancePage({ me }: { me: Me }) {
             type="submit"
             disabled={add.isPending || addEmp === '' || addBranch === '' || addReason.trim().length < 3}
           >
-            Add the punch
+            {t('Add the punch')}
           </button>
         </form>
       )}

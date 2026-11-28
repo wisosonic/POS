@@ -76,3 +76,57 @@ test('the language is changed from inside the menu, and back to English', async 
   await expect(page.getByRole('heading', { name: 'The chain today' })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
 });
+
+test('the HR pages in Arabic: people, attendance, the schedule and its shifts, payroll and pay setup', async ({ page }) => {
+  // set-up in English through the API: one person with no branch, so no later spec's shop picker or purchasing list ever meets this test
+  await signIn(page, ADMIN.name, ADMIN.password);
+  await expect(page.getByRole('heading', { name: 'The chain today' })).toBeVisible();
+  const token = await page.evaluate(() => (JSON.parse(sessionStorage.getItem('hq-session') ?? 'null') as { token: string }).token);
+  const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  expect(
+    (await page.request.post('/api/v1/employees', { headers, data: { code: 'AR1', name: 'Nour Haddad', branchIds: [] } })).status(),
+  ).toBe(201);
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'العربية' }).click();
+  const menu = page.getByRole('navigation', { name: 'القائمة الرئيسية' });
+
+  await menu.getByRole('link', { name: 'الموظفون', exact: true }).click();
+  const person = page.getByTestId('employee-row').filter({ hasText: 'Nour Haddad' });
+  await expect(person).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'الرقم السري' })).toBeVisible();
+  await expect(person.getByRole('button', { name: 'تعيين رقم سري' })).toBeVisible();
+  await expect(person.getByRole('button', { name: 'إعطاء حساب دخول' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'إضافة شخص' })).toBeVisible();
+
+  await menu.getByRole('link', { name: 'الحضور', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'الحضور', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'إضافة تسجيل فائت' })).toBeVisible();
+  await expect(page.getByText('لا تسجيلات في هذه الفترة.')).toBeVisible();
+
+  await menu.getByRole('link', { name: 'الجدول', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'جدول المناوبات' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'الخطة وما حدث' })).toBeVisible();
+  await page.getByRole('tab', { name: 'المناوبات والعطل' }).click();
+  await page.getByLabel('الاسم', { exact: true }).first().fill('Dawn');
+  await page.getByRole('button', { name: 'إضافة المناوبة' }).click();
+  await expect(page.getByText('أُضيفت المناوبة.')).toBeVisible();
+  const shift = page.getByTestId('shift-row').filter({ hasText: 'Dawn' });
+  await expect(shift).toContainText('08:00 إلى 16:00'); // the hours of a shift read in Arabic
+  await page.getByLabel('تبدأ (س:د)').fill('22:00');
+  await page.getByLabel('الاسم', { exact: true }).first().fill('Dusk');
+  await page.getByRole('button', { name: 'إضافة المناوبة' }).click();
+  await expect(page.getByTestId('shift-row').filter({ hasText: 'Dusk' })).toContainText('(اليوم التالي)');
+  await page.getByLabel('الاسم', { exact: true }).first().fill('Bad');
+  await page.getByLabel('تبدأ (س:د)').fill('25:99');
+  await expect(page.getByRole('button', { name: 'إضافة المناوبة' })).toBeDisabled(); // a time that is not a time cannot be sent, in Arabic too
+
+  await page.getByRole('tab', { name: 'الإجازات' }).click();
+  await expect(page.getByRole('heading', { name: 'أنواع الإجازات' })).toBeVisible();
+
+  await menu.getByRole('link', { name: 'الرواتب', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'الرواتب', level: 1 })).toBeVisible();
+  await expect(page.getByText('لا توجد دورات رواتب بعد.')).toBeVisible();
+  await menu.getByRole('link', { name: 'إعداد الرواتب', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'كيف يُدفع للشخص' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'القروض والسلف' })).toBeVisible();
+});

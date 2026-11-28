@@ -4,6 +4,7 @@ import { ApiError, api, get, patch, post } from '../lib/api';
 import { addDays, hm, parseTime, scheduleStatusText, shiftText, weekdayName, weekStart } from '../lib/format';
 import { canHr, type Me } from '../lib/session';
 import { useBranches, useEmployees } from './PeoplePage';
+import { useT } from '../lib/lang';
 
 type Shift = { id: number; name: string; startMinute: number; lengthMinutes: number; graceMinutes: number; active: boolean };
 type RosterRow = { employeeId: number; employee: string; day: string; shiftId: number; branchId: number };
@@ -56,6 +57,7 @@ type Say = { fail: (e: unknown) => void; ok: (m: string) => void; hr: boolean };
 
 /** Who works when, and what happened against the plan. A roster is a plan, so it can be changed (every change is audited); a punch is never touched here. */
 export function SchedulePage({ me }: { me: Me }) {
+  const t = useT();
   const [tab, setTab] = useState<Tab>('Roster');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -63,7 +65,7 @@ export function SchedulePage({ me }: { me: Me }) {
     hr: canHr(me),
     fail: (e) => {
       setNotice('');
-      setError(e instanceof ApiError ? e.message : 'That could not be done.');
+      setError(e instanceof ApiError ? e.message : t('That could not be done.'));
     },
     ok: (m) => {
       setError('');
@@ -72,21 +74,21 @@ export function SchedulePage({ me }: { me: Me }) {
   };
   return (
     <div className="stack">
-      <h1>Schedule</h1>
-      <div className="tabs" role="tablist" aria-label="Schedule">
-        {TABS.map((t) => (
+      <h1>{t('Schedule')}</h1>
+      <div className="tabs" role="tablist" aria-label={t('Schedule')}>
+        {TABS.map((tabName) => (
           <button
-            key={t}
+            key={tabName}
             role="tab"
-            aria-selected={tab === t}
-            className={tab === t ? 'tab on' : 'tab'}
+            aria-selected={tab === tabName}
+            className={tab === tabName ? 'tab on' : 'tab'}
             onClick={() => {
-              setTab(t);
+              setTab(tabName);
               setError('');
               setNotice('');
             }}
           >
-            {t}
+            {t(tabName)}
           </button>
         ))}
       </div>
@@ -105,6 +107,7 @@ export function SchedulePage({ me }: { me: Me }) {
 }
 
 function RosterTab({ fail, ok, hr }: Say) {
+  const t = useT();
   const queryClient = useQueryClient();
   const employees = useEmployees();
   const branches = useBranches();
@@ -125,7 +128,7 @@ function RosterTab({ fail, ok, hr }: Say) {
   const active = (shifts.data ?? []).filter((s) => s.active);
   const holiday = new Map((holidays.data ?? []).map((h) => [h.day, h.name]));
   const cell = new Map((roster.data ?? []).map((r) => [`${r.employeeId}|${r.day}`, r.shiftId]));
-  const shiftName = (id: number) => (shifts.data ?? []).find((s) => s.id === id)?.name ?? `Shift ${id}`;
+  const shiftName = (id: number) => (shifts.data ?? []).find((s) => s.id === id)?.name ?? t('Shift {id}', { id });
 
   const save = useMutation({
     mutationFn: (entries: { employeeId: number; day: string; shiftId: number | null; branchId: number }[]) =>
@@ -139,12 +142,12 @@ function RosterTab({ fail, ok, hr }: Say) {
       const entries = prev.data
         .filter((r) => people.some((p) => p.id === r.employeeId) && active.some((s) => s.id === r.shiftId))
         .map((r) => ({ employeeId: r.employeeId, day: addDays(r.day, 7), shiftId: r.shiftId, branchId }));
-      if (entries.length === 0) throw new ApiError(0, 'NOTHING', 'Last week has nothing to copy.');
+      if (entries.length === 0) throw new ApiError(0, 'NOTHING', t('Last week has nothing to copy.'));
       await api('PUT', '/roster', { entries });
       return entries.length;
     },
     onSuccess: async (n) => {
-      ok(`Copied ${n} shift${n === 1 ? '' : 's'} from last week.`);
+      ok(n === 1 ? t('Copied 1 shift from last week.') : t('Copied {n} shifts from last week.', { n }));
       await queryClient.invalidateQueries({ queryKey: ['roster'] });
     },
     onError: fail,
@@ -154,7 +157,7 @@ function RosterTab({ fail, ok, hr }: Say) {
     <section className="card">
       <div className="row">
         <label className="field">
-          Branch
+          {t('Branch')}
           <select value={branchId || ''} onChange={(e) => setBranchPick(e.target.value)}>
             {shops.map((b) => (
               <option key={b.id} value={b.id}>
@@ -165,31 +168,29 @@ function RosterTab({ fail, ok, hr }: Say) {
         </label>
         <div className="actions">
           <button className="btn" onClick={() => setStart(addDays(start, -7))}>
-            &larr; Previous week
+            {t('← Previous week')}
           </button>
-          <strong>
-            {start} to {end}
-          </strong>
+          <strong>{t('{from} to {to}', { from: start, to: end })}</strong>
           <button className="btn" onClick={() => setStart(addDays(start, 7))}>
-            Next week &rarr;
+            {t('Next week →')}
           </button>
         </div>
         {hr && (
           <button className="btn" disabled={copy.isPending || branchId === 0} onClick={() => copy.mutate()}>
-            Copy last week
+            {t('Copy last week')}
           </button>
         )}
       </div>
       {shops.length === 0 ? (
-        <p className="muted">There is no shop branch yet.</p>
+        <p className="muted">{t('There is no shop branch yet.')}</p>
       ) : people.length === 0 ? (
-        <p className="muted">Nobody is assigned to this branch. Assign people on the People page.</p>
+        <p className="muted">{t('Nobody is assigned to this branch. Assign people on the People page.')}</p>
       ) : (
         <div className="scroll">
           <table className="grid">
             <thead>
               <tr>
-                <th>Person</th>
+                <th>{t('Person')}</th>
                 {days.map((d) => (
                   <th key={d} className={holiday.has(d) ? 'holiday' : ''}>
                     {weekdayName(d)} {d.slice(8)}
@@ -219,7 +220,7 @@ function RosterTab({ fail, ok, hr }: Say) {
                               ])
                             }
                           >
-                            <option value="">off</option>
+                            <option value="">{t('off')}</option>
                             {/* a shift that was retired but is still on the roster stays visible so the cell is not blank */}
                             {current !== undefined && !active.some((s) => s.id === current) && (
                               <option value={current}>{shiftName(current)}</option>
@@ -231,7 +232,7 @@ function RosterTab({ fail, ok, hr }: Say) {
                             ))}
                           </select>
                         ) : current === undefined ? (
-                          <span className="muted">off</span>
+                          <span className="muted">{t('off')}</span>
                         ) : (
                           shiftName(current)
                         )}
@@ -249,6 +250,7 @@ function RosterTab({ fail, ok, hr }: Say) {
 }
 
 function PlanTab() {
+  const t = useT();
   const branches = useBranches();
   const [from, setFrom] = useState(weekStart(today()));
   const [to, setTo] = useState(today());
@@ -257,22 +259,22 @@ function PlanTab() {
   if (branchId) q.set('branchId', branchId);
   const plan = useQuery({ queryKey: ['plan', from, to, branchId], queryFn: () => get<Plan>(`/attendance/schedule?${q.toString()}`) });
   const rows = plan.data?.data ?? [];
-  const t = plan.data?.totals;
+  const totals = plan.data?.totals;
   return (
     <section className="card">
       <div className="row">
         <label className="field">
-          From
+          {t('From')}
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </label>
         <label className="field">
-          To
+          {t('To')}
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </label>
         <label className="field">
-          Branch
+          {t('Branch')}
           <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-            <option value="">All branches</option>
+            <option value="">{t('All branches')}</option>
             {(branches.data ?? []).map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -281,45 +283,45 @@ function PlanTab() {
           </select>
         </label>
       </div>
-      {plan.isError && <p className="banner warn">Ask for at most 62 days, with the start before the end.</p>}
-      {t && (
+      {plan.isError && <p className="banner warn">{t('Ask for at most 62 days, with the start before the end.')}</p>}
+      {totals && (
         <div className="tiles">
           <div className="tile">
-            <span className="muted">Planned</span>
-            <strong>{hm(t.scheduledMinutes)}</strong>
+            <span className="muted">{t('Planned')}</span>
+            <strong>{hm(totals.scheduledMinutes)}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Worked</span>
-            <strong>{hm(t.workedMinutes)}</strong>
+            <span className="muted">{t('Worked')}</span>
+            <strong>{hm(totals.workedMinutes)}</strong>
           </div>
           <div className="tile">
-            <span className="muted">Late / left early</span>
+            <span className="muted">{t('Late / left early')}</span>
             <strong>
-              {t.lateMinutes} / {t.earlyLeaveMinutes} min
+              {totals.lateMinutes} / {totals.earlyLeaveMinutes} {t('min')}
             </strong>
           </div>
           <div className="tile">
-            <span className="muted">Absent days / leave days</span>
+            <span className="muted">{t('Absent days / leave days')}</span>
             <strong>
-              {t.absentDays} / {t.leaveDays}
+              {totals.absentDays} / {totals.leaveDays}
             </strong>
           </div>
         </div>
       )}
       {rows.length === 0 ? (
-        <p className="muted">{plan.isLoading ? 'Loading…' : 'Nothing planned or recorded in this period.'}</p>
+        <p className="muted">{plan.isLoading ? t('Loading…') : t('Nothing planned or recorded in this period.')}</p>
       ) : (
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                <th>Day</th>
-                <th>Person</th>
-                <th>Shift</th>
-                <th>What happened</th>
-                <th className="num">Worked</th>
-                <th className="num">Late</th>
-                <th className="num">Left early</th>
+                <th>{t('Day')}</th>
+                <th>{t('Person')}</th>
+                <th>{t('Shift')}</th>
+                <th>{t('What happened')}</th>
+                <th className="num">{t('Worked')}</th>
+                <th className="num">{t('Late')}</th>
+                <th className="num">{t('Left early')}</th>
               </tr>
             </thead>
             <tbody>
@@ -337,13 +339,13 @@ function PlanTab() {
                     {r.leave && (
                       <span className="muted small">
                         {' '}
-                        {r.leave.type}, {r.leave.paid ? 'paid' : 'unpaid'}
+                        {r.leave.type}, {r.leave.paid ? t('paid') : t('unpaid')}
                       </span>
                     )}
                   </td>
                   <td className="num">{r.workedMinutes > 0 ? hm(r.workedMinutes) : ''}</td>
-                  <td className="num">{r.lateMinutes > 0 ? `${r.lateMinutes} min` : ''}</td>
-                  <td className="num">{r.earlyLeaveMinutes > 0 ? `${r.earlyLeaveMinutes} min` : ''}</td>
+                  <td className="num">{r.lateMinutes > 0 ? t('{n} min', { n: r.lateMinutes }) : ''}</td>
+                  <td className="num">{r.earlyLeaveMinutes > 0 ? t('{n} min', { n: r.earlyLeaveMinutes }) : ''}</td>
                 </tr>
               ))}
             </tbody>
@@ -355,6 +357,7 @@ function PlanTab() {
 }
 
 function LeaveTab({ fail, ok, hr }: Say) {
+  const t = useT();
   const queryClient = useQueryClient();
   const employees = useEmployees();
   const [status, setStatus] = useState('');
@@ -382,7 +385,7 @@ function LeaveTab({ fail, ok, hr }: Say) {
     mutationFn: () =>
       post('/leave-requests', { employeeId: Number(who), typeId: Number(typeId), fromDay: from, toDay: to, reason: reason.trim() || null }),
     onSuccess: async () => {
-      ok('The request is recorded. Approve it to put it on the plan.');
+      ok(t('The request is recorded. Approve it to put it on the plan.'));
       setReason('');
       await refresh();
     },
@@ -395,7 +398,7 @@ function LeaveTab({ fail, ok, hr }: Say) {
   const addType = useMutation({
     mutationFn: () => post('/leave-types', { code: code.trim(), name: name.trim(), paid }),
     onSuccess: async () => {
-      ok('The leave type is added.');
+      ok(t('The leave type is added.'));
       setCode('');
       setName('');
       await queryClient.invalidateQueries({ queryKey: ['leave-types'] });
@@ -411,26 +414,26 @@ function LeaveTab({ fail, ok, hr }: Say) {
     <>
       <section className="card">
         <label className="field">
-          Show
+          {t('Show')}
           <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All requests</option>
-            <option value="pending">Waiting for a decision</option>
-            <option value="approved">Approved</option>
-            <option value="rejected">Rejected</option>
-            <option value="cancelled">Cancelled</option>
+            <option value="">{t('All requests')}</option>
+            <option value="pending">{t('Waiting for a decision')}</option>
+            <option value="approved">{t('Approved')}</option>
+            <option value="rejected">{t('Rejected')}</option>
+            <option value="cancelled">{t('Cancelled')}</option>
           </select>
         </label>
         {(leave.data ?? []).length === 0 ? (
-          <p className="muted">{leave.isLoading ? 'Loading…' : 'No leave requests.'}</p>
+          <p className="muted">{leave.isLoading ? t('Loading…') : t('No leave requests.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Person</th>
-                  <th>Days</th>
-                  <th>Kind</th>
-                  <th>State</th>
+                  <th>{t('Person')}</th>
+                  <th>{t('Days')}</th>
+                  <th>{t('Kind')}</th>
+                  <th>{t('State')}</th>
                   {hr && <th />}
                 </tr>
               </thead>
@@ -441,29 +444,29 @@ function LeaveTab({ fail, ok, hr }: Say) {
                       <strong>{l.employee}</strong>
                       {l.reason && <span className="muted small"> · {l.reason}</span>}
                     </td>
-                    <td>{l.fromDay === l.toDay ? l.fromDay : `${l.fromDay} to ${l.toDay}`}</td>
+                    <td>{l.fromDay === l.toDay ? l.fromDay : t('{from} to {to}', { from: l.fromDay, to: l.toDay })}</td>
                     <td>
-                      {l.type} <span className="muted small">{l.paid ? 'paid' : 'unpaid'}</span>
+                      {l.type} <span className="muted small">{l.paid ? t('paid') : t('unpaid')}</span>
                     </td>
                     <td>
-                      <span className={`pill ${l.status === 'approved' ? 'ok' : l.status === 'rejected' ? 'bad' : ''}`}>{l.status}</span>
-                      {l.decidedBy && <span className="muted small"> by {l.decidedBy}</span>}
+                      <span className={`pill ${l.status === 'approved' ? 'ok' : l.status === 'rejected' ? 'bad' : ''}`}>{t(l.status)}</span>
+                      {l.decidedBy && <span className="muted small"> {t('by {name}', { name: l.decidedBy ?? '' })}</span>}
                     </td>
                     {hr && (
                       <td className="actions">
                         {l.status === 'pending' && (
                           <>
                             <button className="btn primary" onClick={() => decide.mutate({ l, what: 'approve' })}>
-                              Approve
+                              {t('Approve')}
                             </button>
                             <button className="btn" onClick={() => decide.mutate({ l, what: 'reject' })}>
-                              Reject
+                              {t('Reject')}
                             </button>
                           </>
                         )}
                         {l.status === 'approved' && (
                           <button className="btn ghost" onClick={() => decide.mutate({ l, what: 'cancel' })}>
-                            Cancel
+                            {t('Cancel')}
                           </button>
                         )}
                       </td>
@@ -479,12 +482,12 @@ function LeaveTab({ fail, ok, hr }: Say) {
       {hr && (
         <>
           <form className="card" onSubmit={submit}>
-            <h2>Record a leave request</h2>
+            <h2>{t('Record a leave request')}</h2>
             <div className="row">
               <label className="field">
-                Person
+                {t('Person')}
                 <select value={who} onChange={(e) => setWho(e.target.value)} required>
-                  <option value="">Choose&hellip;</option>
+                  <option value="">{t('Choose…')}</option>
                   {(employees.data ?? [])
                     .filter((e) => e.active)
                     .map((e) => (
@@ -495,31 +498,31 @@ function LeaveTab({ fail, ok, hr }: Say) {
                 </select>
               </label>
               <label className="field">
-                Kind
+                {t('Kind')}
                 <select value={typeId} onChange={(e) => setTypeId(e.target.value)} required>
-                  <option value="">Choose&hellip;</option>
-                  {(types.data ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} ({t.paid ? 'paid' : 'unpaid'})
+                  <option value="">{t('Choose…')}</option>
+                  {(types.data ?? []).map((lt) => (
+                    <option key={lt.id} value={lt.id}>
+                      {lt.name} ({lt.paid ? t('paid') : t('unpaid')})
                     </option>
                   ))}
                 </select>
               </label>
               <label className="field">
-                First day
+                {t('First day')}
                 <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} required />
               </label>
               <label className="field">
-                Last day
+                {t('Last day')}
                 <input type="date" value={to} onChange={(e) => setTo(e.target.value)} required />
               </label>
               <label className="field grow">
-                Reason
+                {t('Reason')}
                 <input value={reason} onChange={(e) => setReason(e.target.value)} autoComplete="off" />
               </label>
             </div>
             <button className="btn primary" type="submit" disabled={request.isPending || who === '' || typeId === '' || from > to}>
-              Record
+              {t('Record')}
             </button>
           </form>
           <form
@@ -529,26 +532,26 @@ function LeaveTab({ fail, ok, hr }: Say) {
               addType.mutate();
             }}
           >
-            <h2>Kinds of leave</h2>
+            <h2>{t('Kinds of leave')}</h2>
             {(types.data ?? []).length === 0 ? (
-              <p className="muted">None yet: add the first one (for example ANNUAL, paid).</p>
+              <p className="muted">{t('None yet: add the first one (for example ANNUAL, paid).')}</p>
             ) : (
-              <p>{(types.data ?? []).map((t) => `${t.name} (${t.paid ? 'paid' : 'unpaid'})`).join(' · ')}</p>
+              <p>{(types.data ?? []).map((lt) => `${lt.name} (${lt.paid ? t('paid') : t('unpaid')})`).join(' · ')}</p>
             )}
             <div className="row">
               <label className="field">
-                Code
+                {t('Code')}
                 <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
               </label>
               <label className="field grow">
-                Name
+                {t('Name')}
                 <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
               </label>
               <label className="check">
-                <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} /> Paid leave
+                <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} /> {t('Paid leave')}
               </label>
               <button className="btn" type="submit" disabled={addType.isPending || code.trim() === '' || name.trim() === ''}>
-                Add
+                {t('Add')}
               </button>
             </div>
           </form>
@@ -559,6 +562,7 @@ function LeaveTab({ fail, ok, hr }: Say) {
 }
 
 function ShiftsTab({ fail, ok, hr }: Say) {
+  const t = useT();
   const queryClient = useQueryClient();
   const shifts = useShifts();
   const holidays = useHolidays();
@@ -572,7 +576,7 @@ function ShiftsTab({ fail, ok, hr }: Say) {
   const addShift = useMutation({
     mutationFn: () => post('/shifts', { name: name.trim(), startMinute, lengthMinutes, graceMinutes }),
     onSuccess: async () => {
-      ok('The shift is added.');
+      ok(t('The shift is added.'));
       setName('');
       await queryClient.invalidateQueries({ queryKey: ['shifts'] });
     },
@@ -589,7 +593,7 @@ function ShiftsTab({ fail, ok, hr }: Say) {
   const addHoliday = useMutation({
     mutationFn: () => post('/holidays', { day: hday, name: hname.trim() }),
     onSuccess: async () => {
-      ok('The holiday is added.');
+      ok(t('The holiday is added.'));
       setHname('');
       await queryClient.invalidateQueries({ queryKey: ['holidays'] });
       await queryClient.invalidateQueries({ queryKey: ['plan'] });
@@ -608,17 +612,17 @@ function ShiftsTab({ fail, ok, hr }: Say) {
   return (
     <>
       <section className="card">
-        <h2>Shifts</h2>
+        <h2>{t('Shifts')}</h2>
         {(shifts.data ?? []).length === 0 ? (
-          <p className="muted">{shifts.isLoading ? 'Loading…' : 'No shifts yet.'}</p>
+          <p className="muted">{shifts.isLoading ? t('Loading…') : t('No shifts yet.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th>Hours</th>
-                  <th className="num">Grace</th>
+                  <th>{t('Name')}</th>
+                  <th>{t('Hours')}</th>
+                  <th className="num">{t('Grace')}</th>
                   {hr && <th />}
                 </tr>
               </thead>
@@ -627,14 +631,16 @@ function ShiftsTab({ fail, ok, hr }: Say) {
                   <tr key={s.id} className={s.active ? '' : 'off'} data-testid="shift-row">
                     <td>
                       <strong>{s.name}</strong>
-                      {!s.active && <span className="pill"> retired</span>}
+                      {!s.active && <span className="pill"> {t('retired')}</span>}
                     </td>
                     <td>{shiftText(s.startMinute, s.lengthMinutes)}</td>
-                    <td className="num">{s.graceMinutes} min</td>
+                    <td className="num">
+                      {s.graceMinutes} {t('min')}
+                    </td>
                     {hr && (
                       <td className="actions">
                         <button className="btn ghost" onClick={() => setActive.mutate(s)}>
-                          {s.active ? 'Retire' : 'Use again'}
+                          {s.active ? t('Retire') : t('Use again')}
                         </button>
                       </td>
                     )}
@@ -651,29 +657,29 @@ function ShiftsTab({ fail, ok, hr }: Say) {
               addShift.mutate();
             }}
           >
-            <h3>Add a shift</h3>
+            <h3>{t('Add a shift')}</h3>
             <div className="row">
               <label className="field grow">
-                Name
+                {t('Name')}
                 <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
               </label>
               <label className="field">
-                Starts (hh:mm)
+                {t('Starts (hh:mm)')}
                 <input value={startText} onChange={(e) => setStartText(e.target.value)} inputMode="numeric" autoComplete="off" />
               </label>
               <label className="field">
-                Lasts (hours:minutes)
+                {t('Lasts (hours:minutes)')}
                 <input value={lengthText} onChange={(e) => setLengthText(e.target.value)} inputMode="numeric" autoComplete="off" />
               </label>
               <label className="field">
-                Grace (minutes)
+                {t('Grace (minutes)')}
                 <input value={grace} onChange={(e) => setGrace(e.target.value)} inputMode="numeric" autoComplete="off" />
               </label>
             </div>
             <p className="muted small">
               {startMinute !== null && lengthMinutes !== null && lengthMinutes > 0
-                ? `Runs ${shiftText(startMinute, lengthMinutes)}. A clock-in within the grace is not late.`
-                : 'Type times like 08:00 and 8:30.'}
+                ? t('Runs {shift}. A clock-in within the grace is not late.', { shift: shiftText(startMinute, lengthMinutes) })
+                : t('Type times like 08:00 and 8:30.')}
             </p>
             <button
               className="btn primary"
@@ -687,26 +693,26 @@ function ShiftsTab({ fail, ok, hr }: Say) {
                 graceMinutes === null
               }
             >
-              Add the shift
+              {t('Add the shift')}
             </button>
           </form>
         )}
-        <p className="muted small">A shift in use is retired, not deleted, so old rosters keep their meaning.</p>
+        <p className="muted small">{t('A shift in use is retired, not deleted, so old rosters keep their meaning.')}</p>
       </section>
 
       <section className="card">
-        <h2>Holidays</h2>
-        <p className="muted small">A rostered day that is a holiday is not an absence.</p>
+        <h2>{t('Holidays')}</h2>
+        <p className="muted small">{t('A rostered day that is a holiday is not an absence.')}</p>
         {(holidays.data ?? []).length === 0 ? (
-          <p className="muted">No holidays.</p>
+          <p className="muted">{t('No holidays.')}</p>
         ) : (
           <ul className="plain">
             {(holidays.data ?? []).map((h) => (
               <li key={h.day} data-testid="holiday-row">
                 {h.day}: <strong>{h.name}</strong>
                 {hr && (
-                  <button className="link" onClick={() => removeHoliday.mutate(h.day)} aria-label={`Remove ${h.name}`}>
-                    remove
+                  <button className="link" onClick={() => removeHoliday.mutate(h.day)} aria-label={t('Remove {name}', { name: h.name })}>
+                    {t('remove')}
                   </button>
                 )}
               </li>
@@ -722,15 +728,15 @@ function ShiftsTab({ fail, ok, hr }: Say) {
           >
             <div className="row">
               <label className="field">
-                Day
+                {t('Day')}
                 <input type="date" value={hday} onChange={(e) => setHday(e.target.value)} required />
               </label>
               <label className="field grow">
-                Name
+                {t('Name')}
                 <input value={hname} onChange={(e) => setHname(e.target.value)} autoComplete="off" />
               </label>
               <button className="btn" type="submit" disabled={addHoliday.isPending || hname.trim() === ''}>
-                Add the holiday
+                {t('Add the holiday')}
               </button>
             </div>
           </form>

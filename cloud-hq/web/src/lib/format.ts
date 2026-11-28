@@ -74,7 +74,7 @@ export const money = (minor: number, currency: string): string => (currency === 
 /** Worked minutes as hours and minutes: 485 -> "8 h 05". */
 export function hm(minutes: number): string {
   const m = Math.max(0, Math.round(minutes));
-  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`;
+  return ltr(tNow('{h} h {m}', { h: Math.floor(m / 60), m: String(m % 60).padStart(2, '0') }));
 }
 
 const FLAGS: Record<string, string> = {
@@ -137,7 +137,7 @@ export function parseTime(text: string, length = false): number | null {
 /** A shift as people say it: "08:00 to 16:00", "22:00 to 06:00 (next day)". */
 export function shiftText(startMinute: number, lengthMinutes: number): string {
   const end = startMinute + lengthMinutes;
-  return `${minuteText(startMinute)} to ${minuteText(end)}${end >= 1440 ? ' (next day)' : ''}`;
+  return `${minuteText(startMinute)} ${tNow('to')} ${minuteText(end)}${end >= 1440 ? ` ${tNow('(next day)')}` : ''}`;
 }
 
 /** A shop day moved by n days (days are plain dates, so this is exact: no time zone is involved). */
@@ -152,7 +152,7 @@ export function weekStart(day: string): string {
 
 /** Mon, Tue ... for a day. */
 export const weekdayName = (day: string): string =>
-  new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', timeZone: 'UTC' });
+  new Date(`${day}T12:00:00Z`).toLocaleDateString(getLang() === 'ar' ? 'ar-u-nu-latn' : 'en-GB', { weekday: 'short', timeZone: 'UTC' });
 
 const SCHEDULE_STATUS: Record<string, string> = {
   worked: 'Worked',
@@ -162,7 +162,8 @@ const SCHEDULE_STATUS: Record<string, string> = {
   unscheduled: 'Not on the roster',
   scheduled: 'Still to come',
 };
-export const scheduleStatusText = (s: string): string => SCHEDULE_STATUS[s] ?? s;
+export const scheduleStatusText = (s: string): string => (SCHEDULE_STATUS[s] ? tNow(SCHEDULE_STATUS[s]) : s);
+export const SCHEDULE_STATUS_TEXTS = Object.values(SCHEDULE_STATUS);
 
 /** Thousandths as a quantity people read: 12500 -> "12.5", 3000 -> "3". */
 export function qtyText(milli: number): string {

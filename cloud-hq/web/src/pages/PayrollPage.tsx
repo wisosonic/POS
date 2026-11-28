@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, api, get, post } from '../lib/api';
 import { hm, money, parseMinor, RUN_STEPS, RUN_WORDS } from '../lib/format';
 import { useEmployees } from './PeoplePage';
+import { getLang, useT } from '../lib/lang';
 
 type Total = {
   currency: string;
@@ -51,6 +52,7 @@ export function PayrollPage() {
 }
 
 function Runs({ onOpen }: { onOpen: (id: number) => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const runs = useQuery({ queryKey: ['runs'], queryFn: () => get<{ data: Run[] }>('/payroll/runs').then((r) => r.data) });
   const [from, setFrom] = useState(monthStart());
@@ -62,7 +64,7 @@ function Runs({ onOpen }: { onOpen: (id: number) => void }) {
       await queryClient.invalidateQueries({ queryKey: ['runs'] });
       onOpen(r.id);
     },
-    onError: (e) => setError(e instanceof ApiError ? e.message : 'That could not be done.'),
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('That could not be done.')),
   });
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -71,7 +73,7 @@ function Runs({ onOpen }: { onOpen: (id: number) => void }) {
   }
   return (
     <div className="stack">
-      <h1>Payroll</h1>
+      <h1>{t('Payroll')}</h1>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -79,33 +81,31 @@ function Runs({ onOpen }: { onOpen: (id: number) => void }) {
       )}
       <section className="card">
         {runs.isLoading ? (
-          <p className="muted">Loading&hellip;</p>
+          <p className="muted">{t('Loading…')}</p>
         ) : (runs.data ?? []).length === 0 ? (
-          <p className="muted">No payroll runs yet.</p>
+          <p className="muted">{t('No payroll runs yet.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Period</th>
-                  <th>State</th>
-                  <th className="num">Net pay</th>
+                  <th>{t('Period')}</th>
+                  <th>{t('State')}</th>
+                  <th className="num">{t('Net pay')}</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
                 {(runs.data ?? []).map((r) => (
                   <tr key={r.id} data-testid="run-row">
+                    <td>{t('{from} to {to}', { from: r.fromDay, to: r.toDay })}</td>
                     <td>
-                      {r.fromDay} to {r.toDay}
+                      <span className={`pill ${r.status === 'locked' || r.status === 'paid' ? 'ok' : ''}`}>{t(r.status)}</span>
                     </td>
-                    <td>
-                      <span className={`pill ${r.status === 'locked' || r.status === 'paid' ? 'ok' : ''}`}>{r.status}</span>
-                    </td>
-                    <td className="num">{r.totals.map((t) => money(t.netMinor, t.currency)).join(' + ') || '-'}</td>
+                    <td className="num">{r.totals.map((tot) => money(tot.netMinor, tot.currency)).join(' + ') || '-'}</td>
                     <td className="actions">
                       <button className="btn" onClick={() => onOpen(r.id)}>
-                        Open
+                        {t('Open')}
                       </button>
                     </td>
                   </tr>
@@ -116,18 +116,18 @@ function Runs({ onOpen }: { onOpen: (id: number) => void }) {
         )}
       </section>
       <form className="card" onSubmit={submit}>
-        <h2>Start a payroll run</h2>
+        <h2>{t('Start a payroll run')}</h2>
         <div className="row">
           <label className="field">
-            From
+            {t('From')}
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} required />
           </label>
           <label className="field">
-            To
+            {t('To')}
             <input type="date" value={to} onChange={(e) => setTo(e.target.value)} required />
           </label>
           <button className="btn primary" type="submit" disabled={create.isPending}>
-            Start
+            {t('Start')}
           </button>
         </div>
       </form>
@@ -136,6 +136,7 @@ function Runs({ onOpen }: { onOpen: (id: number) => void }) {
 }
 
 function RunView({ id, onBack }: { id: number; onBack: () => void }) {
+  const t = useT();
   const queryClient = useQueryClient();
   const employees = useEmployees();
   const run = useQuery({ queryKey: ['run', id], queryFn: () => get<RunFull>(`/payroll/runs/${id}`) });
@@ -148,9 +149,9 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
   };
   const fail = (e: unknown) => {
     setNotice('');
-    setError(e instanceof ApiError ? e.message : 'That could not be done.');
+    setError(e instanceof ApiError ? e.message : t('That could not be done.'));
   };
-  const name = (eid: number) => (employees.data ?? []).find((e) => e.id === eid)?.name ?? `Employee ${eid}`;
+  const name = (eid: number) => (employees.data ?? []).find((e) => e.id === eid)?.name ?? t('Employee {id}', { id: eid });
 
   const step = useMutation({
     mutationFn: (what: Step) => post<{ payslips?: number; skipped?: { message: string }[] }>(`/payroll/runs/${id}/${what}`),
@@ -158,8 +159,8 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
       setError('');
       setNotice(
         what === 'calculate'
-          ? `Worked out ${r.payslips ?? 0} payslip${r.payslips === 1 ? '' : 's'}.${r.skipped?.length ? ` ${r.skipped.length} skipped: see the warnings.` : ''}`
-          : `Done: ${what}.`,
+          ? `${r.payslips === 1 ? t('Worked out 1 payslip.') : t('Worked out {n} payslips.', { n: r.payslips ?? 0 })}${r.skipped?.length ? ` ${t('{n} skipped: see the warnings.', { n: r.skipped.length })}` : ''}`
+          : t('Done: {what}.', { what: t(what) }),
       );
       await refresh();
     },
@@ -194,33 +195,33 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
     onError: fail,
   });
   const printSlip = useMutation({
-    mutationFn: (slipId: number) => post<{ url: string }>(`/payroll/payslips/${slipId}/print-link`, { lang: 'en' }),
+    mutationFn: (slipId: number) => post<{ url: string }>(`/payroll/payslips/${slipId}/print-link`, { lang: getLang() }),
     onSuccess: (r) => window.open(r.url, '_blank', 'noopener'),
     onError: fail,
   });
 
-  if (run.isLoading) return <p className="muted">Loading&hellip;</p>;
-  if (!run.data) return <p className="banner warn">That run could not be loaded.</p>;
+  if (run.isLoading) return <p className="muted">{t('Loading…')}</p>;
+  if (!run.data) return <p className="banner warn">{t('That run could not be loaded.')}</p>;
   const r = run.data;
   const editable = r.status === 'draft' || r.status === 'calculated';
   const next: { what: Step; label: string }[] =
     r.status === 'draft'
-      ? [{ what: 'calculate', label: 'Calculate' }]
+      ? [{ what: 'calculate', label: t('Calculate') }]
       : r.status === 'calculated'
         ? [
-            { what: 'calculate', label: 'Calculate again' },
-            { what: 'approve', label: 'Approve' },
+            { what: 'calculate', label: t('Calculate again') },
+            { what: 'approve', label: t('Approve') },
           ]
         : r.status === 'approved'
-          ? [{ what: 'pay', label: 'Mark as paid' }]
+          ? [{ what: 'pay', label: t('Mark as paid') }]
           : r.status === 'paid'
-            ? [{ what: 'lock', label: 'Lock' }]
+            ? [{ what: 'lock', label: t('Lock') }]
             : [];
   const go = (what: Step) => {
     if (
       what !== 'calculate' &&
       what !== 'lock' &&
-      !window.confirm(`Are you sure? After "${what}" the figures of this run cannot be changed.`)
+      !window.confirm(t('Are you sure? After “{what}” the figures of this run cannot be changed.', { what: t(what) }))
     )
       return;
     step.mutate(what);
@@ -231,20 +232,18 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
     <div className="stack">
       <p>
         <button className="btn ghost" onClick={onBack}>
-          &larr; All runs
+          {t('← All runs')}
         </button>
       </p>
-      <h1>
-        Payroll {r.fromDay} to {r.toDay}
-      </h1>
-      <ol className="steps" aria-label="Where the run is">
+      <h1>{t('Payroll {from} to {to}', { from: r.fromDay, to: r.toDay })}</h1>
+      <ol className="steps" aria-label={t('Where the run is')}>
         {RUN_STEPS.map((s) => (
           <li key={s} className={s === r.status ? 'now' : RUN_STEPS.indexOf(s) < RUN_STEPS.indexOf(r.status) ? 'past' : ''}>
-            {s}
+            {t(s)}
           </li>
         ))}
       </ol>
-      <p className="muted">{RUN_WORDS[r.status]}</p>
+      <p className="muted">{t(RUN_WORDS[r.status] ?? r.status)}</p>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -253,7 +252,7 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
       {notice && <div className="banner ok">{notice}</div>}
       {r.warnings.length > 0 && (
         <div className="banner warn">
-          <strong>Look at these before approving:</strong>
+          <strong>{t('Look at these before approving:')}</strong>
           <ul>
             {r.warnings.map((w, i) => (
               <li key={i}>{w.message}</li>
@@ -271,15 +270,18 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
 
       {r.totals.length > 0 && (
         <div className="tiles">
-          {r.totals.map((t) => (
-            <div className="tile" key={t.currency}>
+          {r.totals.map((tot) => (
+            <div className="tile" key={tot.currency}>
               <span className="muted">
-                {t.currency} · {t.payslips} payslips
+                {tot.currency} · {t('{n} payslips', { n: tot.payslips })}
               </span>
-              <strong>{money(t.netMinor, t.currency)}</strong>
+              <strong>{money(tot.netMinor, tot.currency)}</strong>
               <span className="muted small">
-                gross {money(t.grossMinor, t.currency)} · deductions {money(t.deductionsMinor, t.currency)} · employer contributions{' '}
-                {money(t.employerCostMinor, t.currency)}
+                {t('gross {gross} · deductions {deductions} · employer contributions {employer}', {
+                  gross: money(tot.grossMinor, tot.currency),
+                  deductions: money(tot.deductionsMinor, tot.currency),
+                  employer: money(tot.employerCostMinor, tot.currency),
+                })}
               </span>
             </div>
           ))}
@@ -287,20 +289,20 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
       )}
 
       <section className="card">
-        <h2>Payslips</h2>
+        <h2>{t('Payslips')}</h2>
         {r.payslips.length === 0 ? (
-          <p className="muted">Nothing calculated yet.</p>
+          <p className="muted">{t('Nothing calculated yet.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Person</th>
-                  <th className="num">Days</th>
-                  <th className="num">Worked</th>
-                  <th className="num">Gross</th>
-                  <th className="num">Deductions</th>
-                  <th className="num">Net</th>
+                  <th>{t('Person')}</th>
+                  <th className="num">{t('Days')}</th>
+                  <th className="num">{t('Worked')}</th>
+                  <th className="num">{t('Gross')}</th>
+                  <th className="num">{t('Deductions')}</th>
+                  <th className="num">{t('Net')}</th>
                   <th />
                 </tr>
               </thead>
@@ -313,7 +315,9 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
                     <td className="num">{s.daysWorked}</td>
                     <td className="num">
                       {hm(s.regularMinutes + s.overtimeMinutes)}
-                      {s.overtimeMinutes > 0 && <span className="muted small"> ({hm(s.overtimeMinutes)} overtime)</span>}
+                      {s.overtimeMinutes > 0 && (
+                        <span className="muted small"> {t('({time} overtime)', { time: hm(s.overtimeMinutes) })}</span>
+                      )}
                     </td>
                     <td className="num">{money(s.grossMinor, s.currency)}</td>
                     <td className="num">{money(s.deductionsMinor, s.currency)}</td>
@@ -326,10 +330,10 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
                         onClick={() => setOpenSlip(openSlip === s.id ? null : s.id)}
                         aria-expanded={openSlip === s.id}
                       >
-                        Lines
+                        {t('Lines')}
                       </button>
                       <button className="btn" disabled={printSlip.isPending} onClick={() => printSlip.mutate(s.id)}>
-                        Print
+                        {t('Print')}
                       </button>
                     </td>
                   </tr>,
@@ -341,7 +345,7 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
                             {s.lines.map((l, i) => (
                               <tr key={i}>
                                 <td>{l.label}</td>
-                                <td className="muted small">{l.side}</td>
+                                <td className="muted small">{t(l.side)}</td>
                                 <td className="num">
                                   {l.side === 'deduction' ? '-' : ''}
                                   {money(l.amountMinor, s.currency)}
@@ -361,17 +365,17 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
       </section>
 
       <section className="card">
-        <h2>Extra lines for this run</h2>
-        <p className="muted small">A bonus or a deduction for one person, in this run only. Calculate again after changing them.</p>
+        <h2>{t('Extra lines for this run')}</h2>
+        <p className="muted small">{t('A bonus or a deduction for one person, in this run only. Calculate again after changing them.')}</p>
         {r.inputs.length > 0 && (
           <ul className="plain">
             {r.inputs.map((i) => (
               <li key={i.id}>
-                {name(i.employeeId)}: {i.kind === 'deduction' ? 'minus' : 'plus'} <strong>{i.amountMinor.toLocaleString('en-US')}</strong>{' '}
-                for {i.label}
+                {name(i.employeeId)}: {i.kind === 'deduction' ? t('minus') : t('plus')}{' '}
+                <strong>{i.amountMinor.toLocaleString('en-US')}</strong> {t('for')} {i.label}
                 {editable && (
-                  <button className="link" onClick={() => removeInput.mutate(i.id)} aria-label={`Remove ${i.label}`}>
-                    remove
+                  <button className="link" onClick={() => removeInput.mutate(i.id)} aria-label={t('Remove {name}', { name: i.label })}>
+                    {t('remove')}
                   </button>
                 )}
               </li>
@@ -387,9 +391,9 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
           >
             <div className="row">
               <label className="field">
-                Person
+                {t('Person')}
                 <select value={who} onChange={(e) => setWho(e.target.value)} required>
-                  <option value="">Choose&hellip;</option>
+                  <option value="">{t('Choose…')}</option>
                   {(employees.data ?? [])
                     .filter((e) => e.active)
                     .map((e) => (
@@ -400,18 +404,18 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
                 </select>
               </label>
               <label className="field">
-                Kind
+                {t('Kind')}
                 <select value={kind} onChange={(e) => setKind(e.target.value === 'deduction' ? 'deduction' : 'earning')}>
-                  <option value="earning">Bonus (plus)</option>
-                  <option value="deduction">Deduction (minus)</option>
+                  <option value="earning">{t('Bonus (plus)')}</option>
+                  <option value="deduction">{t('Deduction (minus)')}</option>
                 </select>
               </label>
               <label className="field grow">
-                What for
+                {t('What for')}
                 <input value={label} onChange={(e) => setLabel(e.target.value)} autoComplete="off" />
               </label>
               <label className="field">
-                Amount ({cur})
+                {t('Amount ({currency})', { currency: cur })}
                 <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" autoComplete="off" />
               </label>
               <button
@@ -419,7 +423,7 @@ function RunView({ id, onBack }: { id: number; onBack: () => void }) {
                 type="submit"
                 disabled={addInput.isPending || who === '' || label.trim() === '' || minor === null || minor < 1}
               >
-                Add
+                {t('Add')}
               </button>
             </div>
           </form>

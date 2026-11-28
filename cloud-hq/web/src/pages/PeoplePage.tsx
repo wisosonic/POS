@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { ApiError, get, patch, post, api } from '../lib/api';
 import { canHr, type Me } from '../lib/session';
+import { useT } from '../lib/lang';
 
 export type Employee = { id: number; code: string; name: string; active: boolean; hasPin: boolean; branchIds: number[] };
 type Branch = { id: number; code: string; name: string; kind: 'sale' | 'stock'; active: boolean };
@@ -14,6 +15,7 @@ export const useBranches = () =>
 
 /** The people who work in the chain. An employee is not always a user: a cleaner has no sign-in. HR changes them; the attendance PIN can only clock in and out. */
 export function PeoplePage({ me }: { me: Me }) {
+  const t = useT();
   const hr = canHr(me);
   const queryClient = useQueryClient();
   const list = useEmployees();
@@ -27,19 +29,19 @@ export function PeoplePage({ me }: { me: Me }) {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['employees'] });
   const fail = (e: unknown) => {
     setNotice('');
-    setError(e instanceof ApiError ? e.message : 'That could not be done.');
+    setError(e instanceof ApiError ? e.message : t('That could not be done.'));
   };
   const done = (msg: string) => {
     setError('');
     setNotice(msg);
     return refresh();
   };
-  const branchName = (id: number) => (branches.data ?? []).find((b) => b.id === id)?.name ?? `Branch ${id}`;
+  const branchName = (id: number) => (branches.data ?? []).find((b) => b.id === id)?.name ?? t('Branch {id}', { id });
 
   const create = useMutation({
     mutationFn: () => post('/employees', { code: code.trim(), name: name.trim(), branchIds: picked }),
     onSuccess: async () => {
-      await done(`${name.trim()} added.`);
+      await done(t('{name} added.', { name: name.trim() }));
       setCode('');
       setName('');
       setPicked([]);
@@ -58,14 +60,17 @@ export function PeoplePage({ me }: { me: Me }) {
   });
   const setPin = useMutation({
     mutationFn: ({ e, pin }: { e: Employee; pin: string }) => post(`/employees/${e.id}/pin`, { pin }),
-    onSuccess: (_r, v) => done(`A new attendance PIN is set for ${v.e.name}. Tell them privately; it is not shown again.`),
+    onSuccess: (_r, v) =>
+      done(t('A new attendance PIN is set for {name}. Tell them privately; it is not shown again.', { name: v.e.name })),
     onError: fail,
   });
   const makeAccount = useMutation({
     mutationFn: ({ e, username, password }: { e: Employee; username: string; password: string }) =>
       post(`/employees/${e.id}/account`, { username, password }),
     onSuccess: (_r, v) =>
-      done(`A sign-in is made for ${v.e.name}. Give them the temporary password; they choose their own at first sign-in.`),
+      done(
+        t('A sign-in is made for {name}. Give them the temporary password; they choose their own at first sign-in.', { name: v.e.name }),
+      ),
     onError: fail,
   });
 
@@ -75,13 +80,13 @@ export function PeoplePage({ me }: { me: Me }) {
   }
   const toggle = (id: number, ids: number[]) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]);
   function askPin(e: Employee) {
-    const pin = window.prompt(`An attendance PIN for ${e.name}: 4 to 8 digits. It can only clock in and out.`);
+    const pin = window.prompt(t('An attendance PIN for {name}: 4 to 8 digits. It can only clock in and out.', { name: e.name }));
     if (pin) setPin.mutate({ e, pin: pin.trim() });
   }
   function askAccount(e: Employee) {
-    const username = window.prompt(`A name for ${e.name} to sign in with (letters, digits, dot, dash, underscore).`);
+    const username = window.prompt(t('A name for {name} to sign in with (letters, digits, dot, dash, underscore).', { name: e.name }));
     if (!username) return;
-    const password = window.prompt('A temporary password (at least 12 characters). They must choose their own after it.');
+    const password = window.prompt(t('A temporary password (at least 12 characters). They must choose their own after it.'));
     if (password) makeAccount.mutate({ e, username: username.trim(), password });
   }
 
@@ -90,7 +95,7 @@ export function PeoplePage({ me }: { me: Me }) {
 
   return (
     <div className="stack">
-      <h1>People</h1>
+      <h1>{t('People')}</h1>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -99,21 +104,21 @@ export function PeoplePage({ me }: { me: Me }) {
       {notice && <div className="banner ok">{notice}</div>}
       <section className="card">
         <label className="check">
-          <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> Show people who have left
+          <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> {t('Show people who have left')}
         </label>
         {list.isLoading ? (
-          <p className="muted">Loading&hellip;</p>
+          <p className="muted">{t('Loading…')}</p>
         ) : rows.length === 0 ? (
-          <p className="muted">Nobody yet.</p>
+          <p className="muted">{t('Nobody yet.')}</p>
         ) : (
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Code</th>
-                  <th>Name</th>
-                  <th>Works at</th>
-                  <th>PIN</th>
+                  <th>{t('Code')}</th>
+                  <th>{t('Name')}</th>
+                  <th>{t('Works at')}</th>
+                  <th>{t('PIN')}</th>
                   {hr && <th />}
                 </tr>
               </thead>
@@ -125,7 +130,7 @@ export function PeoplePage({ me }: { me: Me }) {
                     </td>
                     <td>
                       <strong>{e.name}</strong>
-                      {!e.active && <span className="pill bad"> left</span>}
+                      {!e.active && <span className="pill bad"> {t('left')}</span>}
                     </td>
                     <td>
                       {hr ? (
@@ -142,20 +147,20 @@ export function PeoplePage({ me }: { me: Me }) {
                           ))}
                         </div>
                       ) : (
-                        e.branchIds.map(branchName).join(', ') || <span className="muted">nowhere yet</span>
+                        e.branchIds.map(branchName).join(', ') || <span className="muted">{t('nowhere yet')}</span>
                       )}
                     </td>
-                    <td>{e.hasPin ? <span className="pill ok">set</span> : <span className="pill">none</span>}</td>
+                    <td>{e.hasPin ? <span className="pill ok">{t('set')}</span> : <span className="pill">{t('none')}</span>}</td>
                     {hr && (
                       <td className="actions">
                         <button className="btn" onClick={() => askPin(e)}>
-                          {e.hasPin ? 'New PIN' : 'Set PIN'}
+                          {e.hasPin ? t('New PIN') : t('Set PIN')}
                         </button>
                         <button className="btn" onClick={() => askAccount(e)}>
-                          Give a sign-in
+                          {t('Give a sign-in')}
                         </button>
                         <button className="btn ghost" onClick={() => setActive.mutate(e)}>
-                          {e.active ? 'Left the company' : 'Back at work'}
+                          {e.active ? t('Left the company') : t('Back at work')}
                         </button>
                       </td>
                     )}
@@ -169,19 +174,19 @@ export function PeoplePage({ me }: { me: Me }) {
 
       {hr && (
         <form className="card" onSubmit={submit}>
-          <h2>Add a person</h2>
+          <h2>{t('Add a person')}</h2>
           <div className="row">
             <label className="field">
-              Code (on their badge)
+              {t('Code (on their badge)')}
               <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
             </label>
             <label className="field grow">
-              Full name
+              {t('Full name')}
               <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
             </label>
           </div>
           <fieldset className="checks">
-            <legend className="muted small">Works at</legend>
+            <legend className="muted small">{t('Works at')}</legend>
             {shops.map((b) => (
               <label key={b.id} className="check">
                 <input type="checkbox" checked={picked.includes(b.id)} onChange={() => setPicked(toggle(b.id, picked))} /> {b.name}
@@ -189,7 +194,7 @@ export function PeoplePage({ me }: { me: Me }) {
             ))}
           </fieldset>
           <button className="btn primary" type="submit" disabled={create.isPending || code.trim() === '' || name.trim() === ''}>
-            Add
+            {t('Add')}
           </button>
         </form>
       )}

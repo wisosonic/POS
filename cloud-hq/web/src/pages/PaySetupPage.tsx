@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, get, post } from '../lib/api';
 import { bpText, money, parseBp, parseMinor } from '../lib/format';
 import { useEmployees } from './PeoplePage';
+import { useT } from '../lib/lang';
 
 type Profile = {
   id: number;
@@ -43,11 +44,12 @@ const UNIT = { monthly: 'per month', daily: 'per day', hourly: 'per hour' } as c
 
 /** How each person is paid, the dated rules (NSSF, tax) the accountant maintains, and loans. Nothing here is ever edited: a change is a new row from a day on. */
 export function PaySetupPage() {
+  const t = useT();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const fail = (e: unknown) => {
     setNotice('');
-    setError(e instanceof ApiError ? e.message : 'That could not be done.');
+    setError(e instanceof ApiError ? e.message : t('That could not be done.'));
   };
   const ok = (m: string) => {
     setError('');
@@ -55,7 +57,7 @@ export function PaySetupPage() {
   };
   return (
     <div className="stack">
-      <h1>Pay setup</h1>
+      <h1>{t('Pay setup')}</h1>
       {error && (
         <div className="banner warn" role="alert">
           {error}
@@ -71,6 +73,7 @@ export function PaySetupPage() {
 type Say = { fail: (e: unknown) => void; ok: (m: string) => void };
 
 function Profiles({ fail, ok }: Say) {
+  const t = useT();
   const queryClient = useQueryClient();
   const employees = useEmployees();
   const rules = useQuery({ queryKey: ['rules'], queryFn: () => get<{ data: Rule[] }>('/payroll/rules').then((r) => r.data) });
@@ -103,7 +106,7 @@ function Profiles({ fail, ok }: Say) {
         ruleCodes: picked,
       }),
     onSuccess: async () => {
-      ok('The new pay is saved from that day. The old one stays on record.');
+      ok(t('The new pay is saved from that day. The old one stays on record.'));
       setBase('');
       await queryClient.invalidateQueries({ queryKey: ['profiles', who] });
     },
@@ -115,11 +118,11 @@ function Profiles({ fail, ok }: Say) {
   }
   return (
     <section className="card">
-      <h2>How a person is paid</h2>
+      <h2>{t('How a person is paid')}</h2>
       <label className="field">
-        Person
+        {t('Person')}
         <select value={who} onChange={(e) => setWho(e.target.value)}>
-          <option value="">Choose&hellip;</option>
+          <option value="">{t('Choose…')}</option>
           {(employees.data ?? []).map((e) => (
             <option key={e.id} value={e.id}>
               {e.name}
@@ -130,15 +133,16 @@ function Profiles({ fail, ok }: Say) {
       {who !== '' && (
         <>
           {(profiles.data ?? []).length === 0 ? (
-            <p className="muted">No pay set yet: payroll skips this person until there is one.</p>
+            <p className="muted">{t('No pay set yet: payroll skips this person until there is one.')}</p>
           ) : (
             <ul className="plain">
               {(profiles.data ?? []).map((p, i) => (
                 <li key={p.id}>
-                  From {p.effectiveFrom}: <strong>{money(p.baseMinor, p.currency)}</strong> {UNIT[p.type]}
-                  {p.overtimeAfterMinutes !== null && `, overtime after ${p.overtimeAfterMinutes} min at ${bpText(p.overtimeBp)}`}
+                  {t('From {date}:', { date: p.effectiveFrom })} <strong>{money(p.baseMinor, p.currency)}</strong> {t(UNIT[p.type])}
+                  {p.overtimeAfterMinutes !== null &&
+                    `, ${t('overtime after {min} min at {rate}', { min: p.overtimeAfterMinutes, rate: bpText(p.overtimeBp) })}`}
                   {p.ruleCodes.length > 0 && <span className="muted small"> · {p.ruleCodes.join(', ')}</span>}
-                  {i === 0 && <span className="pill"> newest</span>}
+                  {i === 0 && <span className="pill"> {t('newest')}</span>}
                 </li>
               ))}
             </ul>
@@ -146,43 +150,43 @@ function Profiles({ fail, ok }: Say) {
           <form onSubmit={submit}>
             <div className="row">
               <label className="field">
-                From
+                {t('From')}
                 <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} required />
               </label>
               <label className="field">
-                Paid
+                {t('Paid')}
                 <select
                   value={type}
                   onChange={(e) => setType(e.target.value === 'daily' ? 'daily' : e.target.value === 'hourly' ? 'hourly' : 'monthly')}
                 >
-                  <option value="monthly">monthly</option>
-                  <option value="daily">daily</option>
-                  <option value="hourly">hourly</option>
+                  <option value="monthly">{t('monthly')}</option>
+                  <option value="daily">{t('daily')}</option>
+                  <option value="hourly">{t('hourly')}</option>
                 </select>
               </label>
               <label className="field">
-                Currency
+                {t('Currency')}
                 <select value={cur} onChange={(e) => setCur(e.target.value)}>
                   <option>LBP</option>
                   <option>USD</option>
                 </select>
               </label>
               <label className="field">
-                Amount ({UNIT[type]})
+                {t('Amount ({unit})', { unit: t(UNIT[type]) })}
                 <input value={base} onChange={(e) => setBase(e.target.value)} inputMode="decimal" autoComplete="off" />
               </label>
               <label className="field">
-                Overtime after (minutes a day, empty = none)
+                {t('Overtime after (minutes a day, empty = none)')}
                 <input value={otAfter} onChange={(e) => setOtAfter(e.target.value)} inputMode="numeric" autoComplete="off" />
               </label>
               <label className="field">
-                Overtime pays (% of normal)
+                {t('Overtime pays (% of normal)')}
                 <input value={otPct} onChange={(e) => setOtPct(e.target.value)} inputMode="decimal" autoComplete="off" />
               </label>
             </div>
             {codes.length > 0 && (
               <fieldset className="checks">
-                <legend className="muted small">Rules that apply to this person</legend>
+                <legend className="muted small">{t('Rules that apply to this person')}</legend>
                 {codes.map((c) => (
                   <label key={c} className="check">
                     <input
@@ -200,7 +204,7 @@ function Profiles({ fail, ok }: Say) {
               type="submit"
               disabled={save.isPending || minor === null || minor < 1 || bp === null || Number.isNaN(after)}
             >
-              Save from this day
+              {t('Save from this day')}
             </button>
           </form>
         </>
@@ -210,6 +214,7 @@ function Profiles({ fail, ok }: Say) {
 }
 
 function Rules({ fail, ok }: Say) {
+  const t = useT();
   const queryClient = useQueryClient();
   const rules = useQuery({ queryKey: ['rules'], queryFn: () => get<{ data: Rule[] }>('/payroll/rules').then((r) => r.data) });
   const [code, setCode] = useState('');
@@ -252,7 +257,7 @@ function Rules({ fail, ok }: Say) {
         ...(kind === 'percent' ? { rateBp, capBaseMinor: capMinor } : { brackets: parsed }),
       }),
     onSuccess: async () => {
-      ok('The rule is saved from that day. Older rules stay on record.');
+      ok(t('The rule is saved from that day. Older rules stay on record.'));
       setCode('');
       setName('');
       setRate('');
@@ -264,23 +269,24 @@ function Rules({ fail, ok }: Say) {
   });
   return (
     <section className="card">
-      <h2>Rules (NSSF, tax)</h2>
+      <h2>{t('Rules (NSSF, tax)')}</h2>
       <p className="muted small">
-        Rates are not built into the system: the accountant adds them here, from a day on, and checks the first payroll against their own
-        figures.
+        {t(
+          'Rates are not built into the system: the accountant adds them here, from a day on, and checks the first payroll against their own figures.',
+        )}
       </p>
       {(rules.data ?? []).length === 0 ? (
-        <p className="muted">No rules yet.</p>
+        <p className="muted">{t('No rules yet.')}</p>
       ) : (
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                <th>Code</th>
-                <th>Name</th>
-                <th>Paid by</th>
-                <th>Rate</th>
-                <th>From</th>
+                <th>{t('Code')}</th>
+                <th>{t('Name')}</th>
+                <th>{t('Paid by')}</th>
+                <th>{t('Rate')}</th>
+                <th>{t('From')}</th>
               </tr>
             </thead>
             <tbody>
@@ -290,10 +296,10 @@ function Rules({ fail, ok }: Say) {
                     <code>{r.code}</code>
                   </td>
                   <td>{r.name}</td>
-                  <td>{r.side}</td>
+                  <td>{t(r.side)}</td>
                   <td>
                     {r.kind === 'percent'
-                      ? `${bpText(r.rateBp)}${r.capBaseMinor !== null ? ` up to ${money(r.capBaseMinor, r.currency)}` : ''}`
+                      ? `${bpText(r.rateBp)}${r.capBaseMinor !== null ? ` ${t('up to {amount}', { amount: money(r.capBaseMinor, r.currency) })}` : ''}`
                       : r.brackets.map((b) => `${money(b.fromMinor, r.currency)}: ${bpText(b.rateBp)}`).join(' · ')}
                   </td>
                   <td>{r.effectiveFrom}</td>
@@ -309,66 +315,66 @@ function Rules({ fail, ok }: Say) {
           save.mutate();
         }}
       >
-        <h3>Add a rule</h3>
+        <h3>{t('Add a rule')}</h3>
         <div className="row">
           <label className="field">
-            Code
+            {t('Code')}
             <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" />
           </label>
           <label className="field grow">
-            Name
+            {t('Name')}
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" />
           </label>
           <label className="field">
-            Kind
+            {t('Kind')}
             <select value={kind} onChange={(e) => setKind(e.target.value === 'brackets' ? 'brackets' : 'percent')}>
-              <option value="percent">a percent</option>
-              <option value="brackets">brackets (tax)</option>
+              <option value="percent">{t('a percent')}</option>
+              <option value="brackets">{t('brackets (tax)')}</option>
             </select>
           </label>
           <label className="field">
-            Paid by
+            {t('Paid by')}
             <select value={side} onChange={(e) => setSide(e.target.value === 'employer' ? 'employer' : 'employee')}>
-              <option value="employee">the employee (deducted)</option>
-              <option value="employer">the employer (extra cost)</option>
+              <option value="employee">{t('the employee (deducted)')}</option>
+              <option value="employer">{t('the employer (extra cost)')}</option>
             </select>
           </label>
           <label className="field">
-            Currency
+            {t('Currency')}
             <select value={cur} onChange={(e) => setCur(e.target.value)}>
               <option>LBP</option>
               <option>USD</option>
             </select>
           </label>
           <label className="field">
-            From
+            {t('From')}
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} required />
           </label>
         </div>
         {kind === 'percent' ? (
           <div className="row">
             <label className="field">
-              Rate (%)
+              {t('Rate (%)')}
               <input value={rate} onChange={(e) => setRate(e.target.value)} inputMode="decimal" autoComplete="off" />
             </label>
             <label className="field">
-              Only on pay up to (empty = no limit)
+              {t('Only on pay up to (empty = no limit)')}
               <input value={cap} onChange={(e) => setCap(e.target.value)} inputMode="decimal" autoComplete="off" />
             </label>
           </div>
         ) : (
           <label className="field">
-            Brackets, one per line: where it starts, then the percent (for example &ldquo;0 4&rdquo;)
+            {t('Brackets, one per line: where it starts, then the percent (for example “0 4”)')}
             <textarea rows={4} value={table} onChange={(e) => setTable(e.target.value)} />
           </label>
         )}
         <label className="check">
-          <input type="checkbox" checked={reduces} onChange={(e) => setReduces(e.target.checked)} /> Reduces the pay that tax is worked out
-          on
+          <input type="checkbox" checked={reduces} onChange={(e) => setReduces(e.target.checked)} />{' '}
+          {t('Reduces the pay that tax is worked out on')}
         </label>
         <p>
           <button className="btn primary" type="submit" disabled={save.isPending || !valid}>
-            Save from this day
+            {t('Save from this day')}
           </button>
         </p>
       </form>
@@ -377,6 +383,7 @@ function Rules({ fail, ok }: Say) {
 }
 
 function Loans({ fail, ok }: Say) {
+  const t = useT();
   const queryClient = useQueryClient();
   const employees = useEmployees();
   const loans = useQuery({ queryKey: ['loans'], queryFn: () => get<{ data: Loan[] }>('/loans').then((r) => r.data) });
@@ -387,12 +394,12 @@ function Loans({ fail, ok }: Say) {
   const [note, setNote] = useState('');
   const p = parseMinor(principal, cur);
   const i = parseMinor(inst, cur);
-  const name = (id: number) => (employees.data ?? []).find((e) => e.id === id)?.name ?? `Employee ${id}`;
+  const name = (id: number) => (employees.data ?? []).find((e) => e.id === id)?.name ?? t('Employee {id}', { id });
   const save = useMutation({
     mutationFn: () =>
       post('/loans', { employeeId: Number(who), principalMinor: p, currency: cur, installmentMinor: i, note: note.trim() || null }),
     onSuccess: async () => {
-      ok('The loan is recorded. Each payroll run takes one installment until it is repaid.');
+      ok(t('The loan is recorded. Each payroll run takes one installment until it is repaid.'));
       setPrincipal('');
       setInst('');
       setNote('');
@@ -402,18 +409,18 @@ function Loans({ fail, ok }: Say) {
   });
   return (
     <section className="card">
-      <h2>Loans and advances</h2>
+      <h2>{t('Loans and advances')}</h2>
       {(loans.data ?? []).length === 0 ? (
-        <p className="muted">No loans.</p>
+        <p className="muted">{t('No loans.')}</p>
       ) : (
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                <th>Person</th>
-                <th className="num">Lent</th>
-                <th className="num">Installment</th>
-                <th className="num">Still owed</th>
+                <th>{t('Person')}</th>
+                <th className="num">{t('Lent')}</th>
+                <th className="num">{t('Installment')}</th>
+                <th className="num">{t('Still owed')}</th>
               </tr>
             </thead>
             <tbody>
@@ -438,12 +445,12 @@ function Loans({ fail, ok }: Say) {
           save.mutate();
         }}
       >
-        <h3>Record a loan</h3>
+        <h3>{t('Record a loan')}</h3>
         <div className="row">
           <label className="field">
-            Person
+            {t('Person')}
             <select value={who} onChange={(e) => setWho(e.target.value)} required>
-              <option value="">Choose&hellip;</option>
+              <option value="">{t('Choose…')}</option>
               {(employees.data ?? [])
                 .filter((e) => e.active)
                 .map((e) => (
@@ -454,27 +461,27 @@ function Loans({ fail, ok }: Say) {
             </select>
           </label>
           <label className="field">
-            Currency
+            {t('Currency')}
             <select value={cur} onChange={(e) => setCur(e.target.value)}>
               <option>LBP</option>
               <option>USD</option>
             </select>
           </label>
           <label className="field">
-            Amount lent
+            {t('Amount lent')}
             <input value={principal} onChange={(e) => setPrincipal(e.target.value)} inputMode="decimal" autoComplete="off" />
           </label>
           <label className="field">
-            Taken off each payroll
+            {t('Taken off each payroll')}
             <input value={inst} onChange={(e) => setInst(e.target.value)} inputMode="decimal" autoComplete="off" />
           </label>
           <label className="field grow">
-            Note
+            {t('Note')}
             <input value={note} onChange={(e) => setNote(e.target.value)} autoComplete="off" />
           </label>
         </div>
         <button className="btn primary" type="submit" disabled={save.isPending || who === '' || p === null || p < 1 || i === null || i < 1}>
-          Record
+          {t('Record')}
         </button>
       </form>
     </section>
