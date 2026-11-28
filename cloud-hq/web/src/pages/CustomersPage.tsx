@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { get } from '../lib/api';
 import { lbp, phoneText } from '../lib/format';
+import { useT } from '../lib/lang';
 
 type Customer = {
   phoneKey: string;
@@ -17,6 +18,7 @@ type Answer = { data: Customer[]; withoutPhone: number };
  * up. HQ only reads here: customers are made and changed at their shop, and a debt is paid at a shop.
  */
 export function CustomersPage() {
+  const t = useT();
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   const [owing, setOwing] = useState(false);
@@ -36,19 +38,20 @@ export function CustomersPage() {
 
   return (
     <div className="stack">
-      <h1>Customers</h1>
+      <h1>{t('Customers')}</h1>
       <p className="muted">
-        One person is one phone number, even at several shops. What they owe is added up across the shops. HQ only reads this page:
-        customers are made and changed at their shop.
+        {t(
+          'One person is one phone number, even at several shops. What they owe is added up across the shops. HQ only reads this page: customers are made and changed at their shop.',
+        )}
       </p>
       <section className="card stack">
         <div className="row">
           <label className="field grow">
-            Find a customer (name or phone number)
+            {t('Find a customer (name or phone number)')}
             <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
           </label>
           <label className="field">
-            Show at most
+            {t('Show at most')}
             <select value={limit} onChange={(e) => setLimit(e.target.value)}>
               <option value="50">50</option>
               <option value="100">100</option>
@@ -56,36 +59,44 @@ export function CustomersPage() {
             </select>
           </label>
           <label className="check">
-            <input type="checkbox" checked={owing} onChange={(e) => setOwing(e.target.checked)} /> Only people who owe money
+            <input type="checkbox" checked={owing} onChange={(e) => setOwing(e.target.checked)} /> {t('Only people who owe money')}
           </label>
         </div>
         {withoutPhone > 0 && (
           <div className="banner warn" data-testid="without-phone">
-            {withoutPhone} customer{withoutPhone === 1 ? ' has' : 's have'} no phone number at their shop, so HQ cannot tell whether they
-            are the same person as someone at another shop. They are not listed here.
+            {withoutPhone === 1
+              ? t(
+                  '1 customer has no phone number at their shop, so HQ cannot tell whether they are the same person as someone at another shop. They are not listed here.',
+                )
+              : t(
+                  '{n} customers have no phone number at their shop, so HQ cannot tell whether they are the same person as someone at another shop. They are not listed here.',
+                  { n: withoutPhone },
+                )}
           </div>
         )}
         {list.isLoading ? (
-          <p className="muted">Loading&hellip;</p>
+          <p className="muted">{t('Loading…')}</p>
         ) : list.isError ? (
           <div className="banner warn" role="alert">
-            The customers could not be read.
+            {t('The customers could not be read.')}
           </div>
         ) : rows.length === 0 ? (
-          <p className="muted">{q || owing ? 'No customer matches.' : 'No customer has a phone number yet.'}</p>
+          <p className="muted">{q || owing ? t('No customer matches.') : t('No customer has a phone number yet.')}</p>
         ) : (
           <>
             <p className="muted small" data-testid="customers-total">
-              {rows.length} {rows.length === 1 ? 'person' : 'people'}, owing {lbp(owed)} in all.
+              {rows.length === 1
+                ? t('1 person, owing {amount} in all.', { amount: lbp(owed) })
+                : t('{n} people, owing {amount} in all.', { n: rows.length, amount: lbp(owed) })}
             </p>
             <div className="scroll">
               <table>
                 <thead>
                   <tr>
-                    <th>Customer</th>
-                    <th>Phone</th>
-                    <th>Owes at each shop</th>
-                    <th className="num">Owes in all</th>
+                    <th>{t('Customer')}</th>
+                    <th>{t('Phone')}</th>
+                    <th>{t('Owes at each shop')}</th>
+                    <th className="num">{t('Owes in all')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -93,7 +104,7 @@ export function CustomersPage() {
                     <tr key={c.phoneKey} data-testid="customer-row">
                       <td>
                         <strong>{c.name}</strong>
-                        {c.branches.length > 1 && <span className="pill"> {c.branches.length} shops</span>}
+                        {c.branches.length > 1 && <span className="pill"> {t('{n} shops', { n: c.branches.length })}</span>}
                       </td>
                       <td>
                         <code>{phoneText(c.phoneKey)}</code>
@@ -102,12 +113,14 @@ export function CustomersPage() {
                         {c.branches.map((b) => (
                           <div key={`${b.branchId}-${b.customerId}`}>
                             {b.branch}: {lbp(b.balanceLbp)}
-                            {b.name !== c.name && <span className="muted small"> (written as {b.name})</span>}
+                            {b.name !== c.name && <span className="muted small"> {t('(written as {name})', { name: b.name })}</span>}
                           </div>
                         ))}
                         {c.unplacedLbp > 0 && (
                           <div className="muted small">
-                            {lbp(c.unplacedLbp)} was paid at one shop for a debt at another and is not placed on a sale yet.
+                            {t('{amount} was paid at one shop for a debt at another and is not placed on a sale yet.', {
+                              amount: lbp(c.unplacedLbp),
+                            })}
                           </div>
                         )}
                       </td>

@@ -488,7 +488,7 @@ function OrderEditor({ id, onDone, onBack }: { id?: number; onDone: (id: number)
                     </td>
                     <td>
                       <select
-                        aria-label={`Deliver ${l.product.name} to`}
+                        aria-label={t('Deliver {name} to', { name: l.product.name })}
                         value={l.stockBranchId}
                         onChange={(e) => set(l.key, { stockBranchId: e.target.value })}
                       >

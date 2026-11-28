@@ -225,7 +225,8 @@ const IMPORT_ACTIONS: Record<string, string> = {
   unchanged: 'Nothing to change',
   error: 'Problem: not imported',
 };
-export const importActionText = (a: string): string => IMPORT_ACTIONS[a] ?? a;
+export const importActionText = (a: string): string => (IMPORT_ACTIONS[a] ? tNow(IMPORT_ACTIONS[a]) : a);
+export const IMPORT_ACTION_TEXTS = Object.values(IMPORT_ACTIONS);
 
 /**
  * Money typed on the catalog pages: like `parseMinor`, but a comma is only accepted as a thousands separator ("1,500.50", "450,000"). "5,5" is

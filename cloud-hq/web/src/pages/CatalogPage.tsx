@@ -8,12 +8,14 @@ import { CatalogImport } from './CatalogImport';
 import { CatalogLists } from './CatalogLists';
 import { nameIn, useLists, type Product } from './catalogData';
 import { ProductEditor } from './ProductEditor';
+import { useT } from '../lib/lang';
 
 const TABS = ['Products', 'Lists', 'Import'] as const;
 type Tab = (typeof TABS)[number];
 
 /** The chain's catalog (docs/12 §15 to §20): HQ owns the products and their lists, every connected branch receives them. */
 export function CatalogPage({ me }: { me: Me }) {
+  const t = useT();
   const [params, setParams] = useSearchParams();
   const lists = useLists();
   const tab: Tab = TABS.find((t) => t === params.get('tab')) ?? 'Products';
@@ -25,17 +27,17 @@ export function CatalogPage({ me }: { me: Me }) {
 
   return (
     <div className="stack">
-      <h1>Catalog</h1>
-      <div className="tabs" role="tablist" aria-label="Catalog">
-        {TABS.filter((t) => t !== 'Import' || canCatalog(me)).map((t) => (
+      <h1>{t('Catalog')}</h1>
+      <div className="tabs" role="tablist" aria-label={t('Catalog')}>
+        {TABS.filter((tabName) => tabName !== 'Import' || canCatalog(me)).map((tabName) => (
           <button
-            key={t}
+            key={tabName}
             role="tab"
-            aria-selected={tab === t}
-            className={tab === t ? 'tab on' : 'tab'}
-            onClick={() => go(t === 'Products' ? {} : { tab: t })}
+            aria-selected={tab === tabName}
+            className={tab === tabName ? 'tab on' : 'tab'}
+            onClick={() => go(tabName === 'Products' ? {} : { tab: tabName })}
           >
-            {t}
+            {t(tabName)}
           </button>
         ))}
       </div>
@@ -49,6 +51,7 @@ export function CatalogPage({ me }: { me: Me }) {
 }
 
 function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof useLists>; open: (id: number) => void; add: () => void }) {
+  const t = useT();
   const [typed, setTyped] = useState('');
   const [q, setQ] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -83,13 +86,13 @@ function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof u
     <section className="card stack">
       <div className="row">
         <label className="field grow">
-          Find a product (name or barcode)
+          {t('Find a product (name or barcode)')}
           <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         </label>
         <label className="field">
-          Category
+          {t('Category')}
           <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t('All')}</option>
             {lists.categories.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -98,9 +101,9 @@ function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof u
           </select>
         </label>
         <label className="field">
-          Brand
+          {t('Brand')}
           <select value={brandId} onChange={(e) => setBrandId(e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t('All')}</option>
             {lists.brands.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -109,9 +112,9 @@ function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof u
           </select>
         </label>
         <label className="field">
-          Supplier
+          {t('Supplier')}
           <select value={supplierId} onChange={(e) => setSupplierId(e.target.value)}>
-            <option value="">All</option>
+            <option value="">{t('All')}</option>
             {lists.suppliers.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -120,42 +123,42 @@ function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof u
           </select>
         </label>
         <label className="field">
-          Show
+          {t('Show')}
           <select
             value={active}
             onChange={(e) => setActive(e.target.value === 'false' ? 'false' : e.target.value === 'all' ? 'all' : 'true')}
           >
-            <option value="true">On sale</option>
-            <option value="false">Retired</option>
-            <option value="all">Both</option>
+            <option value="true">{t('On sale')}</option>
+            <option value="false">{t('Retired')}</option>
+            <option value="all">{t('Both')}</option>
           </select>
         </label>
       </div>
       {canCatalog(me) && (
         <p>
           <button className="btn primary" onClick={add}>
-            New product
+            {t('New product')}
           </button>
         </p>
       )}
       {list.isLoading ? (
-        <p className="muted">Loading&hellip;</p>
+        <p className="muted">{t('Loading…')}</p>
       ) : rows.length === 0 ? (
         <p className="muted">
-          {q || categoryId || brandId || supplierId ? 'No product matches.' : 'The catalog is empty. Add a product or import a file.'}
+          {q || categoryId || brandId || supplierId ? t('No product matches.') : t('The catalog is empty. Add a product or import a file.')}
         </p>
       ) : (
         <div className="scroll">
           <table>
             <thead>
               <tr>
-                <th>Name</th>
-                <th>Barcode</th>
-                <th className="num">Price</th>
-                <th className="num">Cost</th>
-                <th>Category</th>
-                <th>Brand</th>
-                <th className="num">Alert</th>
+                <th>{t('Name')}</th>
+                <th>{t('Barcode')}</th>
+                <th className="num">{t('Price')}</th>
+                <th className="num">{t('Cost')}</th>
+                <th>{t('Category')}</th>
+                <th>{t('Brand')}</th>
+                <th className="num">{t('Alert')}</th>
                 <th />
               </tr>
             </thead>
@@ -164,7 +167,7 @@ function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof u
                 <tr key={p.id} className={p.active ? '' : 'off'} data-testid="product-row">
                   <td>
                     <strong>{p.name}</strong>
-                    {!p.active && <span className="pill bad"> retired</span>}
+                    {!p.active && <span className="pill bad"> {t('retired')}</span>}
                   </td>
                   <td>
                     <code>{p.barcode}</code>
@@ -175,8 +178,8 @@ function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof u
                   <td>{nameIn(lists.brands, p.brandId)}</td>
                   <td className="num">{p.stockAlert === null ? '' : qtyText(Math.round(p.stockAlert * 1000))}</td>
                   <td>
-                    <button className="btn" onClick={() => open(p.id)} aria-label={`Open ${p.name}`}>
-                      Open
+                    <button className="btn" onClick={() => open(p.id)} aria-label={t('Open {name}', { name: p.name })}>
+                      {t('Open')}
                     </button>
                   </td>
                 </tr>
@@ -188,7 +191,7 @@ function Products({ me, lists, open, add }: { me: Me; lists: ReturnType<typeof u
       {list.hasNextPage && (
         <p>
           <button className="btn" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage}>
-            Show more
+            {t('Show more')}
           </button>
         </p>
       )}

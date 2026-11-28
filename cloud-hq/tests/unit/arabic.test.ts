@@ -2,8 +2,10 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AR } from '../../web/src/lib/ar';
+import { blank, productBody, type Form } from '../../web/src/lib/productForm';
 import {
   FLAG_TEXTS,
+  IMPORT_ACTION_TEXTS,
   PROBLEM_TEXTS,
   PROBLEM_WORD_TEXTS,
   ORDER_WORD_TEXTS,
@@ -144,6 +146,22 @@ function usedTexts(): Map<string, string> {
   }
   return found;
 }
+/** Every sentence the product form can answer with, found by trying the wrong forms (so a new one cannot be forgotten). */
+const PRODUCT_PROBLEMS: string[] = (() => {
+  const good: Form = { ...blank(), name: 'x', price: '1' };
+  const bad: Partial<Form>[] = [
+    { name: '' },
+    { price: 'x' },
+    { price: 'x', currency: 'LBP' },
+    { cost: 'x' },
+    { cost: 'x', currency: 'LBP' },
+    { alert: 'x' },
+  ];
+  return bad.map((b) => {
+    const r = productBody({ ...good, ...b });
+    return r.ok ? '' : r.problem;
+  });
+})();
 const markers = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).sort();
 /** Texts the helpers look up from lists (t(role.label)), so they are not literal calls. */
 const FROM_LISTS = [
@@ -186,6 +204,24 @@ const FROM_LISTS = [
   'What to buy',
   'Slow shops',
   'Fast shops',
+  // the catalog: its tabs, the four lists and what each is called, the import's row results, the product form's own sentences
+  'Products',
+  'Lists',
+  'Import',
+  'Categories',
+  'Brands',
+  'Units',
+  'Suppliers',
+  'category',
+  'brand',
+  'unit',
+  'supplier',
+  'Category',
+  'Brand',
+  'Unit',
+  'Supplier',
+  ...IMPORT_ACTION_TEXTS,
+  ...PRODUCT_PROBLEMS,
   // the words `ago` is made of
   'never',
   'just now',

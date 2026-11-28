@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError, post } from '../lib/api';
 import { IMPORT_TEMPLATE, importActionText } from '../lib/format';
+import { useT } from '../lib/lang';
 
 type Row = {
   row: number;
@@ -29,6 +30,7 @@ const MAX_SHOWN = 200;
  * changes nothing.
  */
 export function CatalogImport() {
+  const t = useT();
   const queryClient = useQueryClient();
   const [csv, setCsv] = useState('');
   const [fileName, setFileName] = useState('');
@@ -37,7 +39,7 @@ export function CatalogImport() {
   const [done, setDone] = useState<Result | null>(null);
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [error, setError] = useState('');
-  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : 'The file could not be checked.');
+  const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : t('The file could not be checked.'));
 
   const check = useMutation({
     mutationFn: () => post<Result>('/products/import', { csv, dryRun: true, createMissing }),
@@ -87,35 +89,36 @@ export function CatalogImport() {
   return (
     <section className="card stack">
       <p className="muted">
-        Save your spreadsheet as CSV. The first row names the columns: <code>name</code> is needed, then any of{' '}
-        <code>barcode, price, cost, currency, category, brand, unit, supplier, stock_alert, receipt_name</code>. A product is found by its
-        barcode. An empty cell leaves a product as it is. Units are never created here.
+        {t(
+          'Save your spreadsheet as CSV. The first row names the columns: name is needed, then any of barcode, price, cost, currency, category, brand, unit, supplier, stock_alert, receipt_name. A product is found by its barcode. An empty cell leaves a product as it is. Units are never created here.',
+        )}
       </p>
       <div className="row">
         <label className="field">
-          The CSV file
+          {t('The CSV file')}
           <input type="file" accept=".csv,text/csv" onChange={(e) => void pick(e.target.files?.[0])} />
         </label>
         <button className="btn" onClick={template}>
-          Download a template
+          {t('Download a template')}
         </button>
       </div>
       <label className="field">
-        {fileName ? `Or change the text of ${fileName}` : 'Or paste the CSV here'}
+        {fileName ? t('Or change the text of {name}', { name: fileName }) : t('Or paste the CSV here')}
         <textarea
           rows={6}
+          dir="ltr"
           value={csv}
           onChange={(e) => {
             setCsv(e.target.value);
             setDone(null);
           }}
           spellCheck={false}
-          aria-label="CSV text"
+          aria-label={t('CSV text')}
         />
       </label>
       <label className="check">
-        <input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} /> Create categories, brands and
-        suppliers that are not there yet
+        <input type="checkbox" checked={createMissing} onChange={(e) => setCreateMissing(e.target.checked)} />{' '}
+        {t('Create categories, brands and suppliers that are not there yet')}
       </label>
       {error && (
         <div className="banner warn" role="alert">
@@ -124,56 +127,73 @@ export function CatalogImport() {
       )}
       <div className="row">
         <button className="btn primary" disabled={!csv.trim() || check.isPending} onClick={() => check.mutate()}>
-          Check the file
+          {t('Check the file')}
         </button>
         <button
           className="btn"
           disabled={!canApply || apply.isPending}
           onClick={() => {
-            if (window.confirm(`Apply this file? ${changes} product${changes === 1 ? '' : 's'} will change for every shop in the chain.`))
+            if (
+              window.confirm(
+                changes === 1
+                  ? t('Apply this file? 1 product will change for every shop in the chain.')
+                  : t('Apply this file? {n} products will change for every shop in the chain.', { n: changes }),
+              )
+            )
               apply.mutate();
           }}
         >
-          Apply to the whole chain
+          {t('Apply to the whole chain')}
         </button>
       </div>
-      <p className="muted small">Nothing is written until you apply. A file with any problem cannot be applied: fix it and check again.</p>
+      <p className="muted small">
+        {t('Nothing is written until you apply. A file with any problem cannot be applied: fix it and check again.')}
+      </p>
 
       {done && (
         <div className="banner ok" data-testid="import-done">
-          Done: {done.summary.create} new, {done.summary.update} changed, {done.summary.unchanged} already as the file says. Every connected
-          branch receives the changes.
+          {t('Done: {create} new, {update} changed, {unchanged} already as the file says. Every connected branch receives the changes.', {
+            create: done.summary.create,
+            update: done.summary.update,
+            unchanged: done.summary.unchanged,
+          })}
         </div>
       )}
 
-      {checked && !current && <div className="banner warn">The file or the choice above changed since it was checked. Check it again.</div>}
+      {checked && !current && (
+        <div className="banner warn">{t('The file or the choice above changed since it was checked. Check it again.')}</div>
+      )}
       {current && (
         <div className="stack" data-testid="import-result">
           <div className="row">
-            <span className="pill ok">{current.summary.create} new</span>
-            <span className="pill">{current.summary.update} changed</span>
-            <span className="pill">{current.summary.unchanged} unchanged</span>
-            <span className={current.summary.errors ? 'pill bad' : 'pill'}>{current.summary.errors} with a problem</span>
+            <span className="pill ok">{t('{n} new', { n: current.summary.create })}</span>
+            <span className="pill">{t('{n} changed', { n: current.summary.update })}</span>
+            <span className="pill">{t('{n} unchanged', { n: current.summary.unchanged })}</span>
+            <span className={current.summary.errors ? 'pill bad' : 'pill'}>{t('{n} with a problem', { n: current.summary.errors })}</span>
           </div>
           {current.summary.errors > 0 && (
-            <div className="banner warn">Some rows have a problem, so nothing can be applied yet. They are listed below.</div>
+            <div className="banner warn">{t('Some rows have a problem, so nothing can be applied yet. They are listed below.')}</div>
           )}
-          {current.ignoredColumns.length > 0 && <p className="muted small">Columns not used: {current.ignoredColumns.join(', ')}</p>}
+          {current.ignoredColumns.length > 0 && (
+            <p className="muted small">{t('Columns not used: {list}', { list: current.ignoredColumns.join(', ') })}</p>
+          )}
           {current.newLookups.length > 0 && (
-            <p className="small">Will be created: {current.newLookups.map((l) => `${l.kind} "${l.name}"`).join(', ')}</p>
+            <p className="small">
+              {t('Will be created: {list}', { list: current.newLookups.map((l) => `${t(l.kind)} "${l.name}"`).join(', ') })}
+            </p>
           )}
           <label className="check">
-            <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} /> Show only rows with a
-            problem or a warning
+            <input type="checkbox" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} />{' '}
+            {t('Show only rows with a problem or a warning')}
           </label>
           <div className="scroll">
             <table>
               <thead>
                 <tr>
-                  <th className="num">Row</th>
-                  <th>What happens</th>
-                  <th>Product</th>
-                  <th>Detail</th>
+                  <th className="num">{t('Row')}</th>
+                  <th>{t('What happens')}</th>
+                  <th>{t('Product')}</th>
+                  <th>{t('Detail')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -203,9 +223,7 @@ export function CatalogImport() {
             </table>
           </div>
           {shown.length > MAX_SHOWN && (
-            <p className="muted small">
-              Showing the first {MAX_SHOWN} of {shown.length} rows.
-            </p>
+            <p className="muted small">{t('Showing the first {max} of {total} rows.', { max: MAX_SHOWN, total: shown.length })}</p>
           )}
         </div>
       )}

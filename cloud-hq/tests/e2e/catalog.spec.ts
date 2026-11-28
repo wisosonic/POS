@@ -244,3 +244,55 @@ test('a viewer reads the catalog and is offered no way to change it, or to impor
   await expect(vp.getByRole('button', { name: /^Add (category|brand|unit|supplier)$/ })).toHaveCount(0);
   await other.close();
 });
+
+test('the catalog in Arabic: the products, a product page with its price at each shop, the lists and the import', async ({ page }) => {
+  await signIn(page, ADMIN.name, ADMIN.password);
+  await expect(page.getByRole('heading', { name: 'The chain today' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'العربية' }).click();
+  await page.getByRole('navigation', { name: 'القائمة الرئيسية' }).getByRole('link', { name: 'الكتالوج', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'الكتالوج', level: 1 })).toBeVisible();
+  for (const tab of ['المنتجات', 'القوائم', 'الاستيراد']) await expect(page.getByRole('tab', { name: tab })).toBeVisible();
+  await expect(row(page, 'Tahini Jar 400g')).toContainText('$4.50'); // the amount still reads left to right
+
+  await page.getByLabel('ابحث عن منتج (الاسم أو الباركود)').fill('tahini');
+  await expect(page.getByTestId('product-row')).toHaveCount(1);
+  await page.getByRole('button', { name: 'فتح Tahini Jar 400g' }).click();
+  await expect(page.getByRole('heading', { name: 'Tahini Jar 400g', level: 1 })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'تفاصيل المنتج' })).toBeVisible();
+  await page.getByLabel(/^سعر البيع/).fill('5,5');
+  await page.getByRole('button', { name: 'حفظ التغييرات' }).click();
+  await expect(page.getByRole('alert')).toContainText('السعر مبلغ مثل 5.50.'); // the form's own sentence, in Arabic
+
+  const shop = page.getByTestId('branch-price-row').filter({ hasText: 'Catalog Shop' });
+  await expect(page.getByRole('region', { name: 'أسعار الفروع' })).toBeVisible();
+  await expect(shop).toContainText('سعر المنتج');
+  await page.getByLabel('السعر الخاص في Catalog Shop').fill('4.00');
+  await page.getByRole('button', { name: 'تحديد السعر' }).click();
+  await expect(shop).toContainText('سعر خاص');
+  await page.getByRole('button', { name: 'استعمال سعر المنتج في Catalog Shop' }).click();
+  await expect(shop).toContainText('سعر المنتج');
+
+  await page.getByRole('button', { name: /كل المنتجات/ }).click();
+  await page.getByRole('tab', { name: 'القوائم' }).click();
+  const categories = page.getByRole('region', { name: 'التصنيفات' });
+  await expect(categories).toContainText('Pantry');
+  await categories.getByLabel('تصنيف جديد').fill('Dairy');
+  await categories.getByRole('button', { name: 'إضافة تصنيف' }).click();
+  await expect(categories.getByTestId('categories-row').filter({ hasText: 'Dairy' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'الوحدات' }).getByTestId('units-row').filter({ hasText: 'Jar' })).toContainText(
+    'يُباع كاملاً',
+  );
+
+  await page.getByRole('tab', { name: 'الاستيراد' }).click();
+  const header = 'name,barcode,price,cost,currency,category,brand,unit,supplier,stock_alert,receipt_name';
+  await page.getByLabel('نص CSV').fill(`${header}\nLabneh Tub,6100020,2,1,USD,Pantry,,,,,`);
+  await page.getByRole('button', { name: 'فحص الملف' }).click();
+  await expect(page.getByTestId('import-result')).toContainText('1 جديد');
+  await expect(page.getByTestId('import-result')).toContainText('منتج جديد');
+  page.once('dialog', (d) => {
+    expect(d.message()).toContain('سيتغيّر منتج واحد');
+    void d.accept();
+  });
+  await page.getByRole('button', { name: 'تطبيق على السلسلة كلها' }).click();
+  await expect(page.getByTestId('import-done')).toContainText('تم: 1 جديد');
+});

@@ -113,3 +113,20 @@ test('a viewer reads the customers, and the page offers nothing to change', asyn
   await expect(vp.getByRole('main').getByRole('button')).toHaveCount(0); // read only: not one button on the page
   await other.close();
 });
+
+test('the customers page in Arabic: one person across shops, phone numbers and amounts reading left to right', async ({ page }) => {
+  await signIn(page, ADMIN.name, ADMIN.password);
+  await expect(page.getByRole('heading', { name: 'The chain today' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'العربية' }).click();
+  await page.getByRole('navigation', { name: 'القائمة الرئيسية' }).getByRole('link', { name: 'العملاء', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'العملاء', level: 1 })).toBeVisible();
+  const lina = page.getByTestId('customer-row').filter({ hasText: 'Lina Haddad' });
+  await expect(lina).toContainText('+961 3 123 456');
+  await expect(lina).toContainText('2 متاجر');
+  await expect(lina).toContainText('(مكتوب باسم Lina H.)');
+  await expect(lina).toContainText('80,000 L.L.');
+  await expect(page.getByTestId('customers-total')).toContainText('2 أشخاص');
+  await expect(page.getByTestId('without-phone')).toContainText('عميل واحد بلا رقم هاتف');
+  await page.getByLabel('ابحث عن عميل (الاسم أو رقم الهاتف)').fill('nobody by this name');
+  await expect(page.getByText('لا عميل مطابق.')).toBeVisible();
+});
