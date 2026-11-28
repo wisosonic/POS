@@ -7,6 +7,10 @@ import { defineConfig, type Plugin } from 'vite';
 // API; in production the API serves the built files itself, so there is nothing to configure.
 const api = process.env.API_URL ?? 'http://127.0.0.1:3000';
 const webPort = Number(process.env.WEB_PORT ?? 5173);
+// The till's own server (hardware, the sale in doubt, the catalog copy, `/till/...`): in development the screen reaches it through Vite when
+// run.bat says where it is (TILL_AGENT_URL). Left unset, nothing is forwarded and `/till/...` is not there, as in the browser tests.
+const tillAgent = process.env.TILL_AGENT_URL;
+const tillProxy = tillAgent ? { '/till': { target: tillAgent, changeOrigin: false } } : {};
 
 /** Writes dist/sw.js: sw.template.js with the list of the app's files, and a version that changes whenever they do. */
 function serviceWorker(): Plugin {
@@ -38,6 +42,7 @@ export default defineConfig({
       '/uploads': { target: api, changeOrigin: false },
       // the browser tests' fake printer lives on the test API (nothing answers here in real use)
       '/__e2e': { target: api, changeOrigin: false },
+      ...tillProxy,
     },
   },
   preview: {
@@ -48,6 +53,7 @@ export default defineConfig({
       '/uploads': { target: api, changeOrigin: false },
       // the browser tests' fake printer lives on the test API (nothing answers here in real use)
       '/__e2e': { target: api, changeOrigin: false },
+      ...tillProxy,
     },
   },
   build: { sourcemap: true },

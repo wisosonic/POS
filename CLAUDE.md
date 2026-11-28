@@ -46,6 +46,9 @@ npm run test:e2e:hq        # Playwright (cloud-hq/tests/e2e): the HQ screen in a
 npm run typecheck
 npm run serve --prefix till   # the till's own server on 127.0.0.1:8080: serves till/web/dist, passes /api to the branch server whose address is saved in its Settings (docs/11 §8.4)
 npm run dev                   # API and web screen together in ONE terminal (scripts/dev.mjs; Ctrl+C stops both). scripts/runner.bat wraps it for Windows
+till\run.bat                  # each project has its own run.bat (double-click): its backend and its screen in ONE terminal, installing what is missing the first time
+branch-server\run.bat         #   (each runs scripts\run-dev.mjs in its own folder, so a project runs alone: till = the till's own server :8080 + Vite :5173;
+cloud-hq\run.bat              #   branch-server = API :3000 + the till screens if ..\till is next to it; cloud-hq = HQ :4000 + its screen :5174)
 npm run dev --prefix branch-server       # API alone on 127.0.0.1:3000 (SQLite file in ./data)
 npm run create-admin --prefix branch-server -- <user> <password>
 npm run test:load             # ~5 min; imports POSDB.sql into a temp copy, drives the real server, re-checks every money invariant

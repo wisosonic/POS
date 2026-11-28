@@ -109,6 +109,18 @@ The choices are saved in `hardware.json` in the till's data folder (`TILL_DATA_D
 | The scanner reads but the till does nothing | A COM or network scanner: is it "connected" on the Hardware page? Is the page open on the till PC itself? A keyboard scanner: click away from any text box and scan again |
 | A scanner types the code but without pressing Enter | Set it to add Enter (a carriage return) after each code |
 
+### Trying a project on this PC (`run.bat`)
+
+For trying and developing, not for a shop: each project has a `run.bat` you can double-click. It checks Node.js 22 or newer, installs the requirements the first time (the internet is needed once), prepares a database where one is needed, and starts the project's **backend and its screen together in one window**. Every line is marked with the part it came from, **Ctrl+C stops everything**, and if one part stops by itself the others are stopped too. It says plainly when a port is already taken. `RUNNER_NO_BROWSER=1` keeps the browser from opening.
+
+| Project | Starts | Notes |
+|---|---|---|
+| `till\run.bat` | the till's own server (`http://127.0.0.1:8080`) and the till screens with hot reload (`http://localhost:5173`) | The screens reach the branch server at `127.0.0.1:3000` (`BRANCH_SERVER_URL` or `API_URL` change it) and the till's own server (hardware, the sale in doubt, the catalog copy) through `/till`. It tells you when no branch server answers on this PC |
+| `branch-server\run.bat` | the branch server (`http://127.0.0.1:3000`) and, if the `till` folder is next to it, the till screens (`http://localhost:5173`) | A branch server has no screen of its own, its screens are the till's. The first time it asks for the admin password (`RUNNER_PASSWORD`, at least 8 characters; Enter gives `admin12345`). Both `till` and `branch-server` use port 5173 for the screens, so start only one of them |
+| `cloud-hq\run.bat` | HQ (`http://127.0.0.1:4000`) and the HQ screen with hot reload (`http://localhost:5174`) | The first time it makes an HQ admin, user name `admin` (`RUNNER_PASSWORD`, at least 12 characters; Enter gives `admin-password-12`) |
+
+Each project carries its own copy of the launcher (`scripts\run-dev.mjs`), so a project still runs alone. The whole chain at once is `npm run dev:chain` at the top level. **Run for real here:** each of the three came up, answered through its screen's proxy and left no port taken after it was stopped.
+
 ### The exchange rate
 
 Every sale uses the rate in force when it is made, and old sales keep theirs forever. The admin sets it at **Menu → Exchange rate** (or by pressing the `1$ = ... LL` chip at the top of the screen). Do this first thing each day the rate moves. A new rate that differs from the old one by more than 10% asks "Is that right?" first, because an extra zero is the usual mistake. A rate can also be set to start later.

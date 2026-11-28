@@ -8,6 +8,11 @@ export default tseslint.config(
     ignores: ['**/node_modules/**', '**/dist/**', 'data/**', 'backups/**', 'coverage/**', 'test-results/**'],
   },
   js.configs.recommended,
+  {
+    // The launcher run.bat starts (scripts/run-dev.mjs) is a plain Node program: say which Node globals it uses.
+    files: ['scripts/**/*.mjs'],
+    languageOptions: { globals: { process: 'readonly', fetch: 'readonly', AbortSignal: 'readonly', setTimeout: 'readonly' } },
+  },
   ...tseslint.configs.recommended,
   {
     rules: {
