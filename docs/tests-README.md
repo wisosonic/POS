@@ -8,6 +8,7 @@ Written **test-first**: the tests encode the contracts in `docs/` before the cod
 | Database (schema, constraints, triggers, seed) | `branch-server/tests/db/*` | Vitest | nothing | M1 (done) |
 | Upgrade safety (a copy before an upgrade, a newer database refused, going back) | `branch-server/tests/db/upgrade-safety.test.ts`, `cloud-hq/tests/upgrade-safety.test.ts` | Vitest | nothing | update safety slice 1 (done) |
 | Versions between HQ and a branch (headers, 426, monitoring, the branch stopping and resuming) | `branch-server/tests/unit/hq-versions.test.ts`, `cloud-hq/tests/versions.test.ts`, `cloud-hq/tests/system/versions.test.ts` | Vitest | nothing | update safety slice 2 (done) |
+| The copies between projects match their master (`shared/`, the sync and migrations files, the agent's printer, the style files) | `scripts/check-copies.mjs` (the check), `scripts/check-copies.test.mjs` (its self-test, 14 cases) | `npm run check:copies`, `npm run test:copies` (node:test) | nothing | item 6 of the expert review (done) |
 | Integration (HTTP + a throwaway SQLite file) | `branch-server/tests/integration/*` | Vitest + Supertest | nothing | M1–M3 |
 | Migration / ETL, parser and time conversion | `branch-server/tests/migration/*`, `branch-server/tests/unit/etl-*` | Vitest | `etl.test.ts` needs `POSDB.sql` (`POSDB_DUMP=path`, skipped without it); `etl-synthetic.test.ts` and the unit tests need nothing | M2 (done) |
 | Web logic (cart, payment analysis, catalog cache, outbox) | `till/web/tests/*` | Vitest | nothing | M3 (done) |

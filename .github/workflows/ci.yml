@@ -17,6 +17,8 @@ jobs:
           node-version-file: .nvmrc
       - run: node scripts/setup.mjs branch-server cloud-hq till
       - run: npm run typecheck:tests
+      - run: npm run check:copies # shared/, the sync and migrations files, the agent's printer and the style files still match their master
+      - run: npm run test:copies # ...and that check can still fail
 
   branch-server:
     runs-on: ubuntu-latest
