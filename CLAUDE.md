@@ -52,7 +52,8 @@ branch-server\run.bat         #   (each runs scripts\run-dev.mjs in its own fold
 cloud-hq\run.bat              #   branch-server = API :3000 + the till screens if ..\till is next to it; cloud-hq = HQ :4000 + its screen :5174)
 npm run dev --prefix branch-server       # API alone on 127.0.0.1:3000 (SQLite file in ./data)
 npm run create-admin --prefix branch-server -- <user> <password>
-npm run test:load             # ~5 min; imports POSDB.sql into a temp copy, drives the real server, re-checks every money invariant
+npm run test:load             # ~5 min; imports POSDB.sql into a temp copy (or, without it, uses a generated shop), drives the real server, re-checks every money invariant
+npm run make-shop --prefix branch-server -- --out <file>   # a realistic generated shop in one file: 8,000 products, a year of sales (~3.5 min; docs/09 §7)
 npm run build                 # the web app, into till/web/dist (the API serves it when WEB_DIST is set)
 npm run backup --prefix branch-server -- --to <folder>           # safe while the API runs (BACKUP_PASSPHRASE encrypts)
 npm run backup --prefix cloud-hq -- --to <folder>                # HQ's own backup (same settings: BACKUP_DIR, BACKUP_PASSPHRASE...); restore with `npm run restore --prefix cloud-hq -- --from <file> --db <path> --force`, HQ stopped (docs/17)

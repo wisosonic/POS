@@ -14,6 +14,8 @@ data/
 
 # Load test results (docs/09-load-test.md)
 branch-server/tests/load/results/
+# A generated shop made once for the load test (tests/fixtures/shop)
+branch-server/tests/load/.cache/
 
 # Local leftovers
 .dev-data/

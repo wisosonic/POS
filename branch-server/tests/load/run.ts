@@ -12,12 +12,26 @@
 import Database from 'better-sqlite3';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import net from 'node:net';
 import os, { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { computeCart } from '../../shared/src/pricing';
+import { buildShop, SHOP_FIXTURE_VERSION } from '../fixtures/shop/build';
+import { checkShop } from '../fixtures/shop/invariants';
 import { call, openLoop, rng, Series, sleep, timed, type Reply, type Target } from './lib';
 
 const repo = resolve(import.meta.dirname, '..', '..');
@@ -97,11 +111,32 @@ async function prepare() {
     dataset = 'the real shop data (ETL of POSDB.sql)';
     console.log(`  imported in ${((performance.now() - t) / 1000).toFixed(1)} s`);
   } else {
-    const { migrate } = await import('../../src/db/migrate');
-    const { seedTestData } = await import('../../src/db/seed-test');
-    migrate(dbPath);
-    await seedTestData(dbPath);
-    dataset = 'a small synthetic database (POSDB.sql not found: results are less realistic)';
+    // No legacy dump: use a generated shop (tests/fixtures/shop, docs/09 §7): thousands of products and a year of sales, made once by the real
+    // server code and kept in tests/load/.cache. `--quick` uses a smaller one. LOAD_SHOP_DB=<file> uses a shop you made with `npm run make-shop`.
+    const shop = quick ? { products: 2000, days: 45, salesPerDay: 60 } : { products: 8000, days: 365, salesPerDay: 80 };
+    const cached =
+      process.env.LOAD_SHOP_DB ??
+      join(repo, 'tests', 'load', '.cache', `shop-v${SHOP_FIXTURE_VERSION}-p${shop.products}-d${shop.days}-s${shop.salesPerDay}.db`);
+    if (!existsSync(cached)) {
+      console.log(`POSDB.sql not found: making a generated shop once (${shop.products} products, ${shop.days} days of sales)...`);
+      const t = performance.now();
+      const building = `${cached}.building`;
+      await buildShop({ out: building, ...shop, log: (m) => console.log(`  ${m}`) });
+      const bad = checkShop(building).filter((c) => !c.ok);
+      if (bad.length) throw new Error(`The generated shop does not add up: ${bad.map((c) => `${c.name} (${c.detail})`).join('; ')}`);
+      renameSync(building, cached);
+      console.log(`  made in ${((performance.now() - t) / 1000).toFixed(0)} s, kept in ${cached} for the next run`);
+    }
+    copyFileSync(cached, dbPath);
+    const sales = (() => {
+      const d = new Database(dbPath, { readonly: true });
+      try {
+        return (d.prepare('SELECT COUNT(*) AS n FROM sales').get() as { n: number }).n;
+      } finally {
+        d.close();
+      }
+    })();
+    dataset = `a generated shop: ${shop.products} products, ${sales} sales over ${shop.days} days (POSDB.sql not found; see docs/09 §7)`;
     console.log(`POSDB.sql not found: using ${dataset}`);
   }
   report.dataset = dataset;
@@ -173,7 +208,7 @@ async function loadContext(): Promise<Ctx> {
 
   const products: Product[] = [];
   let cursor = 0;
-  for (let page = 0; page < 20; page++) {
+  for (let page = 0; page < 60; page++) {
     const r = await api('GET', `/products?limit=200&active=true${cursor ? `&cursor=${cursor}` : ''}`);
     for (const p of r.json.data as Product[]) if (p.priceMinor > 0 && p.name.trim()) products.push(p);
     if (!r.json.nextCursor) break;
