@@ -4,7 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { MAX_BATCH_ROWS, MAX_CHANGES_PAGE, type Fact } from '@pos/core/sync';
+import { MAX_BATCH_ROWS, MAX_CHANGES_PAGE, MIN_BRANCH_PROTOCOL, SYNC_PROTOCOL, type Fact } from '@pos/core/sync';
+import { APP_VERSION } from '../../version';
 import { enrolBranch } from '../branches/service';
 import { mimeOfStored, STORED_NAME } from '../catalog/images';
 import { reconcile } from '../facts/control';
@@ -109,6 +110,15 @@ export default async function syncRoutes(app: FastifyInstance) {
     const last = await db.one<{ seq: number | null }>('SELECT MAX(seq) AS seq FROM change_log WHERE branch_id IS NULL OR branch_id = ?', [
       req.branch.id,
     ]);
-    return { ok: true, serverTime: new Date().toISOString(), branch: req.branch, changeSeq: last?.seq ?? 0 };
+    // `protocol` and `minBranchProtocol` let a branch check, from its side, that it still understands this HQ (docs/07 §5).
+    return {
+      ok: true,
+      serverTime: new Date().toISOString(),
+      branch: req.branch,
+      changeSeq: last?.seq ?? 0,
+      protocol: SYNC_PROTOCOL,
+      minBranchProtocol: MIN_BRANCH_PROTOCOL,
+      hqVersion: APP_VERSION,
+    };
   });
 }

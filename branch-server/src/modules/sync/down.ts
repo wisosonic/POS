@@ -2,6 +2,7 @@ import { downTable, validateRow, type Change } from '@pos/core/sync';
 import { applyPaymentOrders } from '../customers/chain';
 import type { Database, Queryable } from '../../db/adapter';
 import { nowIso } from '../../util/time';
+import { hqHeaders } from './hqClient';
 import type { Link } from './service';
 
 // Receiving what HQ owns (docs/12-sync-and-hq.md §5, §15). One call to `pullOnce` asks for the next page of HQ's change log after the number
@@ -18,7 +19,7 @@ type Page = { changes: Change[]; next: number; more: boolean };
 async function fetchPage(link: Link, cursor: number, opts: PullOptions): Promise<Page | { error: string; refused?: boolean }> {
   try {
     const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/changes?cursor=${cursor}&limit=${opts.limit ?? 500}`, {
-      headers: { 'X-Branch-Token': link.token, Accept: 'application/json' },
+      headers: hqHeaders(link.token),
       signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(30_000)]),
     });
     if (res.status === 401) return { refused: true, error: 'HQ no longer accepts this branch. Ask HQ for a new code and connect again.' };

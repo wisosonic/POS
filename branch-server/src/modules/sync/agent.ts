@@ -14,8 +14,9 @@ import { getLink, recordError, recordOk, type Link } from './service';
 //   online    HQ answered the last call
 //   offline   HQ or the connection is down: ask again with growing waits (3 s up to 30 s), so the first success is noticed quickly
 //   refused   HQ no longer accepts this branch (its token was revoked): asking harder will not help, so it only checks once a minute
+//   incompatible  HQ and this branch speak different sync protocols (docs/07 §5): nothing is sent or pulled until one is upgraded; it looks once a minute
 
-export type SyncState = 'unlinked' | 'online' | 'offline' | 'refused';
+export type SyncState = 'unlinked' | 'online' | 'offline' | 'refused' | 'incompatible';
 export type SyncStatus = { state: SyncState; since: string; lastError: string | null };
 
 export type SyncAgentOptions = {
@@ -220,6 +221,11 @@ export class SyncAgent {
               await this.sleep(250);
             }
           }
+        } else if ('incompatible' in result) {
+          // The shop keeps selling; only the exchange with HQ waits. Whoever upgrades the older side makes this clear by itself.
+          this.set('incompatible', result.error);
+          if (link.lastError !== result.error) await db.tx((tx) => recordError(tx, result.error));
+          await this.sleep(this.opts.refusedRetryMs ?? 60_000);
         } else if (result.refused) {
           this.set('refused', result.error);
           await db.tx((tx) => recordError(tx, result.error));

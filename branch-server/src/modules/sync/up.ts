@@ -1,6 +1,7 @@
 import { digestRows, SYNC_TABLES, type Digest, type Fact, type FactRow, type SyncTable } from '@pos/core/sync';
 import type { Database } from '../../db/adapter';
 import { nowIso } from '../../util/time';
+import { hqHeaders } from './hqClient';
 import type { Link } from './service';
 
 // Sending a branch's records to HQ (docs/12-sync-and-hq.md §3). One call to `pushOnce` sends ONE batch and says whether there is more.
@@ -25,7 +26,7 @@ async function post(link: Link, rows: Fact[], opts: PushOptions): Promise<{ ok: 
   try {
     const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/facts`, {
       method: 'POST',
-      headers: { 'X-Branch-Token': link.token, 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ rows }),
       signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(30_000)]),
     });
@@ -146,7 +147,7 @@ export async function verifyWithHq(db: Database, link: Link, opts: PushOptions =
     let hq: Digest | null = null;
     try {
       const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/digest?tbl=${t.name}`, {
-        headers: { 'X-Branch-Token': link.token, Accept: 'application/json' },
+        headers: hqHeaders(link.token),
         signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) return { error: `HQ answered ${res.status}` };

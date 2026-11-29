@@ -218,6 +218,13 @@ Anything sold after the last backup is not in it. With a nightly backup that is 
 - **A failed migration changes nothing.** Each migration runs in one transaction, so a failure leaves the database exactly as it was, and the server stops with the error.
 - **Old software refuses a newer database.** If the database holds migrations this software does not know (somebody put the previous version back after an upgrade, or restored a file from a newer install), the server prints "This database was upgraded by a newer version of the software..." and exits with code 1 without changing anything. Install the newer software again, or go back (below).
 
+**Upgrading a chain (several servers):** HQ first, then the branches, one at a time.
+1. Upgrade HQ (its own backup first). A new HQ still accepts the branches' previous sync protocol, so every branch keeps working and syncing while the rest wait their turn.
+2. Upgrade each branch server in a quiet hour. Its tills keep their screens but cannot sell while the server restarts, so do it when the shop is shut or slow (a few minutes).
+3. On HQ's overview, a branch that has not been upgraded yet shows **older version** (still works); one HQ no longer accepts shows **too old** and exchanges nothing with HQ until it is upgraded (its tills still sell and nothing is lost: the records wait and travel afterwards).
+4. A branch that is newer than HQ (somebody upgraded a branch first) stops by itself with "HQ is older than this branch server. Upgrade HQ first"; it carries on by itself as soon as HQ is upgraded. Nothing is lost.
+How the versions are told apart: `docs/12` §33.
+
 **Going back after a bad upgrade:** stop the task, put the old software back, and restore the `pre-upgrade` copy named for the migration the old software knows: `npm run restore --prefix branch-server -- --from <the file> --db <path to pos.db> --force` (HQ: `--prefix cloud-hq`). Anything sold after the upgrade is not in that copy, so go back only if the upgrade is the problem and the shop has not sold much since. The nightly backup is the other way back.
 
 ## 6. When something is wrong

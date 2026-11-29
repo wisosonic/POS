@@ -6,6 +6,15 @@ import { safeEqual } from '@pos/core/credentials';
 import type { Queryable } from '@pos/core/adapter';
 import { AppError, errorHandler, notFoundHandler, problem } from '@pos/core/errors';
 import { openDatabase } from '@pos/core/open';
+import {
+  MIN_BRANCH_PROTOCOL,
+  PROTOCOL_HEADER,
+  PROTOCOL_PROBLEM_TEXT,
+  protocolProblem,
+  readProtocol,
+  SYNC_PROTOCOL,
+  VERSION_HEADER,
+} from '@pos/core/sync';
 import { createSqliteDatabase } from '@pos/core/sqlite';
 import { dirname, join, resolve } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
@@ -190,7 +199,16 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
   app.decorate('staffTx', <T>(req: FastifyRequest, fn: (tx: Queryable) => Promise<T>) => asStaff(app.database, req.staff, fn));
   app.decorate('branchOnly', async (req: FastifyRequest) => {
     const raw = req.headers[BRANCH_HEADER];
-    req.branch = await resolveBranch(app.database, typeof raw === 'string' && raw ? raw : undefined);
+    const protocol = readProtocol(req.headers[PROTOCOL_HEADER]);
+    const version = req.headers[VERSION_HEADER];
+    // Who it is first (an unknown caller learns nothing about versions), then whether we still understand each other (docs/07 §5).
+    req.branch = await resolveBranch(app.database, typeof raw === 'string' && raw ? raw : undefined, {
+      protocol,
+      version: typeof version === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(version) ? version : undefined,
+    });
+    // A branch that does not say (older software) speaks protocol 1.
+    const problem = protocolProblem(protocol ?? 1, { protocol: SYNC_PROTOCOL, min: MIN_BRANCH_PROTOCOL });
+    if (problem) throw new AppError(426, problem, PROTOCOL_PROBLEM_TEXT[problem]);
   });
 
   await app.register(

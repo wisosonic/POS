@@ -1,5 +1,6 @@
 import { CONTROLS, controlDays, controlSql, type DayControls } from '@pos/core/sync';
 import type { Database } from '../../db/adapter';
+import { hqHeaders } from './hqClient';
 import type { Link } from './service';
 
 // The daily control (docs/12 §24, P4c). Once the branch has sent everything it has, it tells HQ what it holds, per table and per day, and HQ
@@ -54,7 +55,7 @@ export async function runControl(db: Database, link: Link, opts: ControlOptions 
     if ('skipped' in computed) return computed;
     const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/control`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Branch-Token': link.token, Accept: 'application/json' },
+      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }),
       body: JSON.stringify({ days: computed.days }),
       signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(30_000)]),
     });

@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Database } from '../../db/adapter';
 import { MAX_IMAGE_BYTES, STORED_NAME, storeImage } from '../catalog/images';
+import { hqHeaders } from './hqClient';
 import type { Link } from './service';
 
 // Product pictures come down with the products (docs/12 §19): a product carries the NAME of its picture (`/uploads/<name>`), and the file is
@@ -26,7 +27,7 @@ export async function fetchMissingImages(db: Database, link: Link, uploadsDir: s
     if (!STORED_NAME.test(name) || existsSync(join(uploadsDir, name))) continue;
     try {
       const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/images/${name}`, {
-        headers: { 'X-Branch-Token': link.token },
+        headers: hqHeaders(link.token),
         signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(30_000)]),
       });
       if (!res.ok) continue;

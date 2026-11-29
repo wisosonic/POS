@@ -175,6 +175,10 @@ export const AR: Record<string, string> = {
   'HQ has not heard from it lately. Is the branch PC on and online? Its tills keep selling.':
     'لم يصل المركز شيء منه مؤخراً. هل جهاز الفرع يعمل ومتصل بالإنترنت؟ صناديقه تواصل البيع.',
   'It is not collecting HQ’s changes. Restart the branch server.': 'لا يستلم تغييرات المركز. أعد تشغيل خادم الفرع.',
+  'It runs an older version than HQ. Upgrade the branch server soon; it still works with HQ.':
+    'يعمل بإصدار أقدم من المركز. حدّث خادم الفرع قريبًا؛ ما زال يعمل مع المركز.',
+  'It is too old to work with HQ: nothing is exchanged until the branch server is upgraded. Its tills keep selling.':
+    'إصداره قديم جدًا ولا يمكنه العمل مع المركز: لا يُتبادل شيء حتى يُحدَّث خادم الفرع. تواصل الصناديق البيع.',
   'On some day the branch and HQ hold different figures. Ask the branch to send everything again.':
     'في أحد الأيام تختلف أرقام الفرع عن أرقام المركز. اطلب من الفرع إعادة إرسال كل شيء.',
   'HQ is not set up to make backups. Set BACKUP_DIR.': 'المركز غير مهيّأ لأخذ نسخ احتياطية. اضبط BACKUP_DIR.',
@@ -183,6 +187,8 @@ export const AR: Record<string, string> = {
   'never connected': 'لم يتصل أبداً',
   silent: 'صامت',
   'not pulling': 'لا يستلم',
+  'older version': 'إصدار أقدم',
+  'too old': 'قديم جدًا',
   mismatch: 'عدم تطابق',
   'backup not configured': 'النسخ غير مضبوط',
   'backup stale': 'النسخة قديمة',

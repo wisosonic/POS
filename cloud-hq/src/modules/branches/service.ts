@@ -24,6 +24,8 @@ type BranchRow = {
   enrol_expires_at: string | null;
   enrolled_at: string | null;
   last_seen_at: string | null;
+  app_version: string | null;
+  sync_protocol: number | null;
   created_at: string;
 };
 
@@ -154,11 +156,24 @@ export async function updateBranch(q: Queryable, id: number, patch: { name?: str
   await hqAudit(q, 'branch.update', 'branch', id, { before: { name: b.name, active: b.active === 1, kind: b.kind }, after: patch });
 }
 
-/** Which branch does this token belong to? An unknown token, or one of a switched-off branch, is refused. */
-export async function resolveBranch(q: Queryable, token: string | undefined): Promise<Branch> {
+/** What a branch said about its software in the headers of this call (docs/07 §5). Either part may be missing (older software). */
+export type SeenVersion = { protocol?: number; version?: string };
+
+/** Which branch does this token belong to? An unknown token, or one of a switched-off branch, is refused. A changed version or protocol is noted. */
+export async function resolveBranch(q: Queryable, token: string | undefined, seenVersion: SeenVersion = {}): Promise<Branch> {
   const row = token ? await q.one<BranchRow>('SELECT * FROM branches WHERE token_hash = ? AND active = 1', [sha256(token)]) : undefined;
   if (!row) throw new AppError(401, 'BRANCH_UNKNOWN', 'This branch is not connected to HQ (or was switched off). Ask HQ for a new code.');
   const seen = row.last_seen_at ? Date.parse(row.last_seen_at) : 0;
   if (Date.now() - seen > SEEN_EVERY_SECONDS * 1000) await q.run('UPDATE branches SET last_seen_at = ? WHERE id = ?', [nowIso(), row.id]);
+  // Noted only when it changed, and only what the branch said (a branch that says nothing keeps what HQ knew).
+  const protocol = seenVersion.protocol ?? row.sync_protocol;
+  const version = seenVersion.version ?? row.app_version;
+  if (protocol !== row.sync_protocol || version !== row.app_version)
+    await q.run('UPDATE branches SET sync_protocol = ?, app_version = ?, version_at = ? WHERE id = ?', [
+      protocol,
+      version,
+      nowIso(),
+      row.id,
+    ]);
   return toBranch(row);
 }

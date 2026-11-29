@@ -632,3 +632,43 @@ export const downTable = (name: string): DownTable | undefined => DOWN_TABLES.fi
 /** One entry of HQ's change log, as a branch receives it. `seq` is HQ's order; a branch remembers the last one it applied. */
 export type Change = { seq: number; tbl: string; pk: number; op: 'u' | 'd'; row?: FactRow };
 export const MAX_CHANGES_PAGE = 500;
+
+// ------------------------------------------------------------------ versions (docs/07 §5, docs/12 "versions")
+// A branch and HQ are upgraded one at a time, so for a while they run different versions. The SYNC PROTOCOL is the one number that says whether
+// they still understand each other: it goes up only when what travels between them changes in a way the other side cannot ignore (a new required
+// field, a renamed table, a changed meaning). A branch sends its protocol and its version with every call; HQ answers with its own.
+//   a branch speaks protocol P, HQ speaks `protocol` and accepts branches from `minBranchProtocol` up:
+//   P < minBranchProtocol  the BRANCH is too old: HQ refuses it (426 BRANCH_TOO_OLD) until it is upgraded
+//   P > protocol           HQ is too old for this branch: upgrade HQ first (426 HQ_TOO_OLD)
+// Both servers keep their copy of this file identical (like the table lists above).
+
+/** What this software speaks. Raise it only with a reason written in docs/12 "versions", and raise HQ's acceptance (below) only when old branches must go. */
+export const SYNC_PROTOCOL = 1;
+/** The oldest branch protocol HQ still accepts. */
+export const MIN_BRANCH_PROTOCOL = 1;
+export const PROTOCOL_HEADER = 'x-pos-protocol';
+export const VERSION_HEADER = 'x-pos-version';
+
+export type ProtocolProblem = 'BRANCH_TOO_OLD' | 'HQ_TOO_OLD';
+
+/** Can a branch speaking `branch` work with an HQ that speaks `hq.protocol` and accepts from `hq.min`? Null = yes. A side that does not say (older software) counts as protocol 1. */
+export function protocolProblem(branch: number, hq: { protocol?: number; min?: number }): ProtocolProblem | null {
+  if (branch < (hq.min ?? 1)) return 'BRANCH_TOO_OLD';
+  if (branch > (hq.protocol ?? 1)) return 'HQ_TOO_OLD';
+  return null;
+}
+
+/** A protocol number read from a header or a body: a small positive whole number, else undefined. */
+export function readProtocol(v: unknown): number | undefined {
+  // Plain digits only: Number() would also take '1e2', ' 7 ' or '0x10'.
+  if (typeof v === 'string' && !/^[0-9]{1,4}$/.test(v)) return undefined;
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 1 && n <= 1000 ? n : undefined;
+}
+
+/** The plain words for each problem, for a screen or a log. */
+export const PROTOCOL_PROBLEM_TEXT: Record<ProtocolProblem, string> = {
+  BRANCH_TOO_OLD:
+    'This branch server is too old for HQ. Upgrade the branch server (docs/07 §5); its tills still work meanwhile, and nothing is lost.',
+  HQ_TOO_OLD: 'HQ is older than this branch server. Upgrade HQ first, then the branches (docs/07 §5); the tills still work meanwhile.',
+};

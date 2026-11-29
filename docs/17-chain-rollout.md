@@ -56,6 +56,8 @@ A backup is a consistent copy made while the server works (SQLite's online backu
 |---|---|---|
 | `NEVER_CONNECTED` | added at HQ, never enrolled | finish step 2 of §3 |
 | `SILENT` | not heard from for longer than `staleMinutes` (default 10) | is the branch PC on, and its internet up? Tills there keep selling to the branch server; nothing is lost |
+| `VERSION_BEHIND` | the branch runs an older sync protocol than HQ, which still accepts it | upgrade the branch server soon (`docs/07` §5, `docs/12` §33) |
+| `VERSION_TOO_OLD` | HQ no longer accepts this branch's protocol: nothing is exchanged | upgrade the branch server; its tills keep selling and nothing is lost |
 | `NOT_PULLING` | HQ has changes for it and it has not asked for a while | restart the branch server; look at its log |
 | `MISMATCH` | a day where the branch and HQ hold different amounts | the branch re-sends: `POST /sync/resync`; the branch page "HQ link" shows it |
 

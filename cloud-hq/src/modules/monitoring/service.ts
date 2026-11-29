@@ -1,4 +1,5 @@
 import type { Queryable } from '@pos/core/adapter';
+import { MIN_BRANCH_PROTOCOL, SYNC_PROTOCOL } from '@pos/core/sync';
 
 // Is the chain healthy? (docs/12 §32, P7.) One answer for the owner: each branch is reachable, caught up with HQ's changes, and agrees with HQ about
 // what it holds; HQ's own backup is recent. Nothing here is stored: it reads what the branches already tell HQ (their pings, their pulls, the daily
@@ -18,7 +19,10 @@ export type BranchHealth = {
   control: { day: string; status: 'ok' | 'mismatch'; checkedAt: string } | null;
   /** Days in the last 14 where the branch and HQ disagreed. */
   mismatchDays: number;
-  /** `NEVER_CONNECTED`, `SILENT`, `NOT_PULLING`, `MISMATCH`: what to look at. Empty = fine. */
+  /** The software version and sync protocol the branch last reported (null: it has not said, or is older than version reporting). */
+  version: string | null;
+  protocol: number | null;
+  /** `NEVER_CONNECTED`, `SILENT`, `NOT_PULLING`, `MISMATCH`, `VERSION_BEHIND`, `VERSION_TOO_OLD`: what to look at. Empty = fine. */
   problems: string[];
 };
 
@@ -31,15 +35,25 @@ type Row = {
   last_seen_at: string | null;
   down_cursor: number;
   down_cursor_at: string | null;
+  app_version: string | null;
+  sync_protocol: number | null;
 };
 
 /** A branch that has not pulled for this long, while changes wait for it, is not pulling. */
 const NOT_PULLING_MINUTES = 10;
 
-export async function branchHealth(q: Queryable, opts: { staleMinutes: number; now?: Date }): Promise<BranchHealth[]> {
+export async function branchHealth(
+  q: Queryable,
+  opts: {
+    staleMinutes: number;
+    now?: Date;
+    /** For tests: the protocol HQ speaks and the oldest it accepts. */ protocols?: { current: number; min: number };
+  },
+): Promise<BranchHealth[]> {
+  const protocols = opts.protocols ?? { current: SYNC_PROTOCOL, min: MIN_BRANCH_PROTOCOL };
   const now = opts.now ?? new Date();
   const rows = await q.all<Row>(
-    'SELECT id, code, name, kind, enrolled_at, last_seen_at, down_cursor, down_cursor_at FROM branches WHERE active = 1 ORDER BY id',
+    'SELECT id, code, name, kind, enrolled_at, last_seen_at, down_cursor, down_cursor_at, app_version, sync_protocol FROM branches WHERE active = 1 ORDER BY id',
   );
   const since = new Date(now.getTime() - 14 * 86_400_000).toISOString().slice(0, 10);
   const out: BranchHealth[] = [];
@@ -65,6 +79,9 @@ export async function branchHealth(q: Queryable, opts: { staleMinutes: number; n
       const pulled = b.down_cursor_at ? Math.floor((now.getTime() - Date.parse(b.down_cursor_at)) / 60_000) : null;
       if (pending > 0 && (pulled === null || pulled > NOT_PULLING_MINUTES) && !problems.includes('SILENT')) problems.push('NOT_PULLING');
       if ((bad?.n ?? 0) > 0) problems.push('MISMATCH');
+      // Behind HQ's protocol but still accepted: upgrade it soon. Below what HQ accepts: HQ refuses it, nothing is exchanged until it is upgraded.
+      if (b.sync_protocol !== null && b.sync_protocol < protocols.min) problems.push('VERSION_TOO_OLD');
+      else if (b.sync_protocol !== null && b.sync_protocol < protocols.current) problems.push('VERSION_BEHIND');
     }
     out.push({
       id: b.id,
@@ -78,6 +95,8 @@ export async function branchHealth(q: Queryable, opts: { staleMinutes: number; n
       lastPulledAt: b.down_cursor_at,
       control: control ? { day: control.day, status: control.status, checkedAt: control.checked_at } : null,
       mismatchDays: bad?.n ?? 0,
+      version: b.app_version,
+      protocol: b.sync_protocol,
       problems,
     });
   }
