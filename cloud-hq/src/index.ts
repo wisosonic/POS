@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { buildCentral } from './app';
 import { loadCentralConfig } from './config';
 import { migrateCentral } from './db/migrate';
@@ -13,7 +13,15 @@ const builtScreen = fileURLToPath(new URL('../web/dist', import.meta.url));
 const defaultWebDist = () => (existsSync(builtScreen) ? builtScreen : undefined);
 const databasePath = resolve(config.databasePath);
 mkdirSync(dirname(databasePath), { recursive: true });
-const applied = migrateCentral(databasePath);
+// A copy of the database is made before an upgrade changes it (docs/07 §5), and a database made by a NEWER version is refused.
+let applied: string[];
+try {
+  applied = migrateCentral(databasePath, { upgradeCopyDir: join(dirname(databasePath), 'pre-upgrade') });
+} catch (e) {
+  if ((e as { code?: string }).code !== 'DATABASE_NEWER_THAN_SOFTWARE') throw e;
+  process.stderr.write(`${(e as Error).message}\n`);
+  process.exit(1);
+}
 
 const app = await buildCentral({
   databasePath,

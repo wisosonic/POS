@@ -1,14 +1,55 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { openDatabase, type Db } from './open';
+
+/** The database holds migrations this software does not have: it was made by a NEWER version. Starting would run old code on a new schema. */
+export class DatabaseNewerError extends Error {
+  readonly code = 'DATABASE_NEWER_THAN_SOFTWARE';
+  constructor(readonly unknown: string[]) {
+    super(
+      `This database was upgraded by a newer version of the software (it has ${unknown.length} migration(s) this version does not know, the latest is ${unknown[unknown.length - 1]}). ` +
+        'Install the newer software again, or restore a backup made before that upgrade. The server was not started and nothing was changed.',
+    );
+  }
+}
+
+export type MigrateOptions = {
+  /**
+   * Before the FIRST pending migration is applied to a database that already has some, a consistent copy of it is written here
+   * (`pre-upgrade-<time>-<last applied migration>.db`), so a bad upgrade can be undone by putting that file back (docs/07 §5).
+   * A brand new database is never copied (nothing to lose). If the copy cannot be made, nothing is migrated.
+   */
+  upgradeCopyDir?: string;
+  /** How many pre-upgrade copies to keep (default 5). */
+  keepUpgradeCopies?: number;
+  now?: Date;
+};
+
+const COPY_NAME = /^pre-upgrade-\d{8}-\d{6}-.+\.db$/;
+
+/** One consistent copy of the open database (SQLite's VACUUM INTO: synchronous, never a half-written page), then the oldest are pruned. */
+function writeUpgradeCopy(db: Db, dir: string, lastApplied: string, keep: number, now: Date): string {
+  mkdirSync(dir, { recursive: true });
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  let path = join(dir, `pre-upgrade-${stamp}-${lastApplied.replace(/\.sql$/, '')}.db`);
+  for (let n = 2; existsSync(path); n++) path = join(dir, `pre-upgrade-${stamp}-${lastApplied.replace(/\.sql$/, '')}-${n}.db`);
+  db.prepare('VACUUM INTO ?').run(path);
+  const old = readdirSync(dir)
+    .filter((f) => COPY_NAME.test(f))
+    .sort()
+    .slice(0, -keep);
+  for (const f of old) rmSync(join(dir, f), { force: true });
+  return path;
+}
 
 /**
  * Apply any pending `NNNN_name.sql` files from `migrationsDir` in order, each in its own transaction.
  * Accepts a file path (opened and closed here) or an open connection. Safe to run repeatedly.
  * Returns the names of the migrations that were applied by this call.
  * The branch server and the HQ server each have their own folder of migrations and their own database.
+ * Throws `DatabaseNewerError` (and changes nothing) when the database has migrations that are not in the folder.
  */
-export function migrateFrom(migrationsDir: string, target: string | Db): string[] {
+export function migrateFrom(migrationsDir: string, target: string | Db, options: MigrateOptions = {}): string[] {
   const owned = typeof target === 'string';
   const db = owned ? openDatabase(target) : target;
   try {
@@ -21,9 +62,18 @@ export function migrateFrom(migrationsDir: string, target: string | Db): string[
       .filter((f) => /^\d{4}_.+\.sql$/.test(f))
       .sort();
 
+    const known = new Set(files);
+    const unknown = [...done].filter((n) => !known.has(n)).sort();
+    if (unknown.length) throw new DatabaseNewerError(unknown);
+
+    const pending = files.filter((f) => !done.has(f));
+    if (pending.length && done.size > 0 && options.upgradeCopyDir) {
+      const lastApplied = [...done].sort().pop()!;
+      writeUpgradeCopy(db, options.upgradeCopyDir, lastApplied, options.keepUpgradeCopies ?? 5, options.now ?? new Date());
+    }
+
     const applied: string[] = [];
-    for (const file of files) {
-      if (done.has(file)) continue;
+    for (const file of pending) {
       const sql = readFileSync(join(migrationsDir, file), 'utf8');
       db.transaction(() => {
         db.exec(sql);

@@ -22,7 +22,15 @@ const restored = await applyPendingRestore(
 );
 if (restored) process.stdout.write(`${JSON.stringify({ level: 30, time: Date.now(), msg: `backup restore: ${restored}` })}\n`);
 
-const applied = migrate(databasePath);
+// A copy of the database is made before an upgrade changes it (docs/07 §5), and a database made by a NEWER version is refused.
+let applied: string[];
+try {
+  applied = migrate(databasePath, { upgradeCopyDir: join(dirname(databasePath), 'pre-upgrade') });
+} catch (e) {
+  if ((e as { code?: string }).code !== 'DATABASE_NEWER_THAN_SOFTWARE') throw e;
+  process.stderr.write(`${(e as Error).message}\n`);
+  process.exit(1);
+}
 seedReference(databasePath);
 
 // Outside production, with no BACKUP_DIR, backups go to a "backups" folder in the project (the folder holding apps/ and packages/).

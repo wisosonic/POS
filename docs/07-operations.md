@@ -212,6 +212,14 @@ Anything sold after the last backup is not in it. With a nightly backup that is 
 2. Stop the task, replace the project files, run `npm install` and `npm run build`, start the task.
 3. The server brings the database up to date by itself the first time it starts (new numbered migrations are applied once). Check the Backups page and a recent sale.
 
+**What protects an upgrade (the branch server and HQ alike):**
+
+- **A copy before the first change.** When the new software finds migrations still to apply on a database that already has data, it first writes a consistent copy of the database into a `pre-upgrade` folder beside the database file (`pre-upgrade-<date>-<time>-<last migration it had>.db`, the newest 5 are kept). It is a plain SQLite file, not encrypted (it sits next to the database it copies, so it is as private as that file). A brand new database and a normal restart of the same version make no copy. If the copy cannot be written, **nothing is changed** and the server does not start.
+- **A failed migration changes nothing.** Each migration runs in one transaction, so a failure leaves the database exactly as it was, and the server stops with the error.
+- **Old software refuses a newer database.** If the database holds migrations this software does not know (somebody put the previous version back after an upgrade, or restored a file from a newer install), the server prints "This database was upgraded by a newer version of the software..." and exits with code 1 without changing anything. Install the newer software again, or go back (below).
+
+**Going back after a bad upgrade:** stop the task, put the old software back, and restore the `pre-upgrade` copy named for the migration the old software knows: `npm run restore --prefix branch-server -- --from <the file> --db <path to pos.db> --force` (HQ: `--prefix cloud-hq`). Anything sold after the upgrade is not in that copy, so go back only if the upgrade is the problem and the shop has not sold much since. The nightly backup is the other way back.
+
 ## 6. When something is wrong
 
 | Sign | Look at |
