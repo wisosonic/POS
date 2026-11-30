@@ -9,7 +9,7 @@ export const LIMITS = {
   tills: 200,
   products: 20_000,
   customers: 2000,
-  durationSeconds: 3600,
+  durationSeconds: 172_800,
 } as const;
 
 const int = (min: number, max: number) => z.number().int().min(min).max(max);
@@ -62,6 +62,8 @@ export const runConfigSchema = z
         managerReportEverySeconds: int(0, 600).default(45),
         /** HQ staff read the chain's reports this often (0 = never). */
         hqReadEverySeconds: int(0, 600).default(15),
+        /** Every program takes a backup this often while the traffic goes on (0 = never): a backup under load is what a real shop does every night. */
+        backupEverySeconds: int(0, 86_400).default(0),
       })
       .prefault({}),
     limits: z

@@ -161,4 +161,33 @@ run('a real chain (US-stress)', () => {
     await handle.done;
     expect(pids.some(alive)).toBe(false);
   });
+
+  it('backups taken while the tills sell, and the long-run watch, work in a real chain and stay inside the run own folder (docs/20 §10)', async () => {
+    const repoBackups = () =>
+      ['branch-server', 'cloud-hq'].map((d) => join(repoRoot(), d, 'backups')).map((d) => (existsSync(d) ? readdirSync(d).length : 0));
+    const before = repoBackups();
+    const o = options('soak');
+    const handle = startRun(
+      tiny({ traffic: { ...(PRESETS.tiny as { traffic: object }).traffic, durationSeconds: 40, backupEverySeconds: 10 } }),
+      o,
+    );
+    const { report, series } = await handle.done;
+    expect(report.status).toBe('finished');
+    // HQ and the branch, a few rounds each: all answered 201, none failed
+    expect(report.byOp.backup?.count).toBeGreaterThanOrEqual(4);
+    expect(report.byOp.backup?.failed).toBe(0);
+    expect(report.verdict).toBe('pass');
+    // the watch has the memory of every program and the size of every database, and the file the lab keeps as it goes
+    expect(report.watch?.samples).toBeGreaterThanOrEqual(1);
+    expect(report.watch?.programs.map((x) => x.name).sort()).toEqual(['branch-1', 'hq']);
+    for (const prog of report.watch!.programs) {
+      expect(prog.rssEndMB).toBeGreaterThan(20);
+      expect(prog.dbEndMB).toBeGreaterThan(0);
+    }
+    expect(series.watch?.length).toBe(report.watch?.samples);
+    const lines = readFileSync(join(o.runDir, 'watch.jsonl'), 'utf8').split('\n').filter(Boolean);
+    expect(lines.length).toBe(report.watch?.samples);
+    // nothing was backed up into the projects' own folders
+    expect(repoBackups()).toEqual(before);
+  });
 });

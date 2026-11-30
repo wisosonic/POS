@@ -108,6 +108,13 @@ export class ProcessManager {
     rmSync(this.pidFile, { force: true });
   }
 
+  /** The process id of every program that is still running (the long-run watch reads their memory). */
+  pids(): Record<string, number> {
+    const out: Record<string, number> = {};
+    for (const [name, p] of this.programs) if (!this.hasExited(name) && p.child.pid) out[name] = p.child.pid;
+    return out;
+  }
+
   names(): string[] {
     return [...this.programs.keys()];
   }

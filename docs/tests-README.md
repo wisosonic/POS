@@ -122,6 +122,7 @@ npm run test:e2e               # also runs the built app under the real security
 | API helpers (quantities, shop day) | `unit/api-utils` |
 | US-29 migration | `migration/etl` (63 tests on the real dump), `migration/etl-synthetic` (28 on hand-made dumps: all-or-nothing, re-runs, clashes, bad files), `unit/etl-parse`, `unit/etl-time` |
 | US-activity health and activity of tills and branches (docs/21) | branch `integration/till-activity` (18), `unit/till-watch`; till web `tests/tills`, e2e `tills-activity`; HQ `tests/activity`, `system/branch-activity` (a real branch reporting to a real HQ), e2e `zz-branch-activity` |
+| US-soak long-run watch, drift, backups under load (docs/20 §10) | stress lab `unit/watch` (the memory reader, a steady run, a leak, a write-ahead file, a PC that slept, first against last, the report of a long run) |
 | Consistency (brief) | `integration/sales` (atomicity, 50 parallel sales, ledger == cache), `integration/sales-rules` (36 mixed parallel sales: ledger = cache, register recomputes to its running totals, no gaps in receipt numbers) |
 | Performance (brief) and concurrency | `load/run.ts` (sale latency at 10, 50 and up to 150 a second, with readers and reports running, a heavy report's stall, 400 duplicate submissions, one hot product, backups during sales, then every money invariant re-checked), `db/query-plans`. Results and how to read them: `docs/09-load-test.md` |
 

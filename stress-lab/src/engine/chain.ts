@@ -138,7 +138,16 @@ export async function buildChain(cfg: RunConfig, ctx: Ctx): Promise<Chain> {
   mkdirSync(join(ctx.work, 'hq', 'data'), { recursive: true });
   const hqPassword = made(secret());
   await cli(hqDir, 'src/cli/create-admin.ts', ['hqadmin', hqPassword], { DATABASE_PATH: hqDb });
-  ctx.pm.start('hq', hqDir, ['src/index.ts'], { PORT: String(hqPort), DATABASE_PATH: hqDb, UPLOADS_DIR: join(ctx.work, 'hq', 'uploads') });
+  ctx.pm.start('hq', hqDir, ['src/index.ts'], {
+    PORT: String(hqPort),
+    DATABASE_PATH: hqDb,
+    UPLOADS_DIR: join(ctx.work, 'hq', 'uploads'),
+    // HQ's own nightly backup would otherwise land in the project's folder in a run that crosses 02:00: keep it inside this run's folder, like the branches'.
+    BACKUP_DIR: join(ctx.work, 'hq', 'backups'),
+    BACKUP_AT: '23:59',
+    // A soak test takes a backup every half hour: keep the last few only, or the temp folder would fill up with sixteen copies of every growing database.
+    BACKUP_KEEP: '3',
+  });
   await ctx.pm.waitHealthy('hq', hqUrl, '/api/v1/healthz');
   ctx.ensure();
   const hqStaff = new Session(hqUrl, 'hqadmin', hqPassword);
@@ -196,6 +205,7 @@ export async function buildChain(cfg: RunConfig, ctx: Ctx): Promise<Chain> {
       // A backup at the hour the lab runs would be taken into the project's own folder otherwise; keep it inside this run's folder and out of the way.
       BACKUP_DIR: join(dir, 'backups'),
       BACKUP_AT: '23:59',
+      BACKUP_KEEP: '3',
       UPLOADS_DIR: join(dir, 'uploads'),
       JWT_SECRET: made(secret() + secret()),
     });

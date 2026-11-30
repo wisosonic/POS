@@ -346,6 +346,14 @@ export function NewRun({ setup, go }: { setup: Setup; go: (to: string) => void }
                 hint="0 = never."
                 onChange={(n) => set((c) => void (c.traffic.hqReadEverySeconds = n))}
               />
+              <NumberField
+                label="Every program takes a backup every (s)"
+                value={config.traffic.backupEverySeconds}
+                min={0}
+                max={86400}
+                hint="0 = never. HQ and every branch at the same moment, while the tills sell."
+                onChange={(n) => set((c) => void (c.traffic.backupEverySeconds = n))}
+              />
             </div>
             <h3 style={{ marginTop: 16 }}>How sales are paid</h3>
             <p className="hint">Any units: they are shares of each other.</p>

@@ -1,6 +1,6 @@
 // The shapes the lab's API sends (src/config.ts, src/engine/report.ts, src/store.ts, src/engine/run.ts). Written out here because this folder is built on its own.
 
-export type Op = 'sale' | 'return' | 'customerPayment' | 'dashboard' | 'branchReport' | 'hqRead';
+export type Op = 'sale' | 'return' | 'customerPayment' | 'dashboard' | 'branchReport' | 'hqRead' | 'backup';
 export type RunStatus = 'queued' | 'running' | 'finished' | 'stopped' | 'failed';
 export type Verdict = 'pass' | 'degraded' | 'fail';
 
@@ -18,6 +18,7 @@ export type Config = {
     managerDashboardEverySeconds: number;
     managerReportEverySeconds: number;
     hqReadEverySeconds: number;
+    backupEverySeconds: number;
   };
   limits: { drainSeconds: number; keepData: boolean };
   seed: number;
@@ -98,6 +99,26 @@ export type Report = {
     cpuAveragePercent: number;
     freeMemoryMinGB: number;
   };
+  watch?: WatchSummary | null;
+  drift?: { firstP95: number; lastP95: number; windowSeconds: number } | null;
+};
+
+export type ProgramTrend = {
+  name: string;
+  rssBaselineMB: number | null;
+  rssEndMB: number | null;
+  rssMaxMB: number | null;
+  rssGrowthPercent: number | null;
+  dbStartMB: number | null;
+  dbEndMB: number | null;
+  walMaxMB: number | null;
+};
+export type WatchSummary = {
+  everySeconds: number;
+  samples: number;
+  pauses: { atSeconds: number; seconds: number }[];
+  programs: ProgramTrend[];
+  findings: string[];
 };
 
 export type SystemSample = { t: number; cpuPercent: number; freeMemoryGB: number };

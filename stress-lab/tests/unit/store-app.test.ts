@@ -154,7 +154,7 @@ describe('the API', () => {
     expect(r.statusCode).toBe(200);
     const body = r.json();
     expect(body.defaults.branches.length).toBeGreaterThan(0);
-    expect(body.presets.map((p: { key: string }) => p.key)).toEqual(['tiny', 'small', 'medium', 'large']);
+    expect(body.presets.map((p: { key: string }) => p.key)).toEqual(['tiny', 'small', 'medium', 'large', 'soak']);
     expect(body.limits.branches).toBe(12);
     expect(body.machine.cores).toBeGreaterThan(0);
     expect(body.activeId).toBeNull();

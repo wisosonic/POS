@@ -169,5 +169,30 @@ export function runTraffic(chain: Chain, cfg: RunConfig, rec: Recorder, base: Rn
       }),
     );
   }
+  if (t.backupEverySeconds > 0) {
+    // A backup while the tills sell: HQ and every branch at the same moment, which is the worst case (a real shop takes its backup at night). A backup is checked in a
+    // worker thread (docs/09 §7), and what it costs the sales shows in the sales' own figures.
+    loops.push(
+      everyLoop(t.backupEverySeconds, t.backupEverySeconds / 2, async () => {
+        const jobs = [
+          timed(
+            'backup',
+            HQ,
+            async () => call(chain.hq.url, 'POST', '/api/v1/backups', { token: await chain.hq.staff.token(), timeoutMs: 300_000 }),
+            [201],
+          ),
+          ...chain.branches.map((b) =>
+            timed(
+              'backup',
+              b.index,
+              async () => call(b.url, 'POST', '/api/v1/backups', { token: await b.admin.token(), timeoutMs: 300_000 }),
+              [201],
+            ),
+          ),
+        ];
+        await Promise.all(jobs);
+      }),
+    );
+  }
   return Promise.all(loops).then(() => undefined);
 }

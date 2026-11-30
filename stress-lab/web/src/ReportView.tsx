@@ -228,6 +228,71 @@ function Charts({ report, series }: { report: Report; series: Series }) {
   );
 }
 
+function LongRun({ report }: { report: Report }) {
+  const w = report.watch;
+  if (!w || report.load.trafficSeconds < 300) return null;
+  const d = report.drift;
+  const judged = report.load.trafficSeconds >= 1800; // the same half hour as the lab's own rule (src/engine/watch.ts)
+  const mbOrDash = (n: number | null | undefined) => (n === null || n === undefined ? '–' : `${num(n, 1)} MB`);
+  return (
+    <section className="card">
+      <h2>
+        Over a long run{' '}
+        <span className={`chip ${judged ? (w.findings.length || w.pauses.length ? 'bad' : 'good') : ''}`}>
+          {!judged ? 'too short to judge' : w.findings.length || w.pauses.length ? 'something drifted' : 'steady'}
+        </span>
+      </h2>
+      <p className="hint">
+        Memory and database size of every program, measured every {w.everySeconds} s ({w.samples} samples). The baseline is the memory once
+        the traffic had settled; a program that keeps growing after that, or a sale that gets slower hour by hour, shows here. Runs shorter
+        than half an hour are not judged.
+      </p>
+      {d ? (
+        <p>
+          Sales, 95th percentile: <strong>{ms(d.firstP95)}</strong> in the first stretch, <strong>{ms(d.lastP95)}</strong> in the last (each{' '}
+          {Math.round(d.windowSeconds / 60)} min).
+        </p>
+      ) : null}
+      {w.pauses.length > 0 ? (
+        <p className="banner warn">
+          The PC (or the lab) stood still {w.pauses.length} time(s):{' '}
+          {w.pauses.map((p) => `${Math.round(p.seconds / 60)} min at ${Math.round(p.atSeconds / 60)} min in`).join('; ')}.
+        </p>
+      ) : null}
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Program</th>
+              <th className="num">Memory, settled</th>
+              <th className="num">Memory, end</th>
+              <th className="num">Growth</th>
+              <th className="num">Most</th>
+              <th className="num">Database, start</th>
+              <th className="num">Database, end</th>
+              <th className="num">Write-ahead file, most</th>
+            </tr>
+          </thead>
+          <tbody>
+            {w.programs.map((p) => (
+              <tr key={p.name}>
+                <td>{p.name === 'hq' ? 'HQ' : p.name}</td>
+                <td className="num">{mbOrDash(p.rssBaselineMB)}</td>
+                <td className="num">{mbOrDash(p.rssEndMB)}</td>
+                <td className="num">{p.rssGrowthPercent === null ? '–' : `${num(p.rssGrowthPercent, 1)}%`}</td>
+                <td className="num">{mbOrDash(p.rssMaxMB)}</td>
+                <td className="num">{mbOrDash(p.dbStartMB)}</td>
+                <td className="num">{mbOrDash(p.dbEndMB)}</td>
+                <td className="num">{mbOrDash(p.walMaxMB)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 function Checks({ checks }: { checks: Check[] }) {
   const failed = checks.filter((c) => !c.ok);
   const passed = checks.filter((c) => c.ok);
@@ -471,6 +536,8 @@ export function ReportView({ report, series, onAgain }: { report: Report; series
           </table>
         </div>
       </section>
+
+      <LongRun report={report} />
 
       <Checks checks={report.checks} />
 

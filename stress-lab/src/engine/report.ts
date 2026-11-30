@@ -2,6 +2,7 @@ import os from 'node:os';
 import type { RunConfig, LoadPreview } from '../config';
 import type { Check } from './checks';
 import type { SyncSample, SystemSample } from './sampler';
+import { drift, summarizeWatch, type WatchSample, type WatchSummary } from './watch';
 import { HQ, OPS, type Op, type OpSummary, type Recorder } from './stats';
 
 // The report of one run (docs/20 §3): what was asked, what was delivered, how each branch and each kind of request did, how far behind HQ the branches got, and
@@ -56,6 +57,10 @@ export type Report = {
     cpuAveragePercent: number;
     freeMemoryMinGB: number;
   };
+  /** A long run's watch (docs/20 §10): the memory and database size of every program over time, and what drifted. Absent in a report from before the watch existed. */
+  watch?: WatchSummary | null;
+  /** The p95 of the sales in the first stretch of the traffic against the last one (a tenth of the run each, at least a minute). */
+  drift?: { firstP95: number; lastP95: number; windowSeconds: number } | null;
 };
 
 export type Series = {
@@ -65,6 +70,8 @@ export type Series = {
   sales: { t: number; byBranch: Record<number, { ok: number; failed: number; p95: number }> }[];
   system: SystemSample[];
   sync: SyncSample[];
+  /** The memory and database size of every program, every half minute. */
+  watch?: WatchSample[];
 };
 
 export function machineInfo() {
@@ -95,6 +102,7 @@ export type ReportInput = {
   checks: Check[];
   system: SystemSample[];
   sync: SyncSample[];
+  watch?: WatchSample[];
 };
 
 export function buildReport(i: ReportInput): { report: Report; series: Series } {
@@ -166,7 +174,20 @@ export function buildReport(i: ReportInput): { report: Report; series: Series } 
       freeMemoryMinGB: mem.length ? Number(Math.min(...mem).toFixed(1)) : 0,
     },
   };
+  report.watch = i.watch && i.watch.length > 0 ? summarizeWatch(i.watch, i.trafficSeconds, i.config.traffic.rampUpSeconds) : null;
+  const windowSeconds = Math.max(60, Math.round(i.trafficSeconds * 0.1));
+  const firstFrom = i.config.traffic.rampUpSeconds + 30;
+  const first = rec.window('sale', firstFrom, firstFrom + windowSeconds);
+  const last = rec.window('sale', Math.max(firstFrom + windowSeconds, i.trafficSeconds - windowSeconds), i.trafficSeconds + 5);
+  report.drift = first.count > 0 && last.count > 0 ? { firstP95: first.p95, lastP95: last.p95, windowSeconds } : null;
+  const driftReason = report.drift
+    ? drift({ count: first.count, p95: first.p95 }, { count: last.count, p95: last.p95 }, i.trafficSeconds)
+    : null;
   const verdict = judge(report);
+  if (driftReason && verdict.verdict === 'pass') {
+    verdict.verdict = 'degraded';
+    verdict.reasons.push(driftReason);
+  } else if (driftReason && verdict.verdict) verdict.reasons.push(driftReason);
   report.verdict = verdict.verdict;
   report.verdictReasons = verdict.reasons;
 
@@ -177,6 +198,7 @@ export function buildReport(i: ReportInput): { report: Report; series: Series } 
     sales: rec.series('sale', ids, Math.ceil(i.trafficSeconds), bucketSeconds),
     system: i.system,
     sync: i.sync,
+    watch: i.watch ?? [],
   };
   return { report, series };
 }
@@ -197,5 +219,8 @@ export function judge(r: Report): { verdict: Verdict | null; reasons: string[] }
     );
   if (!r.catchUp.caughtUp) reasons.push(`the branches had not finished sending to HQ after ${r.catchUp.limitSeconds} s`);
   if (r.totals.sales.p95 > 1000) reasons.push(`a sale took ${r.totals.sales.p95} ms at the 95th percentile (more than a second)`);
+  if (r.byOp.backup && r.byOp.backup.failed > 0)
+    reasons.push(`${r.byOp.backup.failed} of ${r.byOp.backup.count} backups taken during the traffic failed`);
+  for (const f of r.watch?.findings ?? []) reasons.push(f);
   return { verdict: reasons.length > 0 ? 'degraded' : 'pass', reasons };
 }

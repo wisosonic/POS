@@ -47,4 +47,24 @@ export const PRESETS: Record<string, unknown> = {
     traffic: { durationSeconds: 300, rampUpSeconds: 60, salesPerMinutePerTill: 6 },
     limits: { drainSeconds: 120 },
   },
+  /**
+   * The soak test (docs/20 §10): three shops of twelve tills at a steady, realistic pace (about 2 sales a second a shop, more than a real shop makes) for EIGHT HOURS, with a
+   * backup of every program every half hour while the tills sell, a manager's all-history report every minute and HQ reading the chain every 30 s. It is not about speed: it
+   * watches what slowly gets worse (memory, database and write-ahead file sizes, the last hour's sales against the first). Turn the PC's sleep off first.
+   */
+  soak: {
+    name: 'Soak, 8 hours',
+    branches: [{ kind: 'sale', tills: 12 }, { kind: 'sale', tills: 12 }, { kind: 'sale', tills: 12 }, { kind: 'stock' }],
+    catalog: { products: 5000, customers: 400 },
+    traffic: {
+      durationSeconds: 28_800,
+      rampUpSeconds: 120,
+      salesPerMinutePerTill: 6,
+      managerDashboardEverySeconds: 15,
+      managerReportEverySeconds: 60,
+      hqReadEverySeconds: 30,
+      backupEverySeconds: 1800,
+    },
+    limits: { drainSeconds: 600 },
+  },
 };

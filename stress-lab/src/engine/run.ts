@@ -11,6 +11,7 @@ import { rng } from './rng';
 import { CpuMeter, readSync, type SyncSample, type SystemSample } from './sampler';
 import { Recorder } from './stats';
 import { runTraffic } from './traffic';
+import { takeSample, WATCH_EVERY_SECONDS, type WatchSample } from './watch';
 
 // One run from start to report (docs/20 §1). The phases, in order: preparing, starting HQ, starting the branches, connecting, loading the catalog, preparing the tills,
 // running (the traffic), draining (waiting for the branches to finish sending to HQ), verifying (the money checks), then the report. A stop during the traffic is not a
@@ -68,6 +69,7 @@ export function startRun(cfg: RunConfig, opts: RunOptions): RunHandle {
   const stopController = new AbortController();
   const system: SystemSample[] = [];
   const sync: SyncSample[] = [];
+  const watch: WatchSample[] = [];
   let status: RunStatus = 'running';
   let trafficStarted = false;
   let hard = false;
@@ -174,6 +176,24 @@ export function startRun(cfg: RunConfig, opts: RunOptions): RunHandle {
           }),
         1000,
       );
+      // The long-run watch (docs/20 §10): memory and database sizes, every half minute, also written to watch.jsonl as they come.
+      const dbs: Record<string, string> = { hq: built.hq.dbPath };
+      for (const b of built.branches) dbs[b.program] = b.dbPath;
+      let watchBusy = false;
+      const watchNow = () => {
+        if (watchBusy) return;
+        watchBusy = true;
+        const at = Math.round((Date.now() - trafficBeganAt) / 1000);
+        takeSample(at, pm.pids(), dbs)
+          .then((sample) => {
+            watch.push(sample);
+            appendFileSync(join(opts.runDir, 'watch.jsonl'), JSON.stringify(sample) + '\n');
+          })
+          .catch(() => undefined)
+          .finally(() => (watchBusy = false));
+      };
+      watchNow();
+      const watchTimer = setInterval(watchNow, WATCH_EVERY_SECONDS * 1000);
       let syncBusy = false;
       const syncTimer = setInterval(() => {
         if (syncBusy) return;
@@ -188,6 +208,7 @@ export function startRun(cfg: RunConfig, opts: RunOptions): RunHandle {
       } finally {
         clearTimeout(timer);
         clearInterval(systemTimer);
+        clearInterval(watchTimer);
         clearInterval(syncTimer);
         stopController.signal.removeEventListener('abort', onStop);
       }
@@ -270,6 +291,7 @@ export function startRun(cfg: RunConfig, opts: RunOptions): RunHandle {
       checks,
       system,
       sync,
+      watch,
     });
     return out;
   };

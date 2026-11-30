@@ -37,4 +37,5 @@ export const OP_NAMES: Record<string, string> = {
   dashboard: 'Manager’s dashboard',
   branchReport: 'Branch report (all history)',
   hqRead: 'HQ report',
+  backup: 'Backup, taken while selling',
 };

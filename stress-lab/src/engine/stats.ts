@@ -1,8 +1,8 @@
 // Measuring a run: every request the load generator sends is recorded with its kind, its branch, when it started, how long it took and how it ended.
 // From that come the summaries (percentiles per branch and per kind) and the per-second series the report draws.
 
-export type Op = 'sale' | 'return' | 'customerPayment' | 'dashboard' | 'branchReport' | 'hqRead';
-export const OPS: readonly Op[] = ['sale', 'return', 'customerPayment', 'dashboard', 'branchReport', 'hqRead'];
+export type Op = 'sale' | 'return' | 'customerPayment' | 'dashboard' | 'branchReport' | 'hqRead' | 'backup';
+export const OPS: readonly Op[] = ['sale', 'return', 'customerPayment', 'dashboard', 'branchReport', 'hqRead', 'backup'];
 
 /** Nearest-rank percentile of an ASCENDING list. */
 export function percentile(sorted: readonly number[], p: number): number {
@@ -84,6 +84,18 @@ export class Recorder {
       failed: picked.filter((s) => !s.ok).length,
       statuses,
     };
+  }
+
+  /** The p95 of the OK requests of one kind that started between two moments of the run (seconds since the traffic began): a long run compares its first hour with its last. */
+  window(op: Op, fromSeconds: number, toSeconds: number): { count: number; p95: number } {
+    const list: number[] = [];
+    for (const s of this.samples) {
+      if (s.op !== op || !s.ok) continue;
+      const at = s.t / 1000;
+      if (at >= fromSeconds && at < toSeconds) list.push(s.ms);
+    }
+    list.sort((a, b) => a - b);
+    return { count: list.length, p95: round(percentile(list, 95)) };
   }
 
   /** The failures, grouped by kind and status, with the first answer of each. */

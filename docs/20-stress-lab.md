@@ -39,12 +39,13 @@ One JSON document, checked on the server with Zod (every number has limits; noth
 | `traffic.returnsPercent` | of sales, taken back by a manager | 1.5 |
 | `traffic.managerReads` | each sale branch's manager opens the dashboard every N seconds and an all-history report every M | 10 s, 45 s |
 | `traffic.hqReads` | HQ staff read chain reports every N seconds | 15 s |
+| `traffic.backupEverySeconds` | HQ and every branch take a backup this often WHILE the tills sell (0 = never; the soak test uses 1800) | 0 |
 | `limits.drainSeconds` | the most to wait for the branches to finish sending to HQ | 60 |
 | `limits.keepData` | keep the databases after the run (they can be large) | no (logs are always kept) |
 
 The screen shows, as you type, the **load you are asking for** (tills in total, sales per second, requests per second) and a warning when the chain is too big for this PC (every branch server is a real process, and the load generator shares the machine with what it tests: the report records how busy the PC was, so a result can be read in that light).
 
-Limits: up to 12 branches, 60 tills per branch, 200 tills in all, 20,000 products, 1 hour.
+Limits: up to 12 branches, 60 tills per branch, 200 tills in all, 20,000 products, 48 hours, 1,200 sales a minute per till.
 
 ## 3. The report
 
@@ -86,8 +87,9 @@ The backend listens on 127.0.0.1 only and checks `Host` and `Origin` (a web page
 npm run setup                 # once: installs every project, the lab included
 npm run stress                # the lab (API :4500, serves the built screen)      or:  stress-lab\run.bat  (API + Vite screen :5175, one window)
 npm run build --prefix stress-lab    # build the screen so the lab serves it itself
-npm run stress:run -- --preset tiny  # one run from the command line (--preset tiny|small|medium|large, --config file.json, --duration 60, --seed 7)
-npm run test:stress           # the lab's fast tests (47)
+npm run stress:run -- --preset tiny  # one run from the command line (--preset tiny|small|medium|large|soak, --config file.json, --duration 60, --seed 7)
+npm run stress:soak           # the soak test: eight hours, see section 10 (turn the PC's sleep off first)
+npm run test:stress           # the lab's fast tests (61)
 npm run test:stress:run       # the real-chain tests: a chain of programs, five scenarios, about a minute (needs branch-server and cloud-hq installed)
 ```
 
@@ -120,5 +122,19 @@ The API the screen uses (`stress-lab/src/app.ts`, all under `/api`, JSON; Host a
 - The sync status of every branch is read every 5 seconds during the run (it counts a few tables): gentle, but it is a request the branch would not otherwise get.
 - The catalog and the traffic are invented. A stock branch has no traffic of its own yet (S4).
 - The screen has no browser test of its own yet; it was checked by hand in both themes (screenshots, hover, a live run and a stop).
+
+## 10. The soak test (2026-11-30)
+
+A speed test asks how fast; a soak test asks **what slowly gets worse**: a program whose memory keeps growing, a write-ahead file that is never folded back into the database, a sale that is slower in the eighth hour than in the first, a backup that fails at 03:00 while the tills sell. `npm run stress:soak` (the preset `soak`) runs three shops of twelve tills at a steady 6 sales a minute a till (about 2 sales a second a shop, more than a real shop makes), a manager's all-history report every minute and HQ reading the chain every 30 s, for **eight hours**, with a **backup of HQ and every branch every half hour while the tills sell**. About 170,000 sales go through, so the databases grow to a size a shop reaches in months.
+
+**What it adds to a run:**
+- **The watch:** every 30 s, the memory of every program (read from the system, never from the programs) and the size of every database and its `-wal` file. Each sample is also appended to `watch.jsonl` in the run's folder as it is taken, so a run that is cut short (the PC slept, the lab died) still leaves them. The report has a table (memory once the traffic had settled, at the end and the most; the database at the start and the end; the largest write-ahead file) and the series file has every sample.
+- **First against last:** the 95th percentile of the sales in the first tenth of the traffic (after the ramp-up and 30 s) against the last tenth (at least a minute each).
+- **The verdict:** a run of half an hour or more is **degraded** (never a pass) when a program's memory grew by more than half and more than 150 MB after it had settled, a write-ahead file passed 256 MB, the last stretch's sales have a p95 more than twice the first's and more than 50 ms above it, a backup taken during the traffic failed, or the PC (or the lab) stood still for more than 90 s (a gap in the watch: sleep). Shorter runs only get the table. A failed money check is still a **fail** before any of this.
+- **A backup under load** is a request like any other: its time is in the report ("Backup, taken while selling"), and what it does to the sales is in the sales' own figures. HQ's own backup folder is now inside the run's folder too (it used to be the project's, which a run crossing 02:00 would have written into), and every program keeps only its last 3 backups, so the temp folder does not fill up (sixteen copies of three growing databases would be gigabytes).
+
+**Before you start it:** turn the PC's sleep and hibernation off (Settings, Power) and keep it plugged in; close what you do not need; do not start another heavy job on it. The lab is one process on this PC, so if the PC reboots the run is lost (the databases are temporary and the report is written at the end; `watch.jsonl` and the log stay). Stop it with Ctrl+C (the chain still drains and is checked) or from the screen. The preset's figures are a starting point: copy it to a file and change it (`--config`) for a different chain or length; `--duration 1800` gives a half-hour trial with the same traffic.
+
+**What it does not cover (yet):** stock transfers, central purchasing, payroll and attendance are not in the traffic; the tills are virtual (no browser, no till program); the data starts empty and grows during the run rather than starting as a year of history (the generated shop of `docs/09-load-test.md` §7 is a different tool); one PC and one disk. A pass says "nothing drifted in eight hours of this traffic", not "nothing can".
 
 Progress and what was measured are in `docs/PLAN-MULTI-BRANCH.md`.
