@@ -270,6 +270,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
         uploadsDir: app.uploadsDir,
         at: config.backupAt,
         keep: config.backupKeep,
+        // Like the reports: a thread of its own in the running server, on the server's thread in tests (vitest cannot load TypeScript in a worker).
+        verifyOffThread: options.reports?.worker !== false,
         ...options.backup,
       },
       app.log,

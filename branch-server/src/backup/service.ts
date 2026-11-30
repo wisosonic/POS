@@ -11,6 +11,8 @@ export type BackupSettings = {
   /** Shop-local HH:MM. */
   at: string;
   keep: number;
+  /** Check each finished copy in a worker thread so the tills keep selling meanwhile (the running server turns it on). */
+  verifyOffThread?: boolean;
 };
 
 export type LastRun = { at: string; ok: boolean; trigger: 'schedule' | 'manual'; file?: string; error?: string; copyError?: string };
@@ -75,6 +77,7 @@ export class BackupService {
       uploadsDir: this.settings.uploadsDir,
       keep: this.settings.keep,
       now: this.clock(),
+      verifyOffThread: this.settings.verifyOffThread,
     })
       .then((result) => {
         this.last = {

@@ -16,7 +16,7 @@ const DAYS = 8;
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'pos-shop-'));
   file = join(dir, 'shop.db');
-  summary = await buildShop({ out: file, products: 400, customers: 50, days: DAYS, salesPerDay: 14, seed: 42 });
+  summary = await buildShop({ out: file, products: 400, customers: 50, days: DAYS, salesPerDay: 40, seed: 42 }); // enough sales that the rarest payment kind (OMT, 4%) is there whatever weekday the 8 days start on
 }, 120_000);
 afterAll(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
 
@@ -39,7 +39,7 @@ describe('US-test-data: a generated shop', () => {
 
   it('holds what was asked for, and the history has every kind of event', () => {
     expect(summary).toMatchObject({ products: 400, customers: 50, days: DAYS });
-    expect(summary.sales).toBeGreaterThan(DAYS * 8);
+    expect(summary.sales).toBeGreaterThan(DAYS * 20);
     for (const k of ['customerPayments', 'expenses', 'stockDeliveries'] as const) expect(summary[k], k).toBeGreaterThan(0);
     expect(query<{ n: number }>('SELECT COUNT(*) AS n FROM sales')[0]!.n).toBe(summary.sales);
     expect(query<{ n: number }>('SELECT COUNT(*) AS n FROM products')[0]!.n).toBe(400);

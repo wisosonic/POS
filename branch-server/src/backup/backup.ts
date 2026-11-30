@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { copyFile, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Db } from '../db/open';
 import { STORED_NAME } from '../modules/catalog/images';
+import { BackupError } from './errors';
+import { verifyDatabaseFile, verifyDatabaseFileOffThread } from './verify';
 
 // A backup is a consistent copy of the database taken while the API keeps selling (SQLite's online backup, never a plain
 // file copy, which can catch a half-written page). It is checked before it counts, and may be encrypted with a passphrase.
@@ -14,15 +16,8 @@ import { STORED_NAME } from '../modules/catalog/images';
 //   plain:      an ordinary SQLite file
 //   encrypted:  "POSBK1\0\0" (8 bytes) · salt (16) · iv (12) · AES-256-GCM ciphertext · auth tag (16); key = scrypt(passphrase, salt)
 
-export class BackupError extends Error {
-  constructor(
-    readonly code:
-      'NOT_CONFIGURED' | 'INTEGRITY' | 'WRONG_PASSPHRASE_OR_DAMAGED' | 'PASSPHRASE_REQUIRED' | 'TARGET_EXISTS' | 'NOT_A_BACKUP',
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { BackupError } from './errors';
+export { verifyDatabaseFile } from './verify';
 
 const MAGIC = Buffer.from('POSBK1\0\0', 'latin1');
 const SALT = 16;
@@ -44,6 +39,13 @@ export type BackupOptions = {
   /** How many backups to keep in each folder. */
   keep?: number;
   now?: Date;
+  /**
+   * Check the finished copy in a worker thread (default: on the server's own thread). Checking a big database takes a second or more, and on the server's
+   * thread no till can sell meanwhile (docs/09 §7). The running server turns this on; tests and command-line tools leave it off.
+   */
+  verifyOffThread?: boolean;
+  /** Flags for that worker (by default it inherits the parent's, which is what lets it load TypeScript under `tsx`). */
+  execArgv?: string[];
 };
 
 export type BackupResult = {
@@ -60,30 +62,16 @@ export type BackupResult = {
 
 const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 
-const key = (passphrase: string, salt: Buffer) => scryptSync(passphrase, salt, 32);
+/**
+ * The key from the passphrase (scrypt, same parameters as ever, so every backup made before still opens). Asynchronous: scrypt takes about 80 ms of
+ * pure computing, and the synchronous version held the server's thread for all of it while the tills were selling.
+ */
+const key = (passphrase: string, salt: Buffer): Promise<Buffer> =>
+  new Promise((resolve, reject) => scrypt(passphrase, salt, 32, (err, derived) => (err ? reject(err) : resolve(derived))));
 
 export function checkPassphrase(passphrase: string | undefined): void {
   if (passphrase !== undefined && passphrase.length < MIN_PASSPHRASE)
     throw new BackupError('PASSPHRASE_REQUIRED', `The backup passphrase must be at least ${MIN_PASSPHRASE} characters`);
-}
-
-/** Open a copy read-only and make sure it is a whole, consistent database of ours. Throws BackupError('INTEGRITY') otherwise. */
-export function verifyDatabaseFile(path: string): void {
-  let copy: InstanceType<typeof Database> | undefined;
-  try {
-    copy = new Database(path, { readonly: true, fileMustExist: true });
-    const integrity = copy.pragma('integrity_check', { simple: true });
-    if (integrity !== 'ok') throw new BackupError('INTEGRITY', `The database copy failed its integrity check: ${String(integrity)}`);
-    const broken = copy.pragma('foreign_key_check') as unknown[];
-    if (broken.length > 0) throw new BackupError('INTEGRITY', `The database copy has ${broken.length} broken references`);
-    const hasSchema = copy.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'`).get();
-    if (!hasSchema) throw new BackupError('NOT_A_BACKUP', 'This is not a Darwish POS database');
-  } catch (err) {
-    if (err instanceof BackupError) throw err;
-    throw new BackupError('NOT_A_BACKUP', `This file is not a readable database: ${(err as Error).message}`);
-  } finally {
-    copy?.close();
-  }
 }
 
 /**
@@ -103,7 +91,7 @@ function makeSelfContained(path: string): void {
 async function encryptFile(from: string, to: string, passphrase: string): Promise<void> {
   const salt = randomBytes(SALT);
   const iv = randomBytes(IV);
-  const cipher = createCipheriv('aes-256-gcm', key(passphrase, salt), iv);
+  const cipher = createCipheriv('aes-256-gcm', await key(passphrase, salt), iv);
   cipher.setAAD(MAGIC);
   const out = createWriteStream(to, { flags: 'wx' });
   out.write(Buffer.concat([MAGIC, salt, iv]));
@@ -126,7 +114,7 @@ async function decryptFile(from: string, to: string, passphrase: string): Promis
   }
   const salt = header.subarray(MAGIC.length, MAGIC.length + SALT);
   const iv = header.subarray(MAGIC.length + SALT);
-  const decipher = createDecipheriv('aes-256-gcm', key(passphrase, salt), iv);
+  const decipher = createDecipheriv('aes-256-gcm', await key(passphrase, salt), iv);
   decipher.setAAD(MAGIC);
   decipher.setAuthTag(tag);
   try {
@@ -207,7 +195,8 @@ export async function createBackup(db: Db, options: BackupOptions): Promise<Back
   try {
     await db.backup(partial);
     makeSelfContained(partial);
-    verifyDatabaseFile(partial);
+    if (options.verifyOffThread) await verifyDatabaseFileOffThread(partial, { execArgv: options.execArgv });
+    else verifyDatabaseFile(partial);
     const file = options.passphrase ? `${base}.db.enc` : `${base}.db`;
     const path = join(options.dir, file);
     if (options.passphrase) {
