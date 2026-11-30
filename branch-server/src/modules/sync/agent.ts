@@ -4,6 +4,7 @@ import { pingHq } from './hqClient';
 import type { PullOutcome } from './down';
 import type { ControlOutcome } from './control';
 import type { PushOutcome } from './up';
+import type { StatusOutcome } from './status';
 import { getLink, recordError, recordOk, type Link } from './service';
 
 // The branch's sync loop (docs/12-sync-and-hq.md §7). It runs inside the branch server, needs nobody, and never touches the sale path:
@@ -33,6 +34,10 @@ export type SyncAgentOptions = {
   control?: (link: Link, signal: AbortSignal) => Promise<ControlOutcome>;
   /** How often to send the control (default 30 minutes; a first or renewed connection sends one as soon as it has caught up). */
   controlEveryMs?: number;
+  /** Tell HQ what is going on here: the tills, today's figures, the backup (modules/sync/status.ts, docs/21). Never throws. Run every `statusEveryMs` while online. */
+  status?: (link: Link, signal: AbortSignal) => Promise<StatusOutcome>;
+  /** How often to send the status report (default 15 seconds). */
+  statusEveryMs?: number;
   /** Fetch the product pictures that products name and this branch lacks (modules/sync/images.ts). Never throws. Run after each pull. */
   fetchImages?: (link: Link, signal: AbortSignal) => Promise<unknown>;
   /** HQ's changes were applied: which tables changed (so the screens can be told). */
@@ -59,6 +64,8 @@ export class SyncAgent {
   private moreWaiting = false;
   private lastPull = 0;
   private lastControl = 0;
+  private lastStatus = 0;
+  private statusResult: { at: string; outcome: StatusOutcome } | null = null;
   private control: { at: string; outcome: ControlOutcome } | null = null;
 
   constructor(private readonly opts: SyncAgentOptions) {}
@@ -138,6 +145,20 @@ export class SyncAgent {
     return null;
   }
 
+  /** The last status report sent to HQ, or why it could not be. */
+  lastStatusResult(): { at: string; outcome: StatusOutcome } | null {
+    return this.statusResult;
+  }
+
+  /** Now and then, tell HQ what is going on here. A problem is noted, never a failure of the sync (and never a wait for a sale). */
+  private async maybeStatus(link: Link): Promise<void> {
+    const status = this.opts.status;
+    if (!status || this.abort.signal.aborted) return;
+    if (Date.now() - this.lastStatus < (this.opts.statusEveryMs ?? 15_000)) return;
+    this.lastStatus = Date.now();
+    this.statusResult = { at: nowIso(), outcome: await status(link, this.abort.signal) };
+  }
+
   /** What HQ last said about the daily control (or why none was sent), for the branch's own status screen. */
   lastControlResult(): { at: string; outcome: ControlOutcome } | null {
     return this.control;
@@ -201,6 +222,7 @@ export class SyncAgent {
           }
           // Send what is waiting: first what changed, then the history from before this branch connected.
           const failed = await this.drain(link, result.changeSeq);
+          if (!failed) await this.maybeStatus(link); // the owner's board at HQ (docs/21)
           if (failed?.refused) {
             this.set('refused', failed.error);
             await db.tx((tx) => recordError(tx, failed.error));

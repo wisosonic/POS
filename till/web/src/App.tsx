@@ -35,6 +35,8 @@ const ListsPage = page(() => import('./features/products/ListsPage'), 'ListsPage
 const AttendancePage = page(() => import('./features/attendance/AttendancePage'), 'AttendancePage');
 const TransfersPage = page(() => import('./features/transfers/TransfersPage'), 'TransfersPage');
 const DashboardPage = page(() => import('./features/reports/DashboardPage'), 'DashboardPage');
+const TillsPage = page(() => import('./features/tills/TillsPage'), 'TillsPage');
+const TillPage = page(() => import('./features/tills/TillPage'), 'TillPage');
 const ReportsPage = page(() => import('./features/reports/ReportsPage'), 'ReportsPage');
 const ProductsPage = page(() => import('./features/products/ProductsPage'), 'ProductsPage');
 const PurchasesPage = page(() => import('./features/purchases/PurchasesPage'), 'PurchasesPage');
@@ -122,6 +124,8 @@ export function App() {
               <Route path="/cash" element={<CashPage />} />
               <Route path="/wallets" element={<WalletsPage />} />
               <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/tills" element={<TillsPage />} />
+              <Route path="/tills/:id" element={<TillPage />} />
               <Route path="/reports" element={<ReportsPage />} />
             </Route>
           </Route>

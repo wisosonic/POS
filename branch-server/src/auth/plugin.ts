@@ -8,6 +8,7 @@ import type { EventBus } from '../events/bus';
 import type { TopicVersions } from '../events/versions';
 import type { ReportRunner } from '../modules/reports/runner';
 import type { SyncAgent } from '../modules/sync/agent';
+import type { TillWatch } from '../modules/terminals/watch';
 import type { Db } from '../db/open';
 import type { ReceiptPrinter } from '../modules/printing/driver';
 import type { Terminal } from '../modules/terminals/service';
@@ -22,6 +23,8 @@ declare module 'fastify' {
     /** What changed, inside the server (events/bus.ts): feeds the ping's counters and the sync loop. */
     events: EventBus;
     versions: TopicVersions;
+    /** When each till last answered: its heartbeat or any request (modules/terminals/watch.ts, docs/21). */
+    tillWatch: TillWatch;
     /** Runs the heavy reports away from the thread that sells (modules/reports/runner.ts). */
     reports: ReportRunner;
     /** The loop that keeps this branch in touch with HQ (modules/sync/agent.ts). */

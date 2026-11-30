@@ -14,6 +14,7 @@ import { ChoosePasswordPage } from './pages/ChoosePasswordPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyPayPage } from './pages/MyPayPage';
+import { ActivityPage } from './pages/ActivityPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PayrollPage } from './pages/PayrollPage';
 import { PaySetupPage } from './pages/PaySetupPage';
@@ -75,6 +76,7 @@ export function App() {
         <NavLink to="/" end>
           {t('Overview')}
         </NavLink>
+        <NavLink to="/activity">{t('Branch activity')}</NavLink>
         <NavLink to="/branches">{t('Branches')}</NavLink>
         <NavLink to="/catalog">{t('Catalog')}</NavLink>
         <NavLink to="/customers">{t('Customers')}</NavLink>
@@ -100,6 +102,7 @@ export function App() {
       <main className="page">
         <Routes>
           <Route path="/" element={<OverviewPage />} />
+          <Route path="/activity" element={<ActivityPage />} />
           <Route path="/branches" element={<BranchesPage me={me} />} />
           <Route path="/catalog" element={<CatalogPage me={me} />} />
           <Route path="/customers" element={<CustomersPage />} />

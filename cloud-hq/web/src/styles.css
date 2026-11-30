@@ -298,6 +298,11 @@ tr.off {
   color: var(--bad);
   border-color: transparent;
 }
+.pill.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-color: transparent;
+}
 
 @media (max-width: 760px) {
   .shell {
@@ -425,4 +430,85 @@ table.grid select {
 }
 .holiday {
   background: var(--warn-bg, transparent);
+}
+
+/* Branch activity (docs/21): a card per branch, its tills, and the hours of today. */
+.branch-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: var(--gap);
+  align-items: start;
+}
+.branch-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
+.branch-card.needs-look {
+  border-color: var(--warn-text);
+}
+.branch-card.is-silent {
+  border-color: var(--bad);
+}
+.branch-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.branch-figures {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.branch-figures strong {
+  display: block;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  block-size: 44px;
+  direction: ltr;
+}
+.spark > i {
+  flex: 1;
+  min-block-size: 2px;
+  background: var(--brand);
+  border-radius: 2px 2px 0 0;
+  opacity: 0.85;
+}
+.till-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.till-list li {
+  padding-block: 6px;
+  border-block-start: 1px solid var(--line, rgba(128, 128, 128, 0.25));
+}
+.till-list-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.reasons {
+  margin: 0;
+  padding-inline-start: 18px;
+  font-size: 13px;
+}
+.linklike {
+  background: none;
+  border: none;
+  color: var(--brand);
+  padding: 4px 0;
+  min-block-size: 36px;
+  cursor: pointer;
+  font: inherit;
+  text-align: start;
 }

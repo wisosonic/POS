@@ -31,6 +31,7 @@ import reportRoutes from './modules/reports/routes';
 import saleRoutes from './modules/sales/routes';
 import rateRoutes from './modules/settings/rates';
 import terminalRoutes from './modules/terminals/routes';
+import { TillWatch } from './modules/terminals/watch';
 import agentRoutes from './modules/printing/agentRoutes';
 import { EventBus, eventsFor } from './events/bus';
 import { TopicVersions } from './events/versions';
@@ -43,6 +44,7 @@ import attendanceRoutes from './modules/attendance/routes';
 import requestRoutes from './modules/requests/routes';
 import transferRoutes from './modules/transfers/routes';
 import { runControl } from './modules/sync/control';
+import { buildStatusReport, sendStatus } from './modules/sync/status';
 import { fetchMissingImages } from './modules/sync/images';
 import { pullOnce } from './modules/sync/down';
 import { pushOnce } from './modules/sync/up';
@@ -94,6 +96,8 @@ export type BuildOptions = {
     fetchImpl?: typeof fetch;
     /** How often the branch tells HQ what it holds, for the daily comparison (default 30 minutes). */
     controlEveryMs?: number;
+    /** How often the branch tells HQ what its tills are doing, for the owner's board (default 15 seconds, docs/21). */
+    statusEveryMs?: number;
     /**
      * Refuse to connect a branch that has a catalog of its own (default true). Tests that connect the seeded test branch switch it off; the
      * test of the gate itself leaves it on.
@@ -199,6 +203,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   const events = new EventBus();
   app.decorate('events', events);
   app.decorate('versions', new TopicVersions(events)); // what `GET /ping` reports (docs/14)
+  app.decorate('tillWatch', new TillWatch()); // when each till last answered (docs/21)
   const reports = new ReportRunner({ databasePath: options.databasePath, db, ...options.reports });
   app.decorate('reports', reports);
   const sync = new SyncAgent({
@@ -206,6 +211,20 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     onChange: () => events.publish('sync.changed'),
     pull: (link, signal) => pullOnce(app.database, link, { fetchImpl: options.sync?.fetchImpl, signal }),
     control: (link, signal) => runControl(app.database, link, { fetchImpl: options.sync?.fetchImpl, signal }),
+    status: async (link, signal) =>
+      sendStatus(
+        link,
+        await buildStatusReport({
+          db: app.database,
+          watch: app.tillWatch,
+          backups: app.backups,
+          startedAt: Date.now() - Math.round(process.uptime() * 1000),
+        }),
+        {
+          fetchImpl: options.sync?.fetchImpl,
+          signal,
+        },
+      ),
     fetchImages: (link, signal) => fetchMissingImages(app.database, link, app.uploadsDir, { fetchImpl: options.sync?.fetchImpl, signal }),
     onPulled: (tables) => {
       if (tables.includes('exchange_rates')) events.publish('rate.changed');
@@ -256,6 +275,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     await assertSaleBranch(app.database); // a stock branch (a warehouse) has no tills
     const raw = req.headers[TERMINAL_HEADER];
     req.terminal = await resolveTerminal(app.database, typeof raw === 'string' && raw ? raw : undefined);
+    app.tillWatch.heardFrom(req.terminal.code);
   });
   app.decorate('requestRestart', options.restart ?? (() => undefined));
   app.decorate('printer', options.printer ?? windowsSpoolerPrinter);

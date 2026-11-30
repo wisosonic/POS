@@ -9,6 +9,7 @@ import { APP_VERSION } from '../../version';
 import { enrolBranch } from '../branches/service';
 import { mimeOfStored, STORED_NAME } from '../catalog/images';
 import { reconcile } from '../facts/control';
+import { saveStatus, statusReportSchema } from '../monitoring/live';
 import { applyFacts, changesAfter, tableDigest } from '../facts/service';
 
 const LIMIT = { max: 10, timeWindow: '1 minute' };
@@ -101,6 +102,13 @@ export default async function syncRoutes(app: FastifyInstance) {
   app.get('/sync/digest', branch, async (req) => {
     const { tbl } = parse(z.object({ tbl: z.string().max(40) }), req.query);
     return { tbl, ...(await tableDigest(db, req.branch.id, tbl)) };
+  });
+
+  // What is going on at the branch right now (docs/21): its tills, today's figures, its backup. HQ keeps only the latest (the owner's live board); the branch id comes from the token.
+  app.post('/sync/status', { ...branch, bodyLimit: 256 * 1024 }, async (req) => {
+    const report = parse(statusReportSchema, req.body);
+    await db.tx((tx) => saveStatus(tx, req.branch.id, report));
+    return { ok: true };
   });
 
   // "Are you there?" The branch asks every few seconds; the first answer after an outage is the signal to catch up.

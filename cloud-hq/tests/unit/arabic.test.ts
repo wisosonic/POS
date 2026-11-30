@@ -13,6 +13,8 @@ import {
   RUN_STEPS,
   RUN_WORDS,
   SCHEDULE_STATUS_TEXTS,
+  TILL_ALERT_TEXTS,
+  TILL_STATE_TEXTS,
   ago,
   flagText,
   lbp,
@@ -167,6 +169,8 @@ const markers = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!).s
 const FROM_LISTS = [
   ...PROBLEM_TEXTS,
   ...PROBLEM_WORD_TEXTS,
+  ...TILL_STATE_TEXTS, // a till's state on the Branch activity page
+  ...TILL_ALERT_TEXTS, // what is wrong with a till
   ...FLAG_TEXTS,
   ...ROLES.flatMap((r) => [r.label, r.note]),
   'Employee',

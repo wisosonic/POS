@@ -5,6 +5,7 @@ import { AR } from '../src/lib/ar';
 import { applyLang, directionOf, readLang, saveLang, translate } from '../src/lib/i18n';
 import { REASON_TEXT } from '../src/lib/link';
 import { NAV, SETTINGS_NAV } from '../src/lib/nav';
+import { ALERT_TEXT, STATE_INFO } from '../src/lib/tills';
 
 // US-37: the screens in English or Arabic. The English text in the code is the key; a text with no Arabic shows in English.
 const memory = (initial?: string) => {
@@ -97,6 +98,8 @@ const FROM_LISTS = [
   ...NAV.flatMap((s) => [s.title, ...s.items.map((i) => i.label)]),
   ...SETTINGS_NAV.map((i) => i.label),
   ...Object.values(REASON_TEXT), // why the link is down (the selling-stopped banner)
+  ...Object.values(STATE_INFO).map((i) => i.label), // a till's state on the Tills activity page
+  ...Object.values(ALERT_TEXT), // what is wrong with a till
   'Like this computer',
   'Follows the light or dark setting of Windows.',
   'Light',

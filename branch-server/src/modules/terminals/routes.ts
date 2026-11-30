@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { parse } from '../../util/validate';
 import { assertSaleBranch } from '../branch/kind';
 import { getOpenSession } from '../registers/service';
+import { listActivity, tillDetail } from './activity';
 import {
   createTerminal,
   enrolTerminal,
@@ -39,6 +40,15 @@ export default async function terminalRoutes(app: FastifyInstance) {
   const idOf = (req: { params: unknown }) => Number((req.params as { id: string }).id);
 
   app.get('/terminals', manager, async () => ({ data: await listTerminals(db) }));
+
+  // Health and activity of every till (docs/21): who answers, whose register is open, what each has sold today, what needs a look. Read from what the tills recorded.
+  app.get('/terminals/activity', manager, async () => listActivity(db, app.tillWatch));
+
+  // One till, live: the same, plus the register's expected balances, the hours of today, and the latest events newest first.
+  app.get('/terminals/:id/activity', manager, async (req) => {
+    const { limit } = parse(z.object({ limit: z.coerce.number().int().min(1).max(100).default(40) }), req.query);
+    return tillDetail(db, app.tillWatch, idOf(req), limit);
+  });
 
   // Which till is this device? The screen asks once at start-up (and shows its name in the header).
   app.get('/terminals/me', { preHandler: [app.authenticate, app.withTerminal] }, async (req) => {

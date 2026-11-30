@@ -71,6 +71,7 @@ export default async function pingRoutes(app: FastifyInstance) {
       const raw = req.headers[TERMINAL_HEADER];
       if (typeof raw !== 'string' || !raw) throw new AppError(401, 'TERMINAL_REQUIRED', 'A till must send its device token');
       req.terminal = await resolveTerminal(app.database, raw);
+      app.tillWatch.heardFrom(req.terminal.code); // the heartbeat is how the manager sees this till is alive (docs/21)
     },
   };
 

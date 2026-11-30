@@ -38,6 +38,10 @@ const PROBLEMS: Record<string, string> = {
   MISMATCH: 'On some day the branch and HQ hold different figures. Ask the branch to send everything again.',
   VERSION_BEHIND: 'It runs an older version than HQ. Upgrade the branch server soon; it still works with HQ.',
   VERSION_TOO_OLD: 'It is too old to work with HQ: nothing is exchanged until the branch server is upgraded. Its tills keep selling.',
+  TILL_ALERTS: 'One or more of its tills needs a look.',
+  REPORT_STALE: 'It has stopped telling HQ what its tills are doing: its last report is out of date.',
+  BRANCH_BACKUP_STALE: 'The branch’s own backup is out of date.',
+  BRANCH_BACKUP_FAILED: 'The branch’s last backup failed.',
   BACKUP_NOT_CONFIGURED: 'HQ is not set up to make backups. Set BACKUP_DIR.',
   BACKUP_STALE: 'HQ’s last backup is more than a day and a half old.',
   BACKUP_FAILED: 'HQ’s last backup failed. See the Backups page.',
@@ -53,10 +57,36 @@ const PROBLEM_WORDS: Record<string, string> = {
   MISMATCH: 'mismatch',
   VERSION_BEHIND: 'older version',
   VERSION_TOO_OLD: 'too old',
+  TILL_ALERTS: 'a till needs a look',
+  REPORT_STALE: 'report out of date',
+  BRANCH_BACKUP_STALE: 'its backup is old',
+  BRANCH_BACKUP_FAILED: 'its backup failed',
   BACKUP_NOT_CONFIGURED: 'backup not configured',
   BACKUP_STALE: 'backup stale',
   BACKUP_FAILED: 'backup failed',
 };
+/** How long ago, from a number of seconds (a report's age): seconds first, then the minutes and hours `ago` uses. */
+export function agoSeconds(seconds: number): string {
+  if (seconds < 5) return tNow('just now');
+  if (seconds < 60) return tNow('{n} s ago', { n: seconds });
+  return ago(new Date(Date.now() - seconds * 1000).toISOString());
+}
+
+/** A till's state, as its branch reports it. */
+const TILL_STATES: Record<string, string> = { online: 'Answering', away: 'Away', offline: 'Not answering', notSetUp: 'Not set up' };
+export const tillStateWord = (state: string): string => (TILL_STATES[state] ? tNow(TILL_STATES[state]) : state);
+export const TILL_STATE_TEXTS = Object.values(TILL_STATES);
+
+/** What is wrong with a till, as its branch reports it. */
+const TILL_ALERTS: Record<string, string> = {
+  OFFLINE_WITH_MONEY: 'Stopped answering with its register open',
+  REGISTER_OPEN_LONG: 'Register open for over 14 hours',
+  PRINT_FAILING: 'A receipt did not print',
+  PRINTER_AGENT_OFFLINE: 'Its print agent is not answering',
+};
+export const tillAlertWord = (code: string): string => (TILL_ALERTS[code] ? tNow(TILL_ALERTS[code]) : code);
+export const TILL_ALERT_TEXTS = Object.values(TILL_ALERTS);
+
 export const problemWord = (code: string): string => tNow(PROBLEM_WORDS[code] ?? code.replace(/_/g, ' ').toLowerCase());
 export const PROBLEM_WORD_TEXTS = Object.values(PROBLEM_WORDS);
 

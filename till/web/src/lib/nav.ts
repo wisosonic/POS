@@ -26,6 +26,7 @@ export const NAV: NavSection[] = [
     title: 'Shop',
     items: [
       { to: '/dashboard', label: 'Dashboard', icon: 'dashboard', min: 'manager' },
+      { to: '/tills', label: 'Tills activity', icon: 'till', min: 'manager' },
       { to: '/products', label: 'Products', icon: 'products', min: 'manager' },
       { to: '/products/lists', label: 'Lists', icon: 'lists', min: 'manager' },
       { to: '/barcodes', label: 'Duplicate barcodes', icon: 'barcode', min: 'manager' },
