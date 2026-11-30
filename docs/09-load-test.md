@@ -84,3 +84,39 @@ The load test needs a shop with a lot in it: the old numbers (22,000 sales, 7,00
 **Limits:** it is one till (the single-till mode); no purchases from suppliers (stock comes back as manager adjustments), no stocktakes, no discounts, one exchange rate for the year; the prices and the sales mix are invented, so a speed figure from it is *indicative*, not the owner's real shop. If a real dump becomes available, `POSDB.sql` is still used first. **When the generator changes what it produces, bump `SHOP_FIXTURE_VERSION` in `build.ts`** so a cached shop is made again.
 
 **What the generated shop found (2026-11-29), on a 155 MB database with 29,427 sales and 8,000 products:** selling itself is as fast as ever (p95 25 ms at 10 sales a second, 57 ms at 150 a second, it gives way between 150 and 200 a second as before; scans 17 ms; dashboard 82 ms; no failures; every money check passed over the 6,740 sales the test added). **One budget fails: sales during an encrypted backup (scenario 9) had p95 1,065 ms (limit 300), the slowest 1.7 s, and each backup took about 3.8 s.** The small database never showed it (a backup took 0.5 s there). The cause is the step §2 already noted ("checking the copy is a synchronous step"): `createBackup` (`src/backup/backup.ts`) runs `integrity_check` and `foreign_key_check` on the whole copy and switches it out of WAL on the server's own thread, so every till waits as long as that takes, and it grows with the database. On the `--quick` shop (2,000 products, 45 days) the same scenario already reaches p95 231 ms, close to the limit. The all-history reports also grew with the history: sales report p95 668 ms and products report p95 937 ms (the 22,000-sale real shop measured about 300 ms), still on the worker thread so sales were not held (a sale during reports: slowest 51 ms). **Fixed (2026-11-30): the copy is checked in a worker thread.** `createBackup` takes `verifyOffThread` (the running server turns it on, like the reports worker; tests and the command-line backup leave it off): `src/backup/verify.ts` runs the same check in a thread of its own on its own read-only connection to the copy (`verifyWorker.ts`); if the worker itself cannot run it falls back to checking on the server's thread, so a backup is never lost or left unchecked because of it, and a copy that takes over 15 minutes to check fails the backup. The key derivation for an encrypted backup (`scrypt`, about 80 ms of computing) is asynchronous now too; it is the same function with the same parameters, so every backup made before still opens (a test decrypts one by hand with the old synchronous call). **Measured on the same PC at the same time, scenario 9 on the 155 MB shop:** sales p95 **3,804 and 3,553 ms** with the check on the server's thread (worst 4.8 s), **234, 418 and 459 ms** with the worker (worst 0.5 to 0.9 s): about ten times better. The longest time the server's thread is held during a backup went from about 800 ms to about 120 to 160 ms. **The 300 ms budget is met in one of three runs on this PC today, not reliably:** the PC was slower than the day before (the same old code that gave p95 1,065 ms yesterday gave 3.6 s today; the first backup took 16 s instead of 4), and what is left is probably ordinary CPU and disk contention while 155 MB is copied, checked and encrypted next to a till selling 10 a second, not the thread being held (not proven). On a smaller shop it passes (the `--quick` shop: p95 231 ms before the fix). **Not tried:** slowing the copy down on purpose (fewer pages per step) so it takes longer but disturbs less; a real shop PC's disk may behave differently.
+
+## 8. Pushing a chain and one shop until they give way (the stress lab, 2026-11-30)
+
+Made with the stress lab (`docs/20-stress-lab.md`): real HQ and branch servers, real virtual tills, all on ONE development PC (the load generator, HQ and every branch server share it), so the figures say what this PC and this disk could do, not what a till PC will. Branch servers run in development mode, with the status report to HQ every 15 s and the HQ board read every 5 s (docs/21). Nothing failed in any run below, and every money check passed in every run: only speed gave way.
+
+**The chain** (8 shops of 15 tills and 2 warehouses, 5,000 products; sales a second are what was delivered):
+
+| Asked per till per minute | Sales a second | Sales | Failed | p50 | p95 | p99 | Verdict |
+|---|---|---|---|---|---|---|---|
+| 6 | 11 | 3,303 | 0 | 4 ms | 6.5 ms | 10.6 ms | pass |
+| 30 | 53 | 6,366 | 0 | 5.1 ms | 10.6 ms | 20.4 ms | pass |
+| 60 | 104 | 12,471 | 0 | 5.3 ms | 11.9 ms | 27.5 ms | pass |
+| 120 (the lab's old ceiling) | 202 of 240 asked | 24,292 | 0 | 5.8 ms | 34.4 ms | 306.9 ms | pass, but straining: one 2-second window reached p95 639 ms (cause not found), each shop's queue of records waiting for HQ grew to about 350 (from about 30) |
+
+HQ caught up about 2 s after the traffic stopped in every run. CPU of the whole PC stayed at 30 to 50%.
+
+**One shop, 60 tills** (the lab's ceiling is now 1,200 sales a minute per till):
+
+| Asked | Delivered | p50 | p95 | p99 | Failed | Verdict |
+|---|---|---|---|---|---|---|
+| 150 a second | 126 a second (11,380 sales) | 10.6 ms | 42 ms | 68 ms | 0 | pass |
+| 300 a second | 190 a second (17,173 sales, 71% of what was asked) | 49.9 ms | 275 ms | 450 ms | 0 | **degraded**: it gave way here (the run stopped at this step; 600 and 1,200 were never run) |
+
+In the degraded run the shop held about 230 a second for the first 70 seconds, then slowed (p95 up to about 500 ms). Its queue of records waiting for HQ reached 26,734 and HQ still caught up 6 s after the traffic stopped, so HQ was not the limit.
+
+**Why it gives way (a profile of the shop's server, taken in a second run of the same 300-a-second case: 75 s of the server's life, 169 a second delivered because the profiler slows it a little, also degraded):**
+- The server's thread was busy 99.4% of the time: it is one thread, and it was full while the PC as a whole was at about 20% CPU.
+- About 60% of its time was SQLite's `exec` called from the database layer, which is `BEGIN IMMEDIATE` and `COMMIT`. Our own code was 5.8%, the HTTP framework 1.9%, validation 0.5%, logging 0.4%, garbage collection 0.2%.
+- Measured separately on a real server (600 sales, 30 at a time, 272 a second): `BEGIN IMMEDIATE` 0.013 ms a sale, `COMMIT` **1.72 ms a sale, exactly one commit per sale**, about half of the elapsed time. The cost is the disk flush that `synchronous=FULL` asks for on every commit (the guarantee that a committed sale survives a power cut). A bare commit on this disk: 1.1 ms with FULL, 0.04 ms with NORMAL.
+- So a shop's ceiling is about 1 divided by the time of one flush plus the rest of the sale: roughly 150 to 270 sales a second on this disk. **A real 15-till shop sells about 1.5 a second: about 100 times of headroom.** A till PC's disk will give a different figure: measure it there (`npm run stress:run` with a one-shop configuration, or the commit cost above).
+
+**What could raise the ceiling, if it is ever needed (nothing is built):**
+- Group commit: several sales waiting at the same time share one commit and one flush. In a benchmark of tiny transactions, 20 per commit went from about 880 to about 11,600 a second. It changes the transaction model (one failing sale must not roll back the others, so each needs its own savepoint), so it needs its own design and tests.
+- `synchronous=NORMAL` is much faster but a power cut could lose the last committed sales: it breaks the guarantee of rule 4's database settings, so it is not recommended.
+
+**What is not known:** the cause of the one 639 ms window in the 120-a-minute chain run; the figures on a real till PC and its disk; whether the load generator itself limited the highest steps (CPU was low, so probably not, but it was not profiled).
