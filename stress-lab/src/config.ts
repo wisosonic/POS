@@ -54,7 +54,7 @@ export const runConfigSchema = z
         durationSeconds: int(10, LIMITS.durationSeconds).default(120),
         rampUpSeconds: int(0, 600).default(20),
         /** How often one till makes a sale, on average (a busy real till makes 2 to 4 a minute). */
-        salesPerMinutePerTill: z.number().min(0.1).max(120).default(6),
+        salesPerMinutePerTill: z.number().min(0.1).max(1200).default(6),
         mix: mix.prefault({}),
         returnsPercent: z.number().min(0).max(20).default(1.5),
         /** A manager at each sale branch opens the dashboard this often, and an all-history report this often (0 = never). */

@@ -308,7 +308,7 @@ export function NewRun({ setup, go }: { setup: Setup; go: (to: string) => void }
                 label="Sales a minute, per till"
                 value={config.traffic.salesPerMinutePerTill}
                 min={0.1}
-                max={120}
+                max={1200}
                 step={0.5}
                 hint="A busy real till makes 2 to 4."
                 onChange={(n) => set((c) => void (c.traffic.salesPerMinutePerTill = n))}
