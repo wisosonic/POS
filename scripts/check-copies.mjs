@@ -79,7 +79,7 @@ const lines = (s) =>
     .filter(Boolean);
 
 // ---------------------------------------------------------------- 1. shared/ : money, pricing, barcode, receipt, phone, payroll (the master is branch-server/shared)
-for (const project of ['till', 'cloud-hq']) mirrorTree(join(root, 'branch-server/shared'), join(root, project, 'shared'));
+for (const project of ['till', 'cloud-hq', 'stress-lab']) mirrorTree(join(root, 'branch-server/shared'), join(root, project, 'shared'));
 
 // ---------------------------------------------------------------- 2. core/ : the database layer. HQ's copy MAY diverge (docs/12), but only on purpose:
 // a file that differs must be listed here with the reason, so a difference nobody meant cannot slip through.
@@ -140,7 +140,7 @@ const CORE_MAY_DIVERGE = {
 }
 
 // ---------------------------------------------------------------- 4. the shared part of each project's code style (CLAUDE.md "Code style is per project too")
-for (const project of ['cloud-hq', 'till'])
+for (const project of ['cloud-hq', 'till', 'stress-lab'])
   for (const f of ['.prettierrc.json', '.editorconfig', 'tsconfig.base.json'])
     sameFile(join(root, 'branch-server', f), join(root, project, f), `copy branch-server/${f} to ${project}/${f} (change one, change all three)`);
 

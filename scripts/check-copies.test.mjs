@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const script = join(repo, 'scripts', 'check-copies.mjs');
-const KEEP = ['branch-server/shared', 'till/shared', 'cloud-hq/shared', 'branch-server/core', 'cloud-hq/core'];
+const KEEP = ['branch-server/shared', 'till/shared', 'cloud-hq/shared', 'stress-lab/shared', 'branch-server/core', 'cloud-hq/core'];
 const STYLE = ['.prettierrc.json', '.editorconfig', 'tsconfig.base.json'];
 let base;
 let work;
@@ -26,7 +26,7 @@ before(() => {
   base = mkdtempSync(join(tmpdir(), 'copies-base-'));
   for (const k of KEEP) cpSync(join(repo, k), join(base, k), { recursive: true, filter: skip });
   cpSync(join(repo, 'till/agent/src/printer.ts'), join(base, 'till/agent/src/printer.ts'), { recursive: true });
-  for (const p of ['branch-server', 'cloud-hq', 'till']) for (const f of STYLE) cpSync(join(repo, p, f), join(base, p, f));
+  for (const p of ['branch-server', 'cloud-hq', 'till', 'stress-lab']) for (const f of STYLE) cpSync(join(repo, p, f), join(base, p, f));
 });
 after(() => {
   rmSync(base, { recursive: true, force: true });
@@ -68,6 +68,15 @@ describe('check-copies', () => {
     const r = run();
     assert.equal(r.status, 1);
     assert.match(r.stderr, /cloud-hq\/shared\/src\/barcode\.ts differs/);
+  });
+
+  it('the stress lab’s copy is checked too', () => {
+    appendFileSync(join(work, 'stress-lab/shared/src/pricing.ts'), '\nexport const sneaky = 1;\n');
+    edit('stress-lab/.editorconfig', (s) => s + '\n# drifted\n');
+    const r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /stress-lab\/shared\/src\/pricing\.ts differs/);
+    assert.match(r.stderr, /stress-lab\/\.editorconfig differs/);
   });
 
   it('a missing file and an extra file in a mirrored folder are both caught', () => {

@@ -1,0 +1,44 @@
+{
+  "name": "@pos/stress-lab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The stress lab (docs/20-stress-lab.md): builds a chain of real HQ and branch servers on this PC, simulates a large store's traffic against it, and keeps a report of every run.",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json && npm run typecheck --workspaces --if-present",
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "run-chain": "tsx src/cli/run.ts",
+    "typecheck:tests": "tsc -p tsconfig.tests.json",
+    "test": "vitest run --project unit",
+    "test:unit": "vitest run --project unit",
+    "test:run": "vitest run --project run",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "build": "npm run build --prefix web"
+  },
+  "dependencies": {
+    "@fastify/static": "^10.1.12",
+    "@pos/shared": "*",
+    "better-sqlite3": "^13.0.3",
+    "fastify": "^5.12.7",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.0.0",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.4.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.18.0",
+    "vitest": "^5.0.5"
+  },
+  "workspaces": [
+    "shared",
+    "web"
+  ]
+}

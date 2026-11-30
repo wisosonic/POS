@@ -15,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: node scripts/setup.mjs branch-server cloud-hq till
+      - run: node scripts/setup.mjs branch-server cloud-hq till stress-lab
       - run: npm run typecheck:tests
       - run: npm run check:copies # shared/, the sync and migrations files, the agent's printer and the style files still match their master
       - run: npm run test:copies # ...and that check can still fail
@@ -54,6 +54,25 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm audit --omit=dev --audit-level=high
+      - run: npm test
+
+  stress-lab:
+    # The lab starts branch-server and cloud-hq as programs, so its fast tests (the real-chain tests need them installed and a minute each) run here;
+    # the real-chain tests run on a PC: npm run test:stress:run.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stress-lab
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build # the screen must still build
       - run: npm test
 
   till:

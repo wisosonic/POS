@@ -236,3 +236,5 @@ It then drives the shop the way people would, through the till's address only wh
 - **Payroll is legal-grade:** the first run is checked against the accountant's figures before anyone is paid from it.
 - **SQLite at HQ is a stopgap:** one writer for ingest, reports and HQ users. Fine for 5-10 branches early on; the adapter keeps the move to PostgreSQL cheap.
 - **Portability drift:** SQLite is forgiving and PostgreSQL is strict. Mitigated by the portable-SQL rules and the schema-parity test.
+
+**The stress lab (2026-11-30, `docs/20-stress-lab.md`).** A sixth folder, `stress-lab/`, is a tool that starts HQ and several branch servers as programs and simulates a large chain's traffic against them; it imports nothing from the other projects (it keeps its own `shared/` copy, covered by `npm run check:copies`) and is the one project that cannot run alone.

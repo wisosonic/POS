@@ -2,15 +2,15 @@
   "name": "pos",
   "private": true,
   "type": "module",
-  "description": "Five projects, each runs alone (docs/11-multi-branch.md §8). This file only holds shortcuts: it has no packages of its own.",
+  "description": "Six project folders (two are placeholders). Each runs alone, except the stress lab, whose job is to start the others (docs/11-multi-branch.md §8, docs/20-stress-lab.md). This file only holds shortcuts: it has no packages of its own.",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "build": "npm --prefix till run build",
-    "typecheck": "npm --prefix branch-server run typecheck && npm --prefix cloud-hq run typecheck && npm --prefix till run typecheck",
-    "typecheck:tests": "npm --prefix branch-server run typecheck:tests && npm --prefix cloud-hq run typecheck:tests && npm --prefix till run typecheck:tests",
+    "typecheck": "npm --prefix branch-server run typecheck && npm --prefix cloud-hq run typecheck && npm --prefix till run typecheck && npm --prefix stress-lab run typecheck",
+    "typecheck:tests": "npm --prefix branch-server run typecheck:tests && npm --prefix cloud-hq run typecheck:tests && npm --prefix till run typecheck:tests && npm --prefix stress-lab run typecheck:tests",
     "test": "npm --prefix branch-server run test && npm --prefix cloud-hq run test && npm --prefix till run test",
     "test:unit": "npm --prefix branch-server run test:unit",
     "test:db": "npm --prefix branch-server run test:db",
@@ -22,13 +22,17 @@
     "test:e2e": "npm --prefix till run e2e",
     "test:e2e:hq": "npm --prefix cloud-hq run e2e",
     "test:load": "npm --prefix branch-server run test:load",
-    "lint": "npm --prefix branch-server run lint && npm --prefix cloud-hq run lint && npm --prefix till run lint",
-    "format": "npm --prefix branch-server run format && npm --prefix cloud-hq run format && npm --prefix till run format",
-    "format:check": "npm --prefix branch-server run format:check && npm --prefix cloud-hq run format:check && npm --prefix till run format:check",
+    "lint": "npm --prefix branch-server run lint && npm --prefix cloud-hq run lint && npm --prefix till run lint && npm --prefix stress-lab run lint",
+    "format": "npm --prefix branch-server run format && npm --prefix cloud-hq run format && npm --prefix till run format && npm --prefix stress-lab run format",
+    "format:check": "npm --prefix branch-server run format:check && npm --prefix cloud-hq run format:check && npm --prefix till run format:check && npm --prefix stress-lab run format:check",
     "dev": "node scripts/dev.mjs",
     "dev:chain": "node scripts/dev-chain.mjs",
     "check:copies": "node scripts/check-copies.mjs",
     "test:copies": "node --test scripts/check-copies.test.mjs",
+    "stress": "npm --prefix stress-lab run start",
+    "stress:run": "npm --prefix stress-lab run run-chain --",
+    "test:stress": "npm --prefix stress-lab run test:unit",
+    "test:stress:run": "npm --prefix stress-lab run test:run",
     "test:sandbox": "node scripts/sandbox-chain.mjs"
   }
 }
