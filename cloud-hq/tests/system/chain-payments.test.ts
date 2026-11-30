@@ -22,7 +22,7 @@ const until = async (check: () => Promise<boolean>, ms = 20_000) => {
   }
   return check();
 };
-const opts = { sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } };
+const opts = { sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } };
 const person = async () =>
   (await hq.http.get(`${api}/customers/by-phone/${encodeURIComponent('03 456 789')}`).set(adminAuth)).body as {
     totalBalanceLbp: number;

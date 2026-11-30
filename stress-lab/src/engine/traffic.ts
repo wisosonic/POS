@@ -159,7 +159,12 @@ export function runTraffic(chain: Chain, cfg: RunConfig, rec: Recorder, base: Rn
       everyLoop(t.hqReadEverySeconds, 3, async () => {
         const token = await chain.hq.staff.token();
         const from = encodeURIComponent(new Date(Date.now() - 7 * 86_400_000).toISOString());
-        for (const path of ['/api/v1/reports/overview', `/api/v1/reports/sales?groupBy=branch&from=${from}`, '/api/v1/monitoring/branches'])
+        for (const path of [
+          '/api/v1/reports/overview',
+          `/api/v1/reports/sales?groupBy=branch&from=${from}`,
+          '/api/v1/monitoring/branches',
+          '/api/v1/monitoring/activity',
+        ])
           await timed('hqRead', HQ, () => call(chain.hq.url, 'GET', path, { token, timeoutMs: 60_000 }), [200]);
       }),
     );

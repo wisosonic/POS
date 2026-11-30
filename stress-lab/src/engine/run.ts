@@ -3,7 +3,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import { previewLoad, type RunConfig } from '../config';
 import { Aborted, buildChain, pool, type Chain, type Ctx } from './chain';
-import { checkBranchDatabase, checkHqAgainst, checkHqMonitoring, type Check } from './checks';
+import { checkBranchDatabase, checkHqAgainst, checkHqBoard, checkHqMonitoring, type Check } from './checks';
 import { call, pick, sleep } from './http';
 import { ProcessManager } from './processes';
 import { buildReport, type Phase, type Report, type RunStatus, type Series } from './report';
@@ -222,7 +222,7 @@ export function startRun(cfg: RunConfig, opts: RunOptions): RunHandle {
       }
       const hqChecks: Check[][] = [];
       await pool(built.branches, 3, async (b, i) => void (hqChecks[i] = await checkHqAgainst(b)));
-      checks.push(...hqChecks.flat(), ...(await checkHqMonitoring(built)));
+      checks.push(...hqChecks.flat(), ...(await checkHqMonitoring(built)), ...(await checkHqBoard(built)));
       status = stopController.signal.aborted ? 'stopped' : 'finished';
     } catch (e) {
       if (e instanceof Aborted) status = 'stopped';

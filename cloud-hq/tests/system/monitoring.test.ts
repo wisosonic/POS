@@ -28,7 +28,7 @@ const iso = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).t
 beforeAll(async () => {
   backupDir = mkdtempSync(join(tmpdir(), 'hq-mon-'));
   hq = await startHq();
-  live = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+  live = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } });
   const enrol = (await hq.http.post(`${api}/branches`).set(adminAuth).send({ code: 'LIVE', name: 'Live branch' })).body.enrolCode as string;
   const admin = await live.login('admin');
   expect(

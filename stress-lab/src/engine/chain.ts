@@ -275,12 +275,6 @@ export async function buildChain(cfg: RunConfig, ctx: Ctx): Promise<Chain> {
     const rounding = pick<number>(await call(b.url, 'GET', '/api/v1/settings/public', { token: admin }), 'json', 'lbpRounding');
     b.pricing = { rate: rate ?? 90_000, lbpRounding: rounding ?? 5000 };
 
-    // The seeded first till (T1) would keep the shop in its one-till mode: put it away, the tills below are the real ones.
-    const terminals =
-      pick<{ id: number; code: string }[]>(await call(b.url, 'GET', '/api/v1/terminals', { token: admin }), 'json', 'data') ?? [];
-    for (const t of terminals)
-      if (t.code === 'T1') await call(b.url, 'PATCH', `/api/v1/terminals/${t.id}`, { token: admin, body: { active: false } });
-
     const managerPassword = made(secret());
     must(
       await call(b.url, 'POST', '/api/v1/users', {
@@ -333,6 +327,17 @@ export async function buildChain(cfg: RunConfig, ctx: Ctx): Promise<Chain> {
       prepared.push({ n, code, terminal, cashier });
     });
     b.tills = prepared.sort((x, y) => x.n - y.n);
+
+    // The seeded first till (T1) would keep the shop in its one-till mode: put it away once the real tills exist (the last active till cannot be switched off).
+    const terminals =
+      pick<{ id: number; code: string }[]>(await call(b.url, 'GET', '/api/v1/terminals', { token: admin }), 'json', 'data') ?? [];
+    for (const t of terminals)
+      if (t.code === 'T1')
+        must(
+          await call(b.url, 'PATCH', `/api/v1/terminals/${t.id}`, { token: admin, body: { active: false } }),
+          [200],
+          `${b.code}: switch off the seeded till`,
+        );
 
     // Customers: one in five buys on account (a connected branch needs a phone for that, docs/15 §7.1).
     const customers = Array.from({ length: cfg.catalog.customers }, (_, k) => k);

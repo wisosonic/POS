@@ -26,16 +26,17 @@ type Log = { info: (o: object, m?: string) => void; error: (o: object, m?: strin
 
 /** Runs, schedules and reports on backups. One at a time: a second request while one is running waits for the same result. */
 export class BackupService {
-  private running: Promise<BackupResult> | null = null;
-  private timer: NodeJS.Timeout | null = null;
-  private lastAttemptMs = 0;
+  /** Public on purpose: a private member would make this class and the other project's copy different types when both are compiled together (cloud-hq typecheck:tests). */
+  running: Promise<BackupResult> | null = null;
+  timer: NodeJS.Timeout | null = null;
+  lastAttemptMs = 0;
   last: LastRun | null = null;
 
   constructor(
-    private readonly db: Db,
+    readonly db: Db,
     readonly settings: BackupSettings,
-    private readonly log: Log = { info: () => undefined, error: () => undefined },
-    private readonly clock: () => Date = () => new Date(),
+    readonly log: Log = { info: () => undefined, error: () => undefined },
+    readonly clock: () => Date = () => new Date(),
   ) {}
 
   get configured() {

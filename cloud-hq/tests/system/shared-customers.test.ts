@@ -19,7 +19,7 @@ const until = async (check: () => Promise<boolean>, ms = 20_000) => {
   }
   return check();
 };
-const opts = { sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } };
+const opts = { sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } };
 const newCustomer = async (c: TestCtx, token: string, name: string, phone?: string) =>
   (await c.http.post(`${api}/customers`).set(auth(token)).send({ name, phone })).body.id as number;
 const shared = async (q = '') => (await hq.http.get(`${api}/customers?q=${encodeURIComponent(q)}`).set(adminAuth)).body;

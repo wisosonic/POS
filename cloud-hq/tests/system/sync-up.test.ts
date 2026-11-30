@@ -50,7 +50,9 @@ const fetchImpl: typeof fetch = async (input, init) => {
 
 beforeAll(async () => {
   hq = await startHq();
-  c = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], refusedRetryMs: 150, idleMs: 40, batchSize: 3, fetchImpl } });
+  c = await startCtx({
+    sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], refusedRetryMs: 150, idleMs: 40, batchSize: 3, fetchImpl },
+  });
   admin = await c.login('admin');
   cashier = await c.login('cashier');
   await c.openRegister(cashier);

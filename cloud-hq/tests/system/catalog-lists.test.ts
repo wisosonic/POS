@@ -45,7 +45,11 @@ beforeAll(async () => {
   );
   db.close();
   // the connect check is ON here (the default)
-  app = await buildApp({ databasePath, reports: { worker: false }, sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+  app = await buildApp({
+    databasePath,
+    reports: { worker: false },
+    sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 },
+  });
   await app.ready();
   await app.listen({ host: '127.0.0.1', port: 0 });
   http = request(app.server);

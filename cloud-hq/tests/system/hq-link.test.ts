@@ -25,7 +25,7 @@ const newBranchCode = async (code: string, name = 'Hamra') =>
 beforeAll(async () => {
   hq = await startHq();
   // The branch's loop is ON here, and fast, so an outage and a recovery take a fraction of a second to notice.
-  c = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], refusedRetryMs: 150, idleMs: 40 } });
+  c = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], refusedRetryMs: 150, idleMs: 40 } });
   admin = await c.login('admin');
   cashier = await c.login('cashier');
 });
@@ -172,7 +172,7 @@ describe('the loop notices an outage and a recovery by itself', () => {
 
 describe('shutting down', () => {
   it('a branch server whose loop is running closes at once, even while HQ is unreachable', async () => {
-    const own = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+    const own = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } });
     const owner = await own.login('admin');
     const aHq = await startHq();
     const code = (await aHq.http.post(`${api}/branches`).set(adminAuth).send({ code: 'B20', name: 'Zahle' })).body.enrolCode as string;

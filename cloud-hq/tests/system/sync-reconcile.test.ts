@@ -40,7 +40,7 @@ beforeAll(async () => {
   c = await startCtx({
     sync: {
       intervalMs: 60,
-      backoffMs: [60, 200],
+      backoffMs: [60, 200] as [number, number],
       idleMs: 40,
       controlEveryMs: 100,
       fetchImpl: async (input, init) => {

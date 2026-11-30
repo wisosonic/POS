@@ -26,7 +26,7 @@ const until = async (check: () => Promise<boolean>, ms = 60_000) => {
 beforeAll(async () => {
   hq = await startHq();
   for (let i = 0; i < BRANCHES; i++) {
-    const ctx = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+    const ctx = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } });
     const code = `L${i + 1}`;
     const enrol = (
       await hq.http

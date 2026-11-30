@@ -94,3 +94,33 @@ export async function checkHqMonitoring(chain: Chain): Promise<Check[]> {
     };
   });
 }
+
+/** The owner's live board (docs/21): every branch has a fresh status report, and a shop's report agrees with how many tills the lab started. */
+export async function checkHqBoard(chain: Chain): Promise<Check[]> {
+  const r = await call(chain.hq.url, 'GET', '/api/v1/monitoring/activity', { token: await chain.hq.staff.token() });
+  const rows =
+    pick<
+      { code: string; reportState: string; report: { tillsSummary: { tills: number }; tills: { code: string; state: string }[] } | null }[]
+    >(r.json, 'data') ?? [];
+  return chain.branches.flatMap((b) => {
+    const row = rows.find((x) => x.code === b.code);
+    const out: Check[] = [
+      {
+        scope: b.code,
+        name: 'HQ’s live board has a fresh status report from this branch',
+        ok: row?.reportState === 'fresh',
+        detail: row ? `report ${row.reportState}` : 'branch missing from the board',
+      },
+    ];
+    if (b.kind === 'sale') {
+      const seen = row?.report?.tillsSummary.tills;
+      out.push({
+        scope: b.code,
+        name: 'The board shows all of this branch’s tills',
+        ok: seen === b.tills.length,
+        detail: `${seen ?? 'none'} shown, ${b.tills.length} started (${(row?.report?.tills ?? []).map((x) => `${x.code} ${x.state}`).join(', ')})`,
+      });
+    }
+    return out;
+  });
+}

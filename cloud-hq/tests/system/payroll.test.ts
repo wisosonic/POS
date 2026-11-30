@@ -29,7 +29,7 @@ const until = async (check: () => Promise<boolean>, ms = 20_000) => {
 const post = (path: string, body: object = {}) => hq.http.post(`${api}${path}`).set(adminAuth).send(body);
 const get = (path: string) => hq.http.get(`${api}${path}`).set(adminAuth);
 const slipOf = (r: { payslips: { employeeId: number }[] }, employeeId: number) =>
-  r.payslips.find((s) => s.employeeId === employeeId) as {
+  r.payslips.find((s) => s.employeeId === employeeId) as unknown as {
     currency: string;
     grossMinor: number;
     deductionsMinor: number;
@@ -45,7 +45,7 @@ const hqDb = () => hq.app.database;
 
 beforeAll(async () => {
   hq = await startHq();
-  br = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+  br = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } });
   admin = await br.login('admin');
   const enrol = (await post('/branches', { code: 'P1', name: 'Payroll Branch' })).body.enrolCode as string;
   expect((await br.http.post(`${api}/sync/connect`).set(auth(admin)).send({ url: hq.url, code: enrol })).status).toBe(200);

@@ -100,7 +100,7 @@ async function aDay(tag: string, withPurchase = true) {
 
 beforeAll(async () => {
   hq = await startHq();
-  c = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+  c = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } });
   admin = await c.login('admin');
   manager = await c.login('manager');
   cashier = await c.login('cashier');
@@ -212,7 +212,7 @@ describe('everything a branch records reaches HQ (US-HQ-records)', () => {
     expect(await until(async () => (await verify()).inSync === true)).toBe(true);
     expect((await hq.app.database.one<{ n: number }>('SELECT COUNT(*) AS n FROM expenses'))!.n).toBe(before + 1);
     // a second branch with the very same ids: HQ keeps both, each under its own branch
-    const c2 = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+    const c2 = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } });
     try {
       const admin2 = await c2.login('admin');
       const manager2 = await c2.login('manager');

@@ -49,7 +49,7 @@ const sell = () => c.http.post(`${api}/sales`).set(auth(cashier)).set('Idempoten
 beforeAll(async () => {
   hq = await startHq();
   // the branch's loop is ON and fast, and it reports every 100 ms instead of every 15 s
-  c = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40, statusEveryMs: 100 } });
+  c = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40, statusEveryMs: 100 } });
   admin = await c.login('admin');
   cashier = await c.login('cashier');
   const enrol = (await hq.http.post(`${api}/branches`).set(adminAuth).send({ code: 'LIVE', name: 'Live branch' })).body.enrolCode as string;

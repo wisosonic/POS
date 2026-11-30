@@ -39,7 +39,7 @@ export async function startFreshBranch(): Promise<FreshBranch> {
   const app = await buildApp({
     databasePath,
     reports: { worker: false },
-    sync: { intervalMs: 60, safetyPullMs: 400, backoffMs: [60, 200], idleMs: 40 },
+    sync: { intervalMs: 60, safetyPullMs: 400, backoffMs: [60, 200] as [number, number], idleMs: 40 },
   });
   await app.ready();
   await app.listen({ host: '127.0.0.1', port: 0 });

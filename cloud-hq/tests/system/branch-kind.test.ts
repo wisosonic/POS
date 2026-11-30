@@ -134,7 +134,7 @@ describe('a stock branch has no tills', () => {
 
 describe('only a fresh install can become a stock branch', () => {
   it('a branch that has already sold is refused, and keeps working as a sale branch', async () => {
-    const used = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } });
+    const used = await startCtx({ sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } });
     try {
       const admin = await used.login('admin');
       const cashier = await used.login('cashier');

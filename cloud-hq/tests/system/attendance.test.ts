@@ -14,7 +14,7 @@ let idB = 0;
 let sami = 0;
 const api = '/api/v1';
 const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
-const opts = { sync: { intervalMs: 60, backoffMs: [60, 200], idleMs: 40 } };
+const opts = { sync: { intervalMs: 60, backoffMs: [60, 200] as [number, number], idleMs: 40 } };
 const until = async (check: () => Promise<boolean>, ms = 20_000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) {
