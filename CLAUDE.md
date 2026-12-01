@@ -47,6 +47,7 @@ npm run dev:chain          # HQ (:4000) + branch A (:3000) + branch B (:3001), s
 POSDB_DUMP=./legacy/POSDB.sql npm run test:migration
 npm run test:e2e           # Playwright (till/), starts its own throwaway branch server
 npm run test:e2e:hq        # Playwright (cloud-hq/tests/e2e): the HQ screen in a real browser, against a throwaway HQ (docs/18 §4)
+npm run test:chain-screens  # a real HQ and a fresh branch as programs, driven in a browser: connect through Settings > HQ link, set the rate on the HQ page, see it arrive (scripts/chain-screens.mjs, about a minute, needs the till's Playwright browser, not in CI)
 npm run typecheck
 npm run serve --prefix till   # the till's own server on 127.0.0.1:8080: serves till/web/dist, passes /api to the branch server whose address is saved in its Settings (docs/11 §8.4)
 npm run dev                   # API and web screen together in ONE terminal (scripts/dev.mjs; Ctrl+C stops both). scripts/runner.bat wraps it for Windows

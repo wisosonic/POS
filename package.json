@@ -35,6 +35,7 @@
     "stress:soak": "npm --prefix stress-lab run run-chain -- --preset soak",
     "test:stress": "npm --prefix stress-lab run test:unit",
     "test:stress:run": "npm --prefix stress-lab run test:run",
-    "test:sandbox": "node scripts/sandbox-chain.mjs"
+    "test:sandbox": "node scripts/sandbox-chain.mjs",
+    "test:chain-screens": "node scripts/chain-screens.mjs"
   }
 }
