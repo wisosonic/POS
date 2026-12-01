@@ -104,6 +104,16 @@ Goods are bought **by HQ** and **delivered to stock branches only**; a connected
   - **Slow shops:** stock lasts longer than the "slow" number of days: send some back to a stock branch. **Fast shops:** stock lasts less than the "fast" number of days: ask a stock branch for more. Stock never moves shop to shop.
 - **Shop requests:** a shop asks for goods; HQ routes the request down an ordered list of stock branches. A stock branch fills it (one command); what it cannot supply goes to the next, and what nobody can supply is closed as **not available**.
 
+## 8b. The online shop
+
+If the chain has an online shop ([manual 9](09-online-shop-installation.md)), **Online shop** in the menu is its page at HQ. Customers open the shop on their phones, choose where to deliver, fill a cart, create an account with a phone number and a password, and order. They pay in cash when the order arrives.
+
+- **The link** says whether the online shop's program is linked to HQ and when HQ last heard it. **Make a link code** (admin) shows a one-time code once, for whoever installs the program; **Unlink the online shop** stops the shop at once.
+- **Delivery areas** (catalog and admin): add an area with its name, **the shop that delivers**, the **delivery fee** and the **smallest order**, in whole lira. **Change** it, or **Turn it off** (an area is never deleted). Customers pick one of these areas, so name them the way customers say them. A stock branch (warehouse) cannot deliver.
+- **What customers see:** only what the area's shop **has** (its stock minus what open orders already hold back), at **that shop's own price** if you set one under **Catalog → Price at each shop**, else the product's price. Retired products are not shown. **A shop that HQ has not heard from for 10 minutes takes no online orders.**
+- **Orders** lists what customers placed, newest first. **Lines** shows what they ordered, where to deliver, and the **total to collect in cash**. HQ works out the price itself (the customer's phone only shows an estimate), adds the delivery fee, and rounds the total like a till does.
+- **What is not built yet:** an order is **not** picked, packed or delivered from the system, and it does not appear as a sale. For now, the shop's staff read the order here and deliver it by hand, and a customer can cancel it until someone changes that. Do not open the shop to customers until you have decided how the shop handles the orders it sees here.
+
 ## 9. Backups
 
 **Backups** (admin). HQ makes its own encrypted backup every night and keeps the last ones.

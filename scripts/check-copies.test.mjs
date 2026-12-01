@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const script = join(repo, 'scripts', 'check-copies.mjs');
-const KEEP = ['branch-server/shared', 'till/shared', 'cloud-hq/shared', 'stress-lab/shared', 'branch-server/core', 'cloud-hq/core'];
+const KEEP = ['branch-server/shared', 'till/shared', 'cloud-hq/shared', 'stress-lab/shared', 'marketplace/shared', 'branch-server/core', 'cloud-hq/core', 'marketplace/core'];
 const STYLE = ['.prettierrc.json', '.editorconfig', 'tsconfig.base.json'];
 let base;
 let work;
@@ -26,7 +26,7 @@ before(() => {
   base = mkdtempSync(join(tmpdir(), 'copies-base-'));
   for (const k of KEEP) cpSync(join(repo, k), join(base, k), { recursive: true, filter: skip });
   cpSync(join(repo, 'till/agent/src/printer.ts'), join(base, 'till/agent/src/printer.ts'), { recursive: true });
-  for (const p of ['branch-server', 'cloud-hq', 'till', 'stress-lab']) for (const f of STYLE) cpSync(join(repo, p, f), join(base, p, f));
+  for (const p of ['branch-server', 'cloud-hq', 'till', 'stress-lab', 'marketplace']) for (const f of STYLE) cpSync(join(repo, p, f), join(base, p, f));
 });
 after(() => {
   rmSync(base, { recursive: true, force: true });
@@ -145,5 +145,16 @@ describe('check-copies', () => {
     const before = readFileSync(join(work, 'till/shared/src/money.ts'), 'utf8');
     run();
     assert.equal(readFileSync(join(work, 'till/shared/src/money.ts'), 'utf8'), before);
+  });
+  it('a changed file in the online shop copy of the core is named, and so is its copy of shared', () => {
+    edit('marketplace/core/src/adapter.ts', (s) => '// drifted\n' + s);
+    let r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /marketplace\/core\/src\/adapter\.ts/);
+    edit('marketplace/core/src/adapter.ts', (s) => s.replace('// drifted\n', ''));
+    edit('marketplace/shared/src/phone.ts', (s) => '// drifted\n' + s);
+    r = run();
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /marketplace\/shared\/src\/phone\.ts/);
   });
 });

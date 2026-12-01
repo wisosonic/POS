@@ -20,6 +20,7 @@ import { PayrollPage } from './pages/PayrollPage';
 import { PaySetupPage } from './pages/PaySetupPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { PurchasingPage } from './pages/PurchasingPage';
+import { OnlineShopPage } from './pages/OnlineShopPage';
 import { RatesPage } from './pages/RatesPage';
 import { RestockPage } from './pages/RestockPage';
 import { SchedulePage } from './pages/SchedulePage';
@@ -82,6 +83,7 @@ export function App() {
         <NavLink to="/catalog">{t('Catalog')}</NavLink>
         <NavLink to="/rates">{t('Exchange rate')}</NavLink>
         <NavLink to="/customers">{t('Customers')}</NavLink>
+        <NavLink to="/online">{t('Online shop')}</NavLink>
         <NavLink to="/purchasing">{t('Purchasing')}</NavLink>
         <NavLink to="/restock">{t('Stock suggestions')}</NavLink>
         <NavLink to="/people">{t('People')}</NavLink>
@@ -109,6 +111,7 @@ export function App() {
           <Route path="/catalog" element={<CatalogPage me={me} />} />
           <Route path="/rates" element={<RatesPage me={me} />} />
           <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/online" element={<OnlineShopPage me={me} />} />
           <Route path="/purchasing" element={<PurchasingPage me={me} />} />
           <Route path="/restock" element={<RestockPage me={me} />} />
           <Route path="/people" element={<PeoplePage me={me} />} />

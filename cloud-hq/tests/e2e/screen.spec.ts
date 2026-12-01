@@ -105,12 +105,17 @@ test('a viewer sees the chain but none of the admin or pay pages, and is stopped
   await expect(vp.getByRole('heading', { name: 'The chain today' })).toBeVisible();
   for (const hidden of ['Staff', 'Backups', 'Payroll', 'Pay setup'])
     await expect(vp.getByRole('link', { name: hidden, exact: true })).toHaveCount(0);
-  for (const shown of ['Branches', 'People', 'Attendance', 'Schedule', 'Exchange rate'])
+  for (const shown of ['Branches', 'People', 'Attendance', 'Schedule', 'Exchange rate', 'Online shop'])
     await expect(vp.getByRole('link', { name: shown, exact: true })).toBeVisible();
   // the rate can be read, but a viewer is offered no way to set it
   await vp.getByRole('link', { name: 'Exchange rate', exact: true }).click();
   await expect(vp.getByTestId('current-rate')).toContainText('1$ =');
   await expect(vp.getByRole('button', { name: 'Set the rate' })).toHaveCount(0);
+  // the online shop's areas and orders can be read, but a viewer is offered no way to make a link code or change an area
+  await vp.getByRole('link', { name: 'Online shop', exact: true }).click();
+  await expect(vp.getByRole('heading', { name: 'Online shop', level: 1 })).toBeVisible();
+  await expect(vp.getByRole('button', { name: 'Make a link code' })).toHaveCount(0);
+  await expect(vp.getByRole('button', { name: 'Add the area' })).toHaveCount(0);
   // the schedule is readable, but a viewer is offered no way to change it
   await vp.getByRole('link', { name: 'Schedule', exact: true }).click();
   await expect(vp.getByRole('heading', { name: 'Schedule', level: 1 })).toBeVisible();

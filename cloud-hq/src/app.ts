@@ -36,6 +36,8 @@ import payrollRoutes from './modules/payroll/routes';
 import scheduleRoutes from './modules/hr/scheduleRoutes';
 import payslipRoutes from './modules/payslips/routes';
 import supplyRoutes from './modules/supply/routes';
+import marketRoutes from './modules/market/routes';
+import { resolveMarket } from './modules/market/service';
 import { asStaff, hasRole, type Capability, type Staff } from './modules/staff/context';
 import staffRoutes from './modules/staff/routes';
 import { staffOfToken } from './modules/staff/users';
@@ -55,6 +57,8 @@ declare module 'fastify' {
     staffTx: <T>(req: FastifyRequest, fn: (tx: Queryable) => Promise<T>) => Promise<T>;
     /** preHandler: a connected branch (`X-Branch-Token`). Sets `request.branch`. */
     branchOnly: (req: FastifyRequest) => Promise<void>;
+    /** preHandler: the online shop's program (`X-Market-Token`, docs/22). Gives access to the narrow `/market/*` API only. */
+    marketOnly: (req: FastifyRequest) => Promise<void>;
     /** The folder product pictures are kept in (named by their content, docs/12 §19). */
     uploadsDir: string;
     /** Backups of HQ's database: scheduled, on demand, and reported (docs/07 §3). */
@@ -67,6 +71,7 @@ declare module 'fastify' {
 }
 
 export const BRANCH_HEADER = 'x-branch-token';
+export const MARKET_HEADER = 'x-market-token';
 
 export type CentralOptions = {
   databasePath: string;
@@ -82,6 +87,8 @@ export type CentralOptions = {
   /** Per-IP limits on the open door (/sync/enrol). On in production, off by default elsewhere. */
   rateLimit?: boolean;
   production?: boolean;
+  /** Believe X-Forwarded-For (only behind a proxy). */
+  trustProxy?: boolean;
   /** Where product pictures are kept (default: `uploads` next to the database). */
   uploadsDir?: string;
   /** The built HQ screen (cloud-hq/web/dist). Without it HQ answers the API only. */
@@ -101,7 +108,7 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
   const db = openDatabase(options.databasePath);
   const app = Fastify({
     logger: options.logger ? (options.logStream ? { stream: options.logStream } : true) : false,
-    trustProxy: false,
+    trustProxy: options.trustProxy ?? false,
   }) as unknown as FastifyInstance;
   const registeredRoutes: { method: string; url: string }[] = [];
   app.addHook('onRoute', (route) => {
@@ -211,6 +218,11 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
     if (problem) throw new AppError(426, problem, PROTOCOL_PROBLEM_TEXT[problem]);
   });
 
+  app.decorate('marketOnly', async (req: FastifyRequest) => {
+    const raw = req.headers[MARKET_HEADER];
+    await resolveMarket(app.database, typeof raw === 'string' && raw ? raw : undefined);
+  });
+
   await app.register(
     async (api) => {
       api.get('/healthz', async () => ({ status: 'ok' }));
@@ -223,6 +235,7 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
       await api.register(staffRoutes);
       await api.register(reportRoutes);
       await api.register(supplyRoutes);
+      await api.register(marketRoutes);
       await api.register(purchasingRoutes);
       await api.register(customerRoutes);
       await api.register(backupRoutes);

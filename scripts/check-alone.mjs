@@ -23,6 +23,13 @@ const PROJECTS = [
     env: (data) => ({ DATABASE_PATH: join(data, 'hq.db'), HQ_ADMIN_TOKEN: 'check-alone-token-check-alone-token-0123456789' }),
   },
   {
+    // The online shop (docs/22): it starts with no HQ around (it says it is not linked and keeps trying), and answers its health check.
+    name: 'marketplace',
+    dir: 'marketplace',
+    port: 3914,
+    env: (data) => ({ DATABASE_PATH: join(data, 'market.db'), HQ_URL: 'http://127.0.0.1:3999' }),
+  },
+  {
     // The till's own server (step b). It needs no branch server to start: with no address saved it still answers, and says so.
     name: 'till',
     dir: 'till',

@@ -79,7 +79,7 @@ const lines = (s) =>
     .filter(Boolean);
 
 // ---------------------------------------------------------------- 1. shared/ : money, pricing, barcode, receipt, phone, payroll (the master is branch-server/shared)
-for (const project of ['till', 'cloud-hq', 'stress-lab']) mirrorTree(join(root, 'branch-server/shared'), join(root, project, 'shared'));
+for (const project of ['till', 'cloud-hq', 'stress-lab', 'marketplace']) mirrorTree(join(root, 'branch-server/shared'), join(root, project, 'shared'));
 
 // ---------------------------------------------------------------- 2. core/ : the database layer. HQ's copy MAY diverge (docs/12), but only on purpose:
 // a file that differs must be listed here with the reason, so a difference nobody meant cannot slip through.
@@ -104,6 +104,21 @@ const CORE_MAY_DIVERGE = {
     );
   }
   for (const f of inCopy) if (!existsSync(join(masterDir, f))) notes.push(`${rel(join(copyDir, f))} exists only at HQ (fine: HQ's own)`);
+}
+
+// ---------------------------------------------------------------- 2b. the online shop's core/ : a SUBSET of the master (it has no sync or printer), each file identical
+{
+  checked.pairs++;
+  const masterDir = join(root, 'branch-server/core');
+  const copyDir = join(root, 'marketplace/core');
+  for (const f of listFiles(copyDir)) {
+    if (f === 'package.json' || f === 'tsconfig.json') continue; // its own list of exports
+    if (!existsSync(join(masterDir, f))) {
+      problems.push({ copy: join(copyDir, f), what: 'is not in the master (extra file)', fix: `remove it, or add it to ${rel(masterDir)} first` });
+      continue;
+    }
+    sameFile(join(masterDir, f), join(copyDir, f), `copy ${rel(join(masterDir, f))} to ${rel(join(copyDir, f))}`);
+  }
 }
 
 // ---------------------------------------------------------------- 3. the print agent's copy of the printer: the master plus the drawer option, and nothing else
@@ -140,7 +155,7 @@ const CORE_MAY_DIVERGE = {
 }
 
 // ---------------------------------------------------------------- 4. the shared part of each project's code style (CLAUDE.md "Code style is per project too")
-for (const project of ['cloud-hq', 'till', 'stress-lab'])
+for (const project of ['cloud-hq', 'till', 'stress-lab', 'marketplace'])
   for (const f of ['.prettierrc.json', '.editorconfig', 'tsconfig.base.json'])
     sameFile(join(root, 'branch-server', f), join(root, project, f), `copy branch-server/${f} to ${project}/${f} (change one, change all three)`);
 

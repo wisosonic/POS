@@ -140,6 +140,7 @@ async function main() {
     PORT: String(brPort),
     DATABASE_PATH: brDb,
     UPLOADS_DIR: join(work, "branch", "uploads"),
+    BACKUP_DIR: join(work, "branch", "backups"), // a run must never back up into a project folder
     JWT_SECRET: "chain-screens-secret-".padEnd(40, "x"),
     WEB_DIST: join(repo, "till", "web", "dist"),
   });

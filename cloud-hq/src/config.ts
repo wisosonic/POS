@@ -8,6 +8,8 @@ export type CentralConfig = {
    */
   adminToken?: string;
   production: boolean;
+  /** Believe X-Forwarded-For. Only when a proxy (Apache, nginx) sits in front: otherwise every visitor looks like the proxy and the sign-in limits are shared by everyone. */
+  trustProxy: boolean;
   /** Where product pictures are kept (default: `uploads` next to the database). */
   uploadsDir?: string;
   /**
@@ -43,6 +45,7 @@ export function loadCentralConfig(env: NodeJS.ProcessEnv = process.env): Central
     port,
     adminToken,
     production: env.NODE_ENV === 'production',
+    trustProxy: env.TRUST_PROXY === '1',
     uploadsDir: env.UPLOADS_DIR || undefined,
     webDist: env.WEB_DIST || undefined,
     backupDir: env.BACKUP_DIR || undefined,

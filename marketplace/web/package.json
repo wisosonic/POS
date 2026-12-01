@@ -1,0 +1,23 @@
+{
+  "name": "@pos/shop-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The online shop's storefront (docs/22-marketplace.md): a phone-first page in English and Arabic. Built into dist and served by the marketplace program.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.4"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.2",
+    "vite": "^8.3.4"
+  }
+}

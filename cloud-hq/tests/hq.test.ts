@@ -176,7 +176,13 @@ describe('what HQ writes down', () => {
 });
 
 describe('protecting HQ itself (it is the first part reachable from the internet)', () => {
-  const OPEN = new Set(['GET /api/v1/healthz', 'POST /api/v1/sync/enrol', 'POST /api/v1/auth/login', 'GET /api/v1/print/payslips/:token']);
+  const OPEN = new Set([
+    'GET /api/v1/healthz',
+    'POST /api/v1/sync/enrol',
+    'POST /api/v1/market/enrol',
+    'POST /api/v1/auth/login',
+    'GET /api/v1/print/payslips/:token',
+  ]);
   const real = () => hq.app.registeredRoutes.filter((r) => r.url.startsWith(api) && !['HEAD', 'OPTIONS'].includes(r.method));
   const concrete = (url: string) => url.replace(/:\w+/g, '1');
 
@@ -190,7 +196,7 @@ describe('protecting HQ itself (it is the first part reachable from the internet
     for (const r of real()) {
       if (OPEN.has(`${r.method} ${r.url}`)) continue;
       const method = r.method.toLowerCase() as 'get' | 'post' | 'patch' | 'delete';
-      for (const headers of [{}, { Authorization: 'Bearer nope', 'X-Branch-Token': 'nope' }]) {
+      for (const headers of [{}, { Authorization: 'Bearer nope', 'X-Branch-Token': 'nope', 'X-Market-Token': 'nope' }]) {
         const res = await hq.http[method](concrete(r.url)).set(headers).send({});
         if (res.status !== 401) open.push(`${r.method} ${r.url} → ${res.status}`);
       }
@@ -251,5 +257,11 @@ describe('HQ configuration', () => {
     });
     expect(p).toMatchObject({ host: '0.0.0.0', port: 8443, production: true, allowedHosts: ['hq.example', 'other'] });
     expect(() => loadCentralConfig({ HQ_ADMIN_TOKEN: ADMIN_TOKEN, PORT: 'abc' })).toThrow(/PORT/);
+  });
+
+  it('believes X-Forwarded-For only when told a proxy is in front', () => {
+    expect(loadCentralConfig({}).trustProxy).toBe(false);
+    expect(loadCentralConfig({ TRUST_PROXY: '1' }).trustProxy).toBe(true);
+    expect(loadCentralConfig({ TRUST_PROXY: 'yes' }).trustProxy).toBe(false); // only the exact value
   });
 });

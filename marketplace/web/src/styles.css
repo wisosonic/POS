@@ -1,0 +1,339 @@
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --text: #1c2420;
+  --muted: #5d6a63;
+  --line: #dfe5e0;
+  --brand: #1f7a4d;
+  --brand-ink: #ffffff;
+  --warn-bg: #fff3d6;
+  --warn-ink: #6b4a00;
+  --ok-bg: #dff3e6;
+  --ok-ink: #14532d;
+  --danger: #b42318;
+  --radius: 12px;
+  --gap: 12px;
+  --gutter: 16px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #111612;
+    --surface: #1a211c;
+    --text: #e8efe9;
+    --muted: #9bab9f;
+    --line: #2b362e;
+    --brand: #3fb27a;
+    --brand-ink: #08170f;
+    --warn-bg: #3b2f0b;
+    --warn-ink: #f6d98a;
+    --ok-bg: #143823;
+    --ok-ink: #a9e6c1;
+    --danger: #ff8a80;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    16px/1.5 system-ui,
+    'Segoe UI',
+    Tahoma,
+    Arial,
+    sans-serif;
+}
+h1 {
+  font-size: 1.4rem;
+  margin: 8px 0;
+}
+a {
+  color: inherit;
+}
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: 0.875rem;
+}
+.num {
+  white-space: nowrap;
+}
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gap);
+  padding: 10px var(--gutter);
+  background: var(--surface);
+  border-block-end: 1px solid var(--line);
+}
+.top nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+.top nav a {
+  text-decoration: none;
+  padding: 6px 4px;
+}
+.brand {
+  font-weight: 700;
+  text-decoration: none;
+  color: var(--brand);
+  font-size: 1.15rem;
+}
+.badge {
+  display: inline-block;
+  min-width: 1.4em;
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: var(--brand-ink);
+  text-align: center;
+  font-size: 0.8rem;
+}
+.page {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: var(--gutter) var(--gutter) 96px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.page.narrow {
+  max-width: 480px;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--gap);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  align-items: center;
+}
+.row.between {
+  justify-content: space-between;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--gap);
+}
+.product {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pic {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--bg);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.pic .noimg {
+  width: 40%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--line);
+}
+.pname {
+  overflow-wrap: anywhere;
+}
+.search,
+.field input,
+.field textarea,
+.field select {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.btn,
+button.chip,
+.stepper button,
+.choice {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-decoration: none;
+}
+.btn.primary {
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+  font-weight: 600;
+}
+.btn.danger {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.btn.big {
+  width: 100%;
+  min-height: 56px;
+}
+.btn:disabled,
+.btn.disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.link {
+  background: none;
+  border: 0;
+  padding: 6px 4px;
+  font: inherit;
+  color: var(--brand);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-block-end: 4px;
+}
+.chip {
+  white-space: nowrap;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  text-decoration: none;
+}
+.chip.on {
+  background: var(--brand);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+}
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  text-align: start;
+  text-decoration: none;
+  min-height: 56px;
+}
+.choice:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.stepper button {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 1.25rem;
+}
+.stepper button:disabled {
+  opacity: 0.4;
+}
+.cartline {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  flex-wrap: wrap;
+}
+.totals > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+.banner {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  margin: 0;
+}
+.banner.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.banner.ok {
+  background: var(--ok-bg);
+  color: var(--ok-ink);
+}
+.cartbar {
+  position: fixed;
+  inset-inline: var(--gutter);
+  inset-block-end: var(--gutter);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 52px;
+  border-radius: var(--radius);
+  background: var(--brand);
+  color: var(--brand-ink);
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}

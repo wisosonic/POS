@@ -1,0 +1,354 @@
+// The online shop, against REAL servers (npm run test:market-chain). docs/22-marketplace.md.
+//
+// Starts a throwaway HQ, a branch server with stock and the marketplace as programs (own temp folder, free ports, 127.0.0.1 only), puts a tiny
+// proxy in front of the marketplace that does what Apache does on the cloud server (`/shop/...` goes to the program with `/shop` taken off), then drives
+// it in a real browser:
+//   1. HQ's Online shop page: a link code is made, an area is added (a shop, a fee, a smallest order).
+//   2. The marketplace program links to HQ with that code and pulls the catalog.
+//   3. A customer on a phone-sized screen: chooses the area, sees only what the shop has, searches, fills a cart, creates an account, places an order.
+//      The order is priced by HQ (not by the page), and what it holds back is gone from the catalog at once.
+//   4. HQ's Online shop page shows the order. The customer cancels it and the stock is back.
+//   5. Arabic turns the page right to left. No script or console error anywhere; the marketplace's log holds no password, phone number or token.
+// It needs the Playwright browser the till's tests use (`npx playwright install chromium` in till/). About a minute. Not part of CI.
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const HQ_PASSWORD = 'market-chain-hq-password';
+const BRANCH_PASSWORD = 'market-chain-branch-password';
+const CUSTOMER = { name: 'Rima Haddad', phone: '03 456 789', password: 'my-secret-shop-password' };
+
+const work = mkdtempSync(join(tmpdir(), 'market-chain-'));
+const children = [];
+const servers = [];
+const checks = [];
+const ok = (what) => {
+  checks.push(what);
+  console.log(`  ok  ${what}`);
+};
+const must = (cond, what) => {
+  if (!cond) throw new Error(`FAILED: ${what}`);
+  ok(what);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function npm(cwd, args, env = {}) {
+  const r = spawnSync('npm', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', shell: process.platform === 'win32' });
+  if (r.status !== 0) throw new Error(`npm ${args.join(' ')} failed in ${cwd}\n${(r.stderr || r.stdout || '').split('\n').slice(-12).join('\n')}`);
+}
+const freePort = () =>
+  new Promise((done, fail) => {
+    const s = net.createServer();
+    s.once('error', fail);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => done(port));
+    });
+  });
+function start(name, cwd, env) {
+  mkdirSync(join(work, 'logs'), { recursive: true });
+  const log = openSync(join(work, 'logs', `${name}.log`), 'a');
+  const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
+    cwd,
+    env: { ...process.env, FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
+    stdio: ['ignore', log, log],
+  });
+  children.push(child);
+  return child;
+}
+const stopAll = () => {
+  for (const s of servers) s.close();
+  for (const c of children) {
+    if (c.exitCode !== null) continue;
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(c.pid), '/T', '/F'], { stdio: 'ignore' });
+    else c.kill('SIGTERM');
+  }
+};
+const logOf = (name) => {
+  try {
+    return readFileSync(join(work, 'logs', `${name}.log`), 'utf8');
+  } catch {
+    return '';
+  }
+};
+const tail = (name) =>
+  logOf(name)
+    .split('\n')
+    .filter((l) => l && !/"msg":"(incoming request|request completed)"/.test(l))
+    .slice(-15)
+    .join('\n');
+async function waitUp(name, url) {
+  for (let i = 0; i < 120; i++) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {
+      /* not up yet */
+    }
+    await sleep(500);
+  }
+  throw new Error(`${name} did not come up\n${tail(name)}`);
+}
+async function until(what, fn, tries = 40, every = 1000) {
+  for (let i = 0; i < tries; i++) {
+    const r = await fn();
+    if (r) return r;
+    await sleep(every);
+  }
+  throw new Error(`gave up waiting for: ${what}`);
+}
+const json = async (method, url, { token, body } = {}) => {
+  const res = await fetch(url, {
+    method,
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+};
+
+/** What Apache does on the cloud server: /shop/x goes to the program as /x. */
+function shopProxy(target) {
+  const server = http.createServer((req, res) => {
+    if (!req.url.startsWith('/shop/') && req.url !== '/shop') {
+      res.writeHead(404).end('not the shop');
+      return;
+    }
+    const path = req.url.slice('/shop'.length) || '/';
+    const up = http.request({ host: '127.0.0.1', port: target, path, method: req.method, headers: { ...req.headers, host: `127.0.0.1:${target}` } }, (r) => {
+      res.writeHead(r.statusCode ?? 502, r.headers);
+      r.pipe(res);
+    });
+    up.on('error', () => res.writeHead(502).end());
+    req.pipe(up);
+  });
+  servers.push(server);
+  return new Promise((done) => server.listen(0, '127.0.0.1', () => done(server.address().port)));
+}
+
+async function main() {
+  console.log('market chain: building the HQ screen and the storefront');
+  npm(join(repo, 'cloud-hq'), ['run', 'build']);
+  npm(join(repo, 'marketplace'), ['run', 'build']);
+
+  const hqDir = join(repo, 'cloud-hq');
+  const brDir = join(repo, 'branch-server');
+  const mkDir = join(repo, 'marketplace');
+  for (const d of ['hq', 'branch', 'market']) mkdirSync(join(work, d), { recursive: true });
+  const hqDb = join(work, 'hq', 'hq.db');
+  const brDb = join(work, 'branch', 'pos.db');
+  npm(hqDir, ['run', 'create-admin', '--', 'owner', HQ_PASSWORD], { DATABASE_PATH: hqDb });
+  npm(brDir, ['run', 'create-admin', '--', 'admin', BRANCH_PASSWORD], { DATABASE_PATH: brDb });
+
+  const [hqPort, brPort, mkPort] = [await freePort(), await freePort(), await freePort()];
+  const HQ = `http://127.0.0.1:${hqPort}`;
+  const BR = `http://127.0.0.1:${brPort}`;
+  start('hq', hqDir, { PORT: String(hqPort), DATABASE_PATH: hqDb, UPLOADS_DIR: join(work, 'hq', 'uploads'), WEB_DIST: join(hqDir, 'web', 'dist') });
+  start('branch', brDir, {
+    PORT: String(brPort),
+    DATABASE_PATH: brDb,
+    UPLOADS_DIR: join(work, 'branch', 'uploads'),
+    BACKUP_DIR: join(work, 'branch', 'backups'), // a run must never back up into a project folder
+    JWT_SECRET: 'market-chain-secret-'.padEnd(40, 'x'),
+  });
+  await waitUp('hq', `${HQ}/api/v1/healthz`);
+  await waitUp('branch', `${BR}/api/v1/healthz`);
+  ok('HQ and a branch server are running as programs');
+
+  // ---- the chain: a rate, three products at HQ, a shop that connects and has stock
+  const hqToken = (await json('POST', `${HQ}/api/v1/auth/login`, { body: { username: 'owner', password: HQ_PASSWORD } })).body.token;
+  const hq = (method, path, body) => json(method, `${HQ}/api/v1${path}`, { token: hqToken, body });
+  must((await hq('POST', '/exchange-rates', { rateLbpPerUsd: 90000 })).status === 201, 'HQ has an exchange rate');
+  const product = async (name, priceMinor, currency) => (await hq('POST', '/products', { name, priceMinor, currency })).body.id;
+  const [rice, tea, milk] = [await product('Rice 1kg', 10000, 'LBP'), await product('Tea box', 200, 'USD'), await product('Milk 1L', 15000, 'LBP')];
+  const made = (await hq('POST', '/branches', { code: 'VER', name: 'Verdun', kind: 'sale' })).body;
+  const brToken = (await json('POST', `${BR}/api/v1/auth/login`, { body: { username: 'admin', password: BRANCH_PASSWORD } })).body.accessToken;
+  const connected = await json('POST', `${BR}/api/v1/sync/connect`, { token: brToken, body: { url: HQ, code: made.enrolCode } });
+  must(connected.status === 200, `the shop connects to HQ (${connected.status})`);
+  await until('the products to reach the shop', async () => (await json('GET', `${BR}/api/v1/stock?limit=50`, { token: brToken })).body?.data?.length >= 3);
+  for (const [id, qty] of [
+    [rice, '8'],
+    [tea, '3'],
+  ])
+    must((await json('POST', `${BR}/api/v1/stock/adjustments`, { token: brToken, body: { productId: id, qtyDelta: qty, reason: 'first stock' } })).status === 201, `the shop has stock of product ${id}`);
+  void milk; // no stock on purpose: it must not be offered online
+
+  const { chromium } = createRequire(join(repo, 'till', 'package.json'))('@playwright/test');
+  const browser = await chromium.launch();
+  try {
+    const problems = [];
+    const watch = (page, who) => {
+      page.on('pageerror', (e) => problems.push(`${who}: ${e.message}`));
+      page.on('console', (m) => {
+        if (m.type() === 'error' && !/status of 4\d\d|status of 503/.test(m.text())) problems.push(`${who} console: ${m.text()}`);
+      });
+    };
+
+    // ---- 1. HQ's Online shop page
+    const staff = await (await browser.newContext({ viewport: { width: 1366, height: 800 } })).newPage();
+    watch(staff, 'HQ');
+    await staff.goto(`${HQ}/`);
+    await staff.getByLabel('Name').fill('owner');
+    await staff.getByLabel('Password').fill(HQ_PASSWORD);
+    await staff.getByRole('button', { name: 'Sign in' }).click();
+    await staff.getByRole('link', { name: 'Online shop' }).click();
+    must((await staff.getByTestId('market-link-state').innerText()).includes('Not linked'), 'HQ says the online shop is not linked yet');
+    await staff.getByRole('button', { name: 'Make a link code' }).click();
+    const codeBox = staff.getByTestId('market-code');
+    await codeBox.waitFor();
+    const code = (await codeBox.locator('strong.code').innerText()).trim();
+    must(code.length >= 8, 'HQ shows a one-time link code, once');
+
+    await staff.getByLabel('Area name').fill('Verdun');
+    await staff.getByLabel('Shop that delivers').selectOption({ label: 'Verdun' });
+    await staff.getByLabel('Delivery fee (L.L.)').fill('50,000');
+    await staff.getByLabel('Smallest order (L.L.)').fill('10,000');
+    await staff.getByRole('button', { name: 'Add the area' }).click();
+    await staff.getByTestId('zone-row').first().waitFor();
+    must((await staff.getByTestId('zone-row').first().innerText()).includes('Verdun'), 'an area was added at HQ');
+
+    // ---- 2. the marketplace links with that code and pulls the catalog
+    start('market', mkDir, {
+      PORT: String(mkPort),
+      DATABASE_PATH: join(work, 'market', 'market.db'),
+      HQ_URL: HQ,
+      HQ_MARKET_CODE: code,
+      PULL_SECONDS: '5',
+      WEB_DIST: join(mkDir, 'web', 'dist'),
+    });
+    await waitUp('market', `http://127.0.0.1:${mkPort}/api/v1/healthz`);
+    const shopPort = await shopProxy(mkPort);
+    const SHOP = `http://127.0.0.1:${shopPort}/shop`;
+    const zones = await until('the shop to know the area', async () => {
+      const r = await json('GET', `${SHOP}/api/v1/zones`);
+      return r.body?.data?.length ? r.body.data : null;
+    });
+    must(zones[0].name === 'Verdun' && zones[0].open === true, 'the marketplace linked to HQ and pulled the area, open (its shop has been heard from)');
+    await staff.reload();
+    await staff.getByRole('link', { name: 'Online shop' }).click();
+    await until('HQ to say linked', async () => (await staff.getByTestId('market-link-state').innerText()).includes('Linked'), 10, 1000);
+    ok('HQ now says the online shop is linked');
+
+    // ---- 3. a customer on a phone
+    const phone = await (
+      await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    ).newPage();
+    watch(phone, 'customer');
+    await phone.goto(`${SHOP}/`);
+    await phone.getByTestId('zone-choice').first().waitFor();
+    await phone.getByTestId('zone-choice').first().click();
+    const names = async () => (await phone.getByTestId('product-card').locator('.pname').allInnerTexts()).map((t) => t.trim());
+    await until('the catalog to show', async () => (await names()).length > 0, 20, 1000);
+    // stock reaches HQ, then the marketplace, within a few seconds
+    await until('Rice and Tea to show', async () => {
+      await phone.reload();
+      const n = await names();
+      return n.includes('Rice 1kg') && n.includes('Tea box');
+    }, 20, 2000);
+    must(!(await names()).includes('Milk 1L'), 'only what the shop has is offered (the product with no stock is not)');
+
+    await phone.getByRole('searchbox').fill('ric');
+    await until('the search', async () => (await names()).join() === 'Rice 1kg', 10, 500);
+    ok('search narrows the list');
+    await phone.getByRole('searchbox').fill('');
+    await until('the full list again', async () => (await names()).length === 2, 10, 500);
+
+    const card = (name) => phone.getByTestId('product-card').filter({ hasText: name });
+    await card('Rice 1kg').getByTestId('add-to-cart').click();
+    await card('Rice 1kg').getByRole('button', { name: 'One more' }).click();
+    await card('Tea box').getByTestId('add-to-cart').click();
+    must((await phone.getByTestId('cart-count').innerText()) === '2', 'the cart holds two products');
+    await phone.getByTestId('cart-bar').click();
+    await phone.getByTestId('cart-line').first().waitFor();
+    must((await phone.getByTestId('cart-line').count()) === 2, 'the cart page lists both');
+    must((await phone.getByTestId('estimate-goods').innerText()).includes('200,000'), 'the cart estimates 200,000 L.L. (rice 2 x 10,000 + tea 2 USD at 90,000)');
+
+    await phone.getByTestId('to-checkout').click(); // not signed in: the sign-in page, then back to checkout
+    await phone.getByTestId('auth-form').waitFor();
+    await phone.getByRole('button', { name: 'New here? Create an account' }).click();
+    await phone.getByLabel('Your name').fill(CUSTOMER.name);
+    await phone.getByLabel('Phone number').fill(CUSTOMER.phone);
+    await phone.getByLabel('Password').fill('short');
+    await phone.getByRole('button', { name: 'Create the account' }).click();
+    must((await phone.getByRole('alert').innerText()).includes('at least 8 characters'), 'a short password is refused in words');
+    await phone.getByLabel('Password').fill(CUSTOMER.password);
+    await phone.getByRole('button', { name: 'Create the account' }).click();
+    await phone.getByTestId('place-order').waitFor();
+    ok('creating the account returns to the checkout');
+
+    await phone.getByTestId('address').fill('Verdun, Rachid Karami street, building 12');
+    await phone.getByTestId('place-order').click();
+    await phone.getByTestId('order-status').waitFor();
+    must((await phone.getByTestId('order-status').innerText()).includes('Placed'), 'the order is placed');
+    must((await phone.getByTestId('order-total').innerText()).includes('250,000'), 'HQ priced it: 200,000 goods + 50,000 delivery = 250,000 L.L.');
+    must((await phone.getByTestId('order-lines').innerText()).includes('Rice 1kg × 2'), 'the order lists what was ordered');
+    must((await phone.getByTestId('cart-count').count()) === 0, 'the cart is empty after ordering');
+
+    const rice$ = async () => {
+      const r = await json('GET', `${SHOP}/api/v1/catalog?zone=${zones[0].id}&q=rice`);
+      return r.body.data[0]?.availableMilli;
+    };
+    must(await until('the order to hold stock back', async () => ((await rice$()) === 6000 ? true : null), 10, 700), 'the order holds 2 of the 8 packs back: 6 can still be ordered');
+
+    // ---- 4. HQ sees it; the customer cancels; the stock is back
+    await staff.reload();
+    await staff.getByRole('link', { name: 'Online shop' }).click();
+    const row = staff.getByTestId('order-row').first();
+    await row.waitFor();
+    const text = await row.innerText();
+    must(text.includes(CUSTOMER.name) && text.includes('250,000') && text.includes('Placed'), 'HQ lists the order with the customer and its total');
+    await row.getByRole('button', { name: 'Lines' }).click();
+    await staff.getByTestId('order-detail').waitFor();
+    must((await staff.getByTestId('order-detail').innerText()).includes('Rachid Karami'), 'HQ shows where to deliver');
+
+    phone.once('dialog', (d) => void d.accept());
+    await phone.getByTestId('cancel-order').click();
+    await until('cancelled', async () => (await phone.getByTestId('order-status').innerText()).includes('Cancelled'), 10, 500);
+    ok('the customer cancelled the order');
+    must(await until('the stock to come back', async () => ((await rice$()) === 8000 ? true : null), 10, 700), 'cancelling gives the 2 packs back: 8 can be ordered again');
+
+    // a sign-in can be ended and the account is private
+    await phone.goto(`${SHOP}/orders`);
+    await phone.getByTestId('order-link').first().waitFor();
+    ok('the customer sees their own order history');
+
+    // ---- 5. Arabic, and a clean log
+    await phone.getByTestId('lang-switch').click();
+    must((await phone.evaluate(() => document.documentElement.dir)) === 'rtl', 'Arabic turns the page right to left');
+    must((await phone.getByTestId('cart-link').innerText()).includes('السلة'), 'and the menu is in Arabic');
+    await phone.getByTestId('lang-switch').click();
+
+    must(problems.length === 0, `no script or console errors${problems.length ? `: ${problems.join(' | ')}` : ''}`);
+    const log = logOf('market');
+    must(!log.includes(CUSTOMER.password) && !log.includes('456 789') && !log.includes('456789'), 'the marketplace log holds no password or phone number');
+    const token = await phone.evaluate(() => localStorage.getItem('shop.token'));
+    must(!!token && !log.includes(token), 'nor the customer sign-in token');
+    const hqLog = logOf('hq');
+    must(!hqLog.includes(CUSTOMER.password) && !hqLog.includes(code), 'HQ’s log holds no password or link code');
+  } finally {
+    await browser.close();
+  }
+}
+
+let failed = false;
+try {
+  await main();
+} catch (e) {
+  failed = true;
+  console.error(`\n${e instanceof Error ? e.message : e}\n\n--- HQ log\n${tail('hq')}\n--- branch log\n${tail('branch')}\n--- market log\n${tail('market')}`);
+} finally {
+  stopAll();
+  await sleep(1500);
+  try {
+    rmSync(work, { recursive: true, force: true });
+  } catch {
+    /* a log still held open: the system cleans the temp folder later */
+  }
+}
+console.log(failed ? '\nmarket chain: FAILED' : `\nmarket chain: ${checks.length} checks passed`);
+process.exit(failed ? 1 : 0);

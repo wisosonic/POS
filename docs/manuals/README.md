@@ -44,6 +44,7 @@ A **small shop with one till** puts the branch server and the till program on th
 | **HQ** (a PC, or a rented Windows server) | the HQ program and its screen | 4000 (behind a TLS proxy: 443 from outside) | [02 HQ](02-hq-installation.md) |
 | **Branch server PC** (one per shop) | the branch server: it owns the shop's database | 3000, on the shop network only | [03 Branch server](03-branch-server-installation.md) |
 | **Till PC** (one per till) | the till program (its own small server and the screens), the print agent if needed | 8080, on that PC only | [04 Till](04-till-installation.md) |
+| **Online shop** (optional; the same machine as HQ is fine) | the online shop program and its storefront, for customers' phones | 4002 (behind the same web server as HQ, at `/shop/`) | [09 Online shop](09-online-shop-installation.md) |
 
 ## 2. Which manual, in which order
 
@@ -54,8 +55,9 @@ A **small shop with one till** puts the branch server and the till program on th
 | 3 | [03 Branch server installation](03-branch-server-installation.md) | One shop at a time. Connect it to HQ **before** anyone adds products at the shop |
 | 4 | [04 Till installation](04-till-installation.md) | Each till PC, with its printer, drawer and scanner |
 | 5 | [05 Opening-day checklist](05-opening-day-checklist.md) | One sheet to prove the shop is ready, to print and tick |
+| 6 (optional) | [09 Online shop installation](09-online-shop-installation.md) | After HQ has a rate and a connected shop: the customers' online shop. Delivery by the shop's staff from the system is not built yet |
 
-**Not installed at a customer:** the **stress lab** (`stress-lab/`, `docs/20-stress-lab.md`) is a developer tool for testing the chain on one PC. **Not built yet:** the online shop (`marketplace/`) and the phone app (`mobile-app/`).
+**Not installed at a customer:** the **stress lab** (`stress-lab/`, `docs/20-stress-lab.md`) is a developer tool for testing the chain on one PC. **Built as a first slice only:** the online shop (`marketplace/`, [manual 9](09-online-shop-installation.md)): customers can order, but the shops do not yet pick or deliver an order from the system. **Not built yet:** the phone app (`mobile-app/`).
 
 ## 3. Conventions used in these manuals
 
@@ -73,6 +75,7 @@ Each machine gets **one folder** (`till`, `branch-server` or `cloud-hq`), copied
 npm run pack:project -- till D:\transfer
 npm run pack:project -- branch-server D:\transfer
 npm run pack:project -- cloud-hq D:\transfer
+npm run pack:project -- marketplace D:\transfer
 ```
 
 Each command writes one clean folder (about 1 MB) into `D:\transfer`; copy that folder to the machine with a USB stick or a network share. **Do not copy a project folder with `robocopy /XD` or by hand** unless you leave `node_modules`, `dist` and the test folders out exactly as the packer does: the packer knows that a source folder called `backups` inside `till\web\src\features` must be kept. On the machine you then run `npm install` (and `npm run build` for the till and HQ) inside that folder, which needs the internet once.
@@ -81,7 +84,7 @@ Each command writes one clean folder (about 1 MB) into `D:\transfer`; copy that 
 
 - **No stock check ever blocks a sale, and there is no tax.** Selling prices include everything. The shop's exchange rate (LBP per US dollar) is set by the admin and every sale remembers the rate it was made at.
 - **A till stops selling when it cannot reach its branch server.** It says so, keeps checking, and carries on by itself when the link is back. This is on purpose (it avoids sales that are later refused). So the branch server PC and the network cable matter more than any single till: put the server PC on a UPS (manual 1).
-- **HQ is the only machine reachable from the internet.** Branches always call HQ. A shop behind an ordinary router needs no open port.
+- **HQ, and the online shop if you install it, are the only machines reachable from the internet.** Branches always call HQ; the online shop calls HQ and nothing else. A shop behind an ordinary router needs no open port.
 - **Both chain set-up steps have a screen:** connecting a shop to HQ is **Settings → HQ link** at the shop ([manual 3](03-branch-server-installation.md), Part 5) and the chain's exchange rate is **Exchange rate** at HQ ([manual 2](02-hq-installation.md), Part 6).
 
 ## 6. Where the details are

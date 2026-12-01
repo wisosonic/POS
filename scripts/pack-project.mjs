@@ -1,7 +1,7 @@
 // Makes the folder to copy onto a machine: ONE project, without what the machine builds for itself (node_modules, build output), without its tests and
 // without any data. Copy the result (USB stick, network share, zip) to the machine, then run `npm install` (and `npm run build` for the till and HQ) there.
 //
-//   node scripts/pack-project.mjs <till|branch-server|cloud-hq> <destination folder> [--force]
+//   node scripts/pack-project.mjs <till|branch-server|cloud-hq|marketplace> <destination folder> [--force]
 //   npm run pack:project -- till D:\transfer          (the same, from the top level)
 //
 // It writes <destination>/<project>. The rules are the ones `npm run test:sandbox` uses to prove a project runs alone (scripts/sandbox-chain.mjs imports
@@ -11,7 +11,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'no
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const PROJECTS = ['till', 'branch-server', 'cloud-hq'];
+export const PROJECTS = ['till', 'branch-server', 'cloud-hq', 'marketplace'];
 /** A folder with any of these names anywhere in the path is build output or tool output: the machine makes its own. */
 export const SKIP_SEGMENTS = new Set(['node_modules', 'dist', 'test-results', 'playwright-report', 'coverage']);
 /** Only at the top of a project (a source folder deeper down may have the same name). */
@@ -52,6 +52,7 @@ const NEXT = {
   till: ['npm install', 'npm run build'],
   'branch-server': ['npm install'],
   'cloud-hq': ['npm install', 'npm run build'],
+  marketplace: ['npm install', 'npm run build'],
 };
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
