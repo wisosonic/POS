@@ -132,7 +132,17 @@ npm run create-admin -- admin "a long password"
 
 **Do this before anyone adds a product at this shop.** A shop connects with an **empty catalog**, because HQ owns the products and sends them down; a shop that already has its own products is refused (`CATALOG_NOT_EMPTY`).
 
-**This shop has no screen for it yet**, so use this command (it needs the admin you just made, HQ's address and this shop's **one-time code**). Replace the three values marked with `<…>`:
+**You do this from a till screen**, signed in as this shop's admin, so do it **after the first till is set up** ([manual 4](04-till-installation.md), Parts 3 and 4) and **before anyone adds a product**. You need HQ's address and this shop's **one-time code**.
+
+1. **At HQ:** **Branches** → add this shop (or **New code** for one that exists) and copy the one-time code. It is shown once.
+2. **At the shop's till screen:** sign in as the admin → **Settings → HQ link**.
+3. Type HQ's address (for example `https://hq.yourshop.com`) and the code, and press **Connect to HQ**.
+
+**You should see:** a green box saying **online · Connected, and in step with HQ**, then the shop's name and code as HQ knows them. The first connection downloads the catalog, prices and the exchange rate, and sends HQ what this shop already holds; with a large catalog and pictures it can take several minutes, and the box may say something other than online for the first seconds. The page refreshes by itself. **Compare with HQ** checks that both sides hold the same figures.
+
+The same page has **Send everything again** (safe to repeat, for when HQ reports a difference) and **Disconnect from HQ**. Once connected, **Settings → Exchange rate** says the rate is set at HQ.
+
+*Without a till screen yet (the check from the server itself):* the same connection can be made with a command. It needs the admin you just made. Replace the two values marked `<…>`:
 
 ```
 $base = 'http://localhost:3000/api/v1'
@@ -144,16 +154,16 @@ Start-Sleep -Seconds 10
 Invoke-RestMethod "$base/sync/status" -Headers $h | Select-Object linked, state, lastError
 ```
 
-**You should see:** `linked : True`, `state : online`, and an empty `lastError`. The first connection downloads the catalog, prices and the exchange rate, and sends HQ what this shop already holds; with a large catalog and pictures it can take several minutes, and `state` may read something other than `online` for the first seconds: run the last line again.
+It should print `linked : True`, `state : online` and an empty `lastError`.
 
 If it fails:
 
 | You see | Meaning |
 |---|---|
-| `422` after the connect command | The code was already used, has expired, or was typed wrong. At HQ: **Branches → New code**, then run the command again |
-| `409` / `CATALOG_NOT_EMPTY` | This shop already has products of its own. It cannot join a chain with them; use a fresh install |
-| "Unable to connect", or an address / certificate error | The shop's internet, HQ's address, or HQ's name and certificate (manual 2, Part 4). Open HQ's address in this PC's browser to see what it says |
-| `lastError` names HQ is older than this branch | Update HQ first (manual 2, Part 8) |
+| "That code is wrong, already used or has expired" (a `422`) | The code was already used, has expired, or was typed wrong. At HQ: **Branches → New code**, then connect again |
+| "already has products" (`409`, `CATALOG_NOT_EMPTY`) | This shop already has products of its own. It cannot join a chain with them; use a fresh install |
+| "Cannot reach HQ", or an address / certificate error | The shop's internet, HQ's address, or HQ's name and certificate (manual 2, Part 4). Open HQ's address in this PC's browser to see what it says |
+| The status box says HQ is older than this branch (or "incompatible") | Update HQ first (manual 2, Part 8) |
 
 **Check it from HQ:** HQ → **Overview** (or **Branches**) shows this shop as **connected**, and **Branch activity** shows its report within a minute. Open this shop's till screens (manual 4), and the products and the exchange rate are there.
 

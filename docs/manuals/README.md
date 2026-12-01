@@ -72,7 +72,7 @@ Each command writes one clean folder (about 1 MB) into `D:\transfer`; copy that 
 - **No stock check ever blocks a sale, and there is no tax.** Selling prices include everything. The shop's exchange rate (LBP per US dollar) is set by the admin and every sale remembers the rate it was made at.
 - **A till stops selling when it cannot reach its branch server.** It says so, keeps checking, and carries on by itself when the link is back. This is on purpose (it avoids sales that are later refused). So the branch server PC and the network cable matter more than any single till: put the server PC on a UPS (manual 1).
 - **HQ is the only machine reachable from the internet.** Branches always call HQ. A shop behind an ordinary router needs no open port.
-- **Two things in a chain have no screen yet** and are done with a short PowerShell command, both given in the manuals and tried against running servers: connecting a branch to HQ ([manual 3](03-branch-server-installation.md), Part 5) and setting the chain's exchange rate at HQ ([manual 2](02-hq-installation.md), Part 6).
+- **Both chain set-up steps have a screen:** connecting a shop to HQ is **Settings → HQ link** at the shop ([manual 3](03-branch-server-installation.md), Part 5) and the chain's exchange rate is **Exchange rate** at HQ ([manual 2](02-hq-installation.md), Part 6).
 
 ## 6. Where the details are
 

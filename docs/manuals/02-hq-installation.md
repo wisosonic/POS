@@ -117,16 +117,17 @@ HQ speaks plain HTTP. **Before anything outside the building can reach it, put a
 
 ### The exchange rate
 
-The rate is LBP per US dollar. **At HQ it is set for the whole chain, and every shop receives it.** A connected shop cannot set its own. **HQ's screen has no page for it yet**, so set it with this short command (it needs an HQ account with the **catalog** or **admin** role). Run it in PowerShell on any computer that can reach HQ; change the name, the rate and, if needed, the address:
+The rate is LBP per US dollar. **At HQ it is set for the whole chain, and every shop receives it.** A connected shop cannot set its own.
 
-```
-$hq = 'https://hq.yourshop.com/api/v1'      # on the HQ machine itself: 'http://localhost:4000/api/v1'
-$pw = Read-Host 'HQ password' -AsSecureString
-$login = Invoke-RestMethod "$hq/auth/login" -Method Post -ContentType 'application/json' -Body (@{ username = 'owner'; password = [Net.NetworkCredential]::new('', $pw).Password } | ConvertTo-Json)
-Invoke-RestMethod "$hq/exchange-rates" -Method Post -Headers @{ Authorization = "Bearer $($login.token)" } -ContentType 'application/json' -Body (@{ rateLbpPerUsd = 90000 } | ConvertTo-Json)
-```
+In HQ open **Exchange rate** (needs the **catalog** or **admin** role; every other role can read it). It shows the rate in force and the earlier ones.
 
-**You should see:** a record with `rateLbpPerUsd : 90000` and a time. To set it to start later, add `effectiveFrom = '2026-12-01T06:00:00Z'` inside the `@{ }`. **Do this first thing on every day the rate moves.** Every sale keeps the rate it was made at, forever.
+1. Type today's rate in **New rate (L.L. for one dollar)**, in whole numbers, for example `90,000`.
+2. To start it later, tick **Start it later** and choose the time.
+3. Press **Set the rate**. If it is more than 10% away from the rate in force, HQ asks "Is that right?" first (an extra zero is far more likely than a real move).
+
+**You should see:** **Right now** shows `1$ = 90,000 L.L.`, and the new row is marked **In force**. Every connected shop receives it within moments. **Do this first thing on every day the rate moves.** Every sale keeps the rate it was made at, forever.
+
+*Without the screen (a script, or a computer with no browser):* the same thing is `POST /api/v1/exchange-rates` with `{ "rateLbpPerUsd": 90000 }` and an HQ session token (see [docs/18](../18-hq-screen.md)).
 
 ### The products
 

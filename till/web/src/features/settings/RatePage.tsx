@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { ApiError, get, post } from '../../lib/api';
 import { groupThousands, parseLbpInput } from '../../lib/money';
 import type { RateRow } from '../../lib/types';
+import { useT } from '../../store/lang';
 import { toast } from '../../store/toast';
 import { Icon } from '../../components/Icon';
 
@@ -13,7 +14,11 @@ const SUSPICIOUS = 0.1;
 /** How many lira one dollar is worth today. Every sale made from now on uses it; sales already made keep theirs forever. */
 export function RatePage() {
   const queryClient = useQueryClient();
+  const t = useT();
   const history = useQuery({ queryKey: ['rates'], queryFn: () => get<{ data: RateRow[] }>('/exchange-rates').then((r) => r.data) });
+  // Connected to HQ, the rate is HQ's: the server refuses a rate set here (HQ_OWNS_RATES), so the form is not offered.
+  const link = useQuery({ queryKey: ['hq-link'], queryFn: () => get<{ linked: boolean }>('/sync/status') });
+  const hqOwnsRate = link.data?.linked === true;
   const [value, setValue] = useState('');
   const [later, setLater] = useState(false);
   const [start, setStart] = useState('');
@@ -66,7 +71,20 @@ export function RatePage() {
         {current && <div className="muted">{`Since ${when(current.effectiveFrom)}`}</div>}
       </div>
 
-      <form onSubmit={submit} style={{ display: 'grid', gap: 12, maxWidth: 420, marginBlock: 16 }}>
+      {hqOwnsRate && (
+        <section className="banner warn" style={{ marginBlock: 16, maxWidth: 560 }} data-testid="hq-owns-rate">
+          <div className="title">{t('The exchange rate is set at HQ')}</div>
+          {t(
+            'This branch is connected to HQ, so the rate is set there (HQ → Exchange rate) and arrives here by itself. Below is the rate this branch is using.',
+          )}
+        </section>
+      )}
+
+      <form
+        onSubmit={submit}
+        hidden={hqOwnsRate}
+        style={{ display: hqOwnsRate ? 'none' : 'grid', gap: 12, maxWidth: 420, marginBlock: 16 }}
+      >
         <label className="field">
           New rate (LL for one dollar)
           <input className="num" inputMode="numeric" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" />

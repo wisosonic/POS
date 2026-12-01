@@ -9,6 +9,7 @@ export const AR: Record<string, string> = {
   Branches: 'الفروع',
   Catalog: 'الكتالوج',
   Customers: 'العملاء',
+  'Exchange rate': 'سعر الصرف',
   Purchasing: 'المشتريات',
   'Stock suggestions': 'اقتراحات المخزون',
   People: 'الموظفون',
@@ -759,4 +760,31 @@ export const AR: Record<string, string> = {
   'report out of date': 'تقرير قديم',
   'its backup is old': 'نسخته الاحتياطية قديمة',
   'its backup failed': 'فشلت نسخته الاحتياطية',
+
+  // ---- the exchange rate
+  'Right now': 'الآن',
+  '1$ = {rate}': 'الدولار الواحد = {rate}',
+  'Since {when}': 'منذ {when}',
+  'No rate is set yet.': 'لم يُحدَّد أي سعر بعد.',
+  'Set today’s rate below.': 'حدّد سعر اليوم في الأسفل.',
+  'Someone with the catalog role sets it.': 'يحدده شخص لديه صلاحية الكتالوج.',
+  'New rate (L.L. for one dollar)': 'السعر الجديد (ليرة لبنانية مقابل دولار واحد)',
+  'Every connected branch uses it for sales from now on. Sales already made keep the rate they were made at.':
+    'يستخدمه كل فرع متصل في المبيعات من الآن. أما المبيعات التي تمّت فتحتفظ بالسعر الذي تمّت به.',
+  'Start it later': 'ابدأ به لاحقاً',
+  'Starts at': 'يبدأ في',
+  'Saving…': 'جارٍ الحفظ…',
+  'Set the rate': 'تحديد السعر',
+  'Earlier rates': 'الأسعار السابقة',
+  '1$ =': 'الدولار الواحد =',
+  'Not in force yet': 'لم يبدأ بعد',
+  'In force': 'ساري المفعول',
+  'The new rate is saved and starts at the time you chose.': 'تم حفظ السعر الجديد وسيبدأ في الوقت الذي اخترته.',
+  '1$ = {rate} from now on. Every connected branch receives it within moments.': '1$ = {rate} من الآن. يصل كل فرع متصل خلال لحظات.',
+  'The rate could not be saved.': 'تعذّر حفظ السعر.',
+  'Type how many lira one dollar is worth, in whole numbers, for example 90,000.':
+    'اكتب كم ليرة يساوي الدولار الواحد، بأرقام صحيحة، مثلاً 90,000.',
+  'Choose when the new rate starts.': 'اختر متى يبدأ السعر الجديد.',
+  'This changes the rate from {old} to {new}, more than {percent}%. Is that right?':
+    'هذا يغيّر السعر من {old} إلى {new}، أي أكثر من {percent}%. هل هذا صحيح؟',
 };

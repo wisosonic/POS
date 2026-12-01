@@ -56,6 +56,30 @@ test('the backups page tells an admin plainly that HQ is not making backups here
   await expect(page.getByText('HQ is not making backups')).toBeVisible();
 });
 
+test('an admin sets the chain rate on the screen: whole lira only, a big jump asks first, and it shows as the rate in force (US-HQ-screen)', async ({
+  page,
+}) => {
+  await signIn(page, ADMIN.name, ADMIN.password);
+  await page.getByRole('link', { name: 'Exchange rate' }).click();
+  await expect(page.getByRole('heading', { name: 'Exchange rate', level: 1 })).toBeVisible();
+
+  await page.getByLabel('New rate (L.L. for one dollar)').fill('90 000.5');
+  await page.getByRole('button', { name: 'Set the rate' }).click();
+  await expect(page.getByRole('alert')).toContainText('whole numbers');
+
+  await page.getByLabel('New rate (L.L. for one dollar)').fill('91,000');
+  await page.getByRole('button', { name: 'Set the rate' }).click();
+  await expect(page.getByTestId('current-rate')).toContainText('91,000');
+  await expect(page.getByTestId('rate-row').first()).toContainText('In force');
+
+  // an extra zero is far more likely a typo than a real move: HQ asks, and "no" changes nothing
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByLabel('New rate (L.L. for one dollar)').fill('910,000');
+  await page.getByRole('button', { name: 'Set the rate' }).click();
+  await expect(page.getByTestId('current-rate')).toContainText('91,000');
+  await expect(page.getByTestId('current-rate')).not.toContainText('910,000');
+});
+
 test('a viewer sees the chain but none of the admin or pay pages, and is stopped at "choose your password" first', async ({
   page,
   browser,
@@ -81,8 +105,12 @@ test('a viewer sees the chain but none of the admin or pay pages, and is stopped
   await expect(vp.getByRole('heading', { name: 'The chain today' })).toBeVisible();
   for (const hidden of ['Staff', 'Backups', 'Payroll', 'Pay setup'])
     await expect(vp.getByRole('link', { name: hidden, exact: true })).toHaveCount(0);
-  for (const shown of ['Branches', 'People', 'Attendance', 'Schedule'])
+  for (const shown of ['Branches', 'People', 'Attendance', 'Schedule', 'Exchange rate'])
     await expect(vp.getByRole('link', { name: shown, exact: true })).toBeVisible();
+  // the rate can be read, but a viewer is offered no way to set it
+  await vp.getByRole('link', { name: 'Exchange rate', exact: true }).click();
+  await expect(vp.getByTestId('current-rate')).toContainText('1$ =');
+  await expect(vp.getByRole('button', { name: 'Set the rate' })).toHaveCount(0);
   // the schedule is readable, but a viewer is offered no way to change it
   await vp.getByRole('link', { name: 'Schedule', exact: true }).click();
   await expect(vp.getByRole('heading', { name: 'Schedule', level: 1 })).toBeVisible();

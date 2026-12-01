@@ -19,6 +19,7 @@ const CustomersPage = page(() => import('./features/customers/CustomersPage'), '
 const DebtsPage = page(() => import('./features/customers/DebtsPage'), 'DebtsPage');
 const BackupsPage = page(() => import('./features/backups/BackupsPage'), 'BackupsPage');
 const ConnectionPage = page(() => import('./features/settings/ConnectionPage'), 'ConnectionPage');
+const HqLinkPage = page(() => import('./features/settings/HqLinkPage'), 'HqLinkPage');
 const HardwarePage = page(() => import('./features/settings/HardwarePage'), 'HardwarePage');
 const SetupPage = page(() => import('./features/settings/SetupPage'), 'SetupPage');
 const RatePage = page(() => import('./features/settings/RatePage'), 'RatePage');
@@ -102,6 +103,7 @@ export function App() {
                 <Route path="users" element={<UsersPage />} />
                 <Route path="terminals" element={<TerminalsPage />} />
                 <Route path="connection" element={<ConnectionPage />} />
+                <Route path="hq" element={<HqLinkPage />} />
                 <Route path="hardware" element={<HardwarePage />} />
                 <Route path="backups" element={<BackupsPage />} />
               </Route>

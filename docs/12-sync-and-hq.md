@@ -113,7 +113,7 @@ HQ staff sign in with their own accounts (§21: name, password, role). Everythin
 
 **Run the whole thing on one machine:** `npm run dev:chain` starts HQ (:4000) and branches A (:3000) and B (:3001), each with its own data folder under `data/chain/`. With `CHAIN_ADMIN_PASSWORD=<any password for this throw-away data>` set it also creates an `admin` in each branch, adds the branches at HQ and connects them. It was run for real: both branches online, HQ saw both, no secret reached the output. To look at a branch's screen: `API_URL=http://127.0.0.1:3000 npm run dev --prefix till/web`.
 
-**Not built yet:** the Settings > HQ screen (connect and status are API-only for now), HQ users (P3), and the chaos tests (P2d). Going up is P2b, §14; going down is P2c, §15.
+**The Settings screen is built (2026-12-01):** the branch's **Settings → HQ link** (admin only, `till/web/src/features/settings/HqLinkPage.tsx`) connects with HQ's address and the one-time code, shows the state, what is waiting to be sent and the last daily check, and offers **Compare with HQ** (`GET /sync/verify`), **Send everything again** (`POST /sync/resync`) and **Disconnect from HQ**; it refreshes every five seconds and shows the server's own words for a refusal. **Not built yet (when this was written):** HQ users (P3), and the chaos tests (P2d). Going up is P2b, §14; going down is P2c, §15.
 
 ## 14. What P2b built (2026-11-24): the sale cluster goes up
 

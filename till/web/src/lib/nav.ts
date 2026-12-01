@@ -59,6 +59,7 @@ export const SETTINGS_NAV: NavItem[] = [
   { to: '/settings/users', label: 'Users', icon: 'users', min: 'admin' },
   { to: '/settings/terminals', label: 'Tills', icon: 'till', min: 'admin' },
   { to: '/settings/connection', label: 'Branch server', icon: 'network', min: 'admin' },
+  { to: '/settings/hq', label: 'HQ link', icon: 'network', min: 'admin' },
   { to: '/settings/hardware', label: 'Hardware', icon: 'hardware', min: 'admin' },
   { to: '/settings/backups', label: 'Backups', icon: 'backups', min: 'admin' },
 ];

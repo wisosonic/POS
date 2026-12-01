@@ -11,7 +11,7 @@ Shop: ________________  Date: ____________  Installer: ________________  Owner /
 | ☐ | `Get-ScheduledTask 'Chain HQ'` says `Running`, and `https://<HQ name>` shows the sign-in page **with a padlock** from another computer | [02](02-hq-installation.md) Parts 3 and 4 |
 | ☐ | The owner signs in, and each HQ person has their **own** account (Staff page). No shared password | [02](02-hq-installation.md) Part 5 |
 | ☐ | `HQ_ADMIN_TOKEN` is **not** in `C:\POS-HQ\service.env` | [02](02-hq-installation.md) Appendix |
-| ☐ | **Today's exchange rate** is set at HQ (the command in manual 2, Part 6) | [02](02-hq-installation.md) Part 6 |
+| ☐ | **Today's exchange rate** is set at HQ (**Exchange rate** page, manual 2, Part 6) | [02](02-hq-installation.md) Part 6 |
 | ☐ | The products are loaded (Catalog → Import, checked and applied) and a few were spot-checked: name, barcode, price, currency | [02](02-hq-installation.md) Part 6 |
 | ☐ | This shop exists under **Branches** with the right kind (shop or stock) | [02](02-hq-installation.md) Part 6 |
 | ☐ | HQ **Backups** page: a backup was made today ("Back up now"), it is **encrypted**, and **copied to a second place** | [02](02-hq-installation.md) Part 7 |
@@ -27,7 +27,7 @@ Shop: ________________  Date: ____________  Installer: ________________  Owner /
 | ☐ | `Get-ScheduledTask 'Darwish POS'` says `Running`; the healthz command prints `200` | [03](03-branch-server-installation.md) Part 3 |
 | ☐ | **Restart the PC.** The server is running again by itself, with nobody signed in | [03](03-branch-server-installation.md) Part 11 |
 | ☐ | From a till PC, `Test-NetConnection <address> -Port 3000` says `True` | [03](03-branch-server-installation.md) Part 4 |
-| ☐ | **Connected to HQ** (`linked : True`, `state : online`); HQ shows the shop as **connected** and the shop's **products and exchange rate** appear on the till | [03](03-branch-server-installation.md) Part 5 |
+| ☐ | **Connected to HQ** (Settings → **HQ link** says **online**, and **Compare with HQ** says both hold the same); HQ shows the shop as **connected** and the shop's **products and exchange rate** appear on the till | [03](03-branch-server-installation.md) Part 5 |
 | ☐ | `npm run preflight -- --env C:\POS\service.env` has **no FAIL** | [03](03-branch-server-installation.md) Part 8 |
 | ☐ | Settings → Backups: a backup was made today, **encrypted**, with a **second copy** on the other drive | [03](03-branch-server-installation.md) Part 7 |
 | ☐ | **The restore drill was done** for this shop on another PC | [03](03-branch-server-installation.md) Part 7 |

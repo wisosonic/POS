@@ -682,4 +682,64 @@ export const AR: Record<string, string> = {
   'Expense: {title}': 'مصروف: {title}',
   'Register opened': 'فُتح الصندوق',
   'A receipt did not print': 'تعذّرت طباعة إيصال',
+
+  // ---- the link to HQ (Settings)
+  'HQ link': 'الربط بالمركز الرئيسي',
+  'HQ address': 'عنوان المركز الرئيسي',
+  'One-time code': 'الرمز لمرة واحدة',
+  'Connect to HQ': 'الاتصال بالمركز الرئيسي',
+  'Connecting…': 'جارٍ الاتصال…',
+  'Connected to HQ as {name}.': 'تم الاتصال بالمركز الرئيسي باسم {name}.',
+  'Could not connect to HQ.': 'تعذّر الاتصال بالمركز الرئيسي.',
+  'Type HQ’s address, for example https://hq.yourshop.com': 'اكتب عنوان المركز الرئيسي، مثلاً https://hq.yourshop.com',
+  'Type the one-time code HQ made for this branch.': 'اكتب الرمز لمرة واحدة الذي أنشأه المركز الرئيسي لهذا الفرع.',
+  'This branch is not connected to HQ. In HQ, open Branches, add this branch and copy its one-time code, then type HQ’s address and that code here.':
+    'هذا الفرع غير متصل بالمركز الرئيسي. في المركز الرئيسي افتح الفروع وأضف هذا الفرع وانسخ رمزه لمرة واحدة، ثم اكتب هنا عنوان المركز الرئيسي وذلك الرمز.',
+  'After connecting, the products, prices and exchange rate come from HQ, and this branch’s sales go up to it. A branch that already has products of its own cannot be connected: use a fresh install and add the products at HQ.':
+    'بعد الاتصال تأتي المنتجات والأسعار وسعر الصرف من المركز الرئيسي، وتُرسل مبيعات هذا الفرع إليه. لا يمكن ربط فرع لديه منتجات خاصة به: استخدم تثبيتاً جديداً وأضف المنتجات في المركز الرئيسي.',
+  'The connection status could not be read.': 'تعذّرت قراءة حالة الاتصال.',
+  'not connected': 'غير متصل',
+  online: 'متصل',
+  offline: 'غير متصل بالإنترنت',
+  refused: 'مرفوض',
+  incompatible: 'غير متوافق',
+  'Not connected to HQ.': 'غير متصل بالمركز الرئيسي.',
+  'Connected, and in step with HQ.': 'متصل ومتزامن مع المركز الرئيسي.',
+  'HQ cannot be reached right now. The shop keeps selling, and everything is sent as soon as HQ is back.':
+    'تعذّر الوصول إلى المركز الرئيسي الآن. يستمر المتجر بالبيع ويُرسل كل شيء فور عودته.',
+  'HQ no longer accepts this branch. Ask HQ for a new one-time code and connect again.':
+    'لم يعد المركز الرئيسي يقبل هذا الفرع. اطلب منه رمزاً جديداً لمرة واحدة ثم اتصل من جديد.',
+  'This branch and HQ run versions that cannot work together. Update the older one.':
+    'يعمل هذا الفرع والمركز الرئيسي بإصدارين لا يعملان معاً. حدّث الأقدم منهما.',
+  'Branch at HQ': 'الفرع في المركز الرئيسي',
+  'Connected since {when}': 'متصل منذ {when}',
+  'Last answer from HQ: {when}': 'آخر رد من المركز الرئيسي: {when}',
+  '{n} change(s) are waiting to be sent.': '{n} تغيير بانتظار الإرسال.',
+  'Nothing is waiting to be sent.': 'لا شيء بانتظار الإرسال.',
+  'Sending the history from before the connection: {sent} of {total} records.': 'إرسال السجل السابق للاتصال: {sent} من {total} سجل.',
+  'Not checked yet.': 'لم يُفحص بعد.',
+  'Checked {when}: HQ holds exactly what this branch holds.': 'فُحص {when}: لدى المركز الرئيسي نفس ما لدى هذا الفرع تماماً.',
+  'Checked {when}: HQ differs from this branch on {n} day(s). Use “Send everything again”.':
+    'فُحص {when}: يختلف المركز الرئيسي عن هذا الفرع في {n} يوم. استخدم «إرسال كل شيء من جديد».',
+  'Not checked yet: something is still being sent.': 'لم يُفحص بعد: ما زال هناك شيء يُرسل.',
+  'The last check could not be made: {error}': 'تعذّر إجراء آخر فحص: {error}',
+  'Compare with HQ': 'مقارنة مع المركز الرئيسي',
+  'Comparing…': 'جارٍ المقارنة…',
+  'Could not compare with HQ.': 'تعذّرت المقارنة مع المركز الرئيسي.',
+  'Send everything again': 'إرسال كل شيء من جديد',
+  'Send everything to HQ again? It is safe to repeat, but it can take a while on a big shop.':
+    'إرسال كل شيء إلى المركز الرئيسي من جديد؟ لا ضرر من التكرار لكنه قد يستغرق وقتاً في متجر كبير.',
+  'Sending everything to HQ again.': 'يجري إرسال كل شيء إلى المركز الرئيسي من جديد.',
+  'Could not start sending again.': 'تعذّر بدء الإرسال من جديد.',
+  'Disconnect from HQ': 'قطع الاتصال بالمركز الرئيسي',
+  'Disconnect this branch from HQ? It keeps everything it has and keeps selling, but it stops sending to HQ and stops receiving prices, products and the exchange rate.':
+    'قطع اتصال هذا الفرع بالمركز الرئيسي؟ يحتفظ بكل ما لديه ويستمر بالبيع، لكنه يتوقف عن الإرسال إلى المركز الرئيسي وعن استلام الأسعار والمنتجات وسعر الصرف.',
+  'Disconnected from HQ.': 'تم قطع الاتصال بالمركز الرئيسي.',
+  'Could not disconnect.': 'تعذّر قطع الاتصال.',
+  'HQ holds exactly what this branch holds.': 'لدى المركز الرئيسي نفس ما لدى هذا الفرع تماماً.',
+  'Not the same yet: some changes are still waiting to be sent.': 'ليس متطابقاً بعد: ما زالت بعض التغييرات بانتظار الإرسال.',
+  'Different from HQ in: {tables}. Use “Send everything again”.': 'مختلف عن المركز الرئيسي في: {tables}. استخدم «إرسال كل شيء من جديد».',
+  'The exchange rate is set at HQ': 'سعر الصرف يُحدَّد في المركز الرئيسي',
+  'This branch is connected to HQ, so the rate is set there (HQ → Exchange rate) and arrives here by itself. Below is the rate this branch is using.':
+    'هذا الفرع متصل بالمركز الرئيسي، لذلك يُحدَّد السعر هناك (المركز الرئيسي ← سعر الصرف) ويصل إلى هنا تلقائياً. في الأسفل السعر الذي يستخدمه هذا الفرع.',
 };

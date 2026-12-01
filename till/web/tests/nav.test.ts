@@ -46,13 +46,14 @@ describe('the menu', () => {
       'Users',
       'Tills',
       'Branch server',
+      'HQ link',
       'Hardware',
       'Backups',
     ]);
     const only = (role: 'cashier' | 'manager' | 'admin') => SETTINGS_NAV.filter((i) => atLeast(role, i.min)).map((i) => i.label);
     expect(only('cashier')).toEqual(['Appearance', 'Language']);
     expect(only('manager')).toEqual(['Appearance', 'Language']);
-    expect(only('admin')).toHaveLength(9);
+    expect(only('admin')).toHaveLength(10);
     expect(NAV.flatMap((s) => s.items).some((i) => SETTINGS_NAV.some((a) => a.to === i.to))).toBe(false); // listed once
   });
 

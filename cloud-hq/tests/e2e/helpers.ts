@@ -29,7 +29,7 @@ export async function signIn(page: Page, name: string, password: string): Promis
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
-/** The session token the page itself holds, for set-up the screen has no page for (an exchange rate). The token never leaves this test. */
+/** The session token the page itself holds, for quick set-up that is not what a test is about (an exchange rate: the Exchange rate page has its own test). The token never leaves this test. */
 export async function apiAs(page: Page) {
   const token = await page.evaluate(
     () => (JSON.parse(sessionStorage.getItem('hq-session') ?? 'null') as { token: string } | null)?.token ?? '',
