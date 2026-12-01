@@ -14,8 +14,8 @@ export const LINK_CODE_MINUTES = 30;
 /** A branch HQ has not heard from for longer than this takes no new online orders (docs/22 §1). */
 export const STALE_BRANCH_MINUTES = 10;
 const SEEN_EVERY_SECONDS = 10;
-/** An order is "open" (it holds stock back) until it is finished. */
-const OPEN_STATUSES = ['placed'] as const;
+/** An order holds stock back while it is alive and its goods are still on the shelf: until the shop dispatches it (then the stock has really left). */
+const RESERVING_STAGES = ['placed', 'accepted', 'ready'] as const;
 
 // ------------------------------------------------------------------ the link
 
@@ -203,9 +203,9 @@ async function availableFor(q: Queryable, branchIds: number[], from: number, to:
   for (const h of held) out.set(`${h.branch_id}:${h.product_id}`, h.qty);
   const reserved = await q.all<{ branch_id: number; product_id: number; qty: number }>(
     `SELECT o.branch_id, i.product_id, SUM(i.qty_milli) AS qty FROM online_order_items i JOIN online_orders o ON o.id = i.order_id
-      WHERE o.status IN (${OPEN_STATUSES.map(() => '?').join(',')}) AND o.branch_id IN (${marks}) AND i.product_id BETWEEN ? AND ?
+      WHERE o.status = 'placed' AND o.stage IN (${RESERVING_STAGES.map(() => '?').join(',')}) AND o.branch_id IN (${marks}) AND i.product_id BETWEEN ? AND ?
       GROUP BY o.branch_id, i.product_id`,
-    [...OPEN_STATUSES, ...branchIds, from, to],
+    [...RESERVING_STAGES, ...branchIds, from, to],
   );
   for (const r of reserved) out.set(`${r.branch_id}:${r.product_id}`, (out.get(`${r.branch_id}:${r.product_id}`) ?? 0) - r.qty);
   for (const [k, v] of out) if (v <= 0) out.delete(k);
@@ -288,6 +288,11 @@ type OrderRow = {
   address: string;
   note: string | null;
   status: string;
+  stage: string;
+  cancelled_by: string | null;
+  final_total_lbp: number | null;
+  picked_json: string | null;
+  sale_ref: number | null;
   rate_lbp_per_usd: number;
   subtotal_lbp: number;
   fee_lbp: number;
@@ -295,6 +300,9 @@ type OrderRow = {
   created_at: string;
   updated_at: string;
 };
+
+/** The state a person sees: cancelled, or how far a live order has got. */
+export const displayState = (o: { status: string; stage: string }): string => (o.status === 'cancelled' ? 'cancelled' : o.stage);
 type ItemRow = { product_id: number; name: string; qty_milli: number; price_minor: number; currency: string; line_total_lbp: number };
 
 async function orderJson(q: Queryable, o: OrderRow, withBranch: boolean) {
@@ -305,9 +313,11 @@ async function orderJson(q: Queryable, o: OrderRow, withBranch: boolean) {
   const events = await q.all<{ type: string; at: string }>('SELECT type, at FROM online_order_events WHERE order_id = ? ORDER BY id', [
     o.id,
   ]);
+  const picked = o.picked_json ? (JSON.parse(o.picked_json) as { productId: number; qtyMilli: number; lineTotalLbp: number }[]) : null;
   return {
     id: o.id,
-    status: o.status,
+    status: displayState(o),
+    cancelledBy: o.status === 'cancelled' ? o.cancelled_by : null,
     customer: { id: o.market_customer_id, name: o.customer_name, phone: o.phone },
     zone: { id: o.zone_id, name: o.zone_name },
     ...(withBranch ? { branchId: o.branch_id } : {}),
@@ -317,6 +327,10 @@ async function orderJson(q: Queryable, o: OrderRow, withBranch: boolean) {
     subtotalLbp: o.subtotal_lbp,
     feeLbp: o.fee_lbp,
     totalLbp: o.total_lbp,
+    /** What to collect once the shop has packed the order (after any item it did not have). Same as `totalLbp` until then. */
+    toPayLbp: o.final_total_lbp ?? o.total_lbp,
+    picked,
+    saleRef: o.sale_ref,
     createdAt: o.created_at,
     updatedAt: o.updated_at,
     lines: items.map((i) => ({
@@ -450,6 +464,8 @@ export async function placeOrder(q: Queryable, key: string, input: OrderInput) {
     );
   }
   await q.run('INSERT INTO online_order_events (order_id, type, actor, at) VALUES (?, ?, ?, ?)', [created.id, 'placed', 'customer', now]);
+  // The shop that serves the area gets the order (and only that shop: the change log line carries its id).
+  await sendDown(q, zone.branch_id, created.id);
   const row = (await q.one<OrderRow>('SELECT * FROM online_orders WHERE id = ?', [created.id]))!;
   return { order: await orderJson(q, row, true), replayed: false };
 }
@@ -474,11 +490,15 @@ export async function orderOfCustomer(q: Queryable, id: number, customerId: numb
 export async function cancelOrderOfCustomer(q: Queryable, id: number, customerId: number) {
   const row = await q.one<OrderRow>('SELECT * FROM online_orders WHERE id = ? AND market_customer_id = ?', [id, customerId]);
   if (!row) throw E.notFound('Order');
-  if (row.status !== 'placed')
+  if (row.status !== 'placed' || row.stage !== 'placed')
     throw E.conflict('ORDER_NOT_CANCELLABLE', 'This order can no longer be cancelled here. Please call the shop.');
   const now = nowIso();
-  await q.run(`UPDATE online_orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'placed'`, [now, id]);
+  await q.run(
+    `UPDATE online_orders SET status = 'cancelled', cancelled_by = 'customer', updated_at = ? WHERE id = ? AND status = 'placed' AND stage = 'placed'`,
+    [now, id],
+  );
   await q.run('INSERT INTO online_order_events (order_id, type, actor, at) VALUES (?, ?, ?, ?)', [id, 'cancelled', 'customer', now]);
+  await sendDown(q, row.branch_id, id, false); // the shop's copy says cancelled
   return orderOfCustomer(q, id, customerId);
 }
 
@@ -487,7 +507,8 @@ export async function cancelOrderOfCustomer(q: Queryable, id: number, customerId
 export async function listOrdersForStaff(q: Queryable, opts: { status?: string; limit: number }) {
   const rows = opts.status
     ? await q.all<OrderRow & { branch_name: string }>(
-        'SELECT o.*, b.name AS branch_name FROM online_orders o JOIN branches b ON b.id = o.branch_id WHERE o.status = ? ORDER BY o.id DESC LIMIT ?',
+        `SELECT o.*, b.name AS branch_name FROM online_orders o JOIN branches b ON b.id = o.branch_id
+          WHERE CASE WHEN o.status = 'cancelled' THEN 'cancelled' ELSE o.stage END = ? ORDER BY o.id DESC LIMIT ?`,
         [opts.status, opts.limit],
       )
     : await q.all<OrderRow & { branch_name: string }>(
@@ -496,13 +517,14 @@ export async function listOrdersForStaff(q: Queryable, opts: { status?: string; 
       );
   return rows.map((o) => ({
     id: o.id,
-    status: o.status,
+    status: displayState(o),
     customerName: o.customer_name,
     phone: o.phone,
     zone: o.zone_name,
     branchId: o.branch_id,
     branchName: o.branch_name,
     totalLbp: o.total_lbp,
+    toPayLbp: o.final_total_lbp ?? o.total_lbp,
     createdAt: o.created_at,
   }));
 }
@@ -511,4 +533,115 @@ export async function orderForStaff(q: Queryable, id: number) {
   const row = await q.one<OrderRow>('SELECT * FROM online_orders WHERE id = ?', [id]);
   if (!row) throw E.notFound('Order');
   return orderJson(q, row, true);
+}
+
+// ------------------------------------------------------------------ handing orders to the shop and taking its progress back (P9b, docs/22 §9)
+
+/** Tell the shop about an order (and, when `withLines`, its lines): a change log line for that branch only, which it pulls like any change from HQ. */
+async function sendDown(q: Queryable, branchId: number, orderId: number, withLines = true): Promise<void> {
+  const now = nowIso();
+  await q.run('INSERT INTO change_log (tbl, pk, op, created_at, branch_id) VALUES (?, ?, ?, ?, ?)', [
+    'online_orders',
+    orderId,
+    'u',
+    now,
+    branchId,
+  ]);
+  if (!withLines) return;
+  const items = await q.all<{ id: number }>('SELECT id FROM online_order_items WHERE order_id = ? ORDER BY id', [orderId]);
+  for (const i of items)
+    await q.run('INSERT INTO change_log (tbl, pk, op, created_at, branch_id) VALUES (?, ?, ?, ?, ?)', [
+      'online_order_items',
+      i.id,
+      'u',
+      now,
+      branchId,
+    ]);
+}
+
+/**
+ * The shop takes an order. This is the one step that asks HQ (the shop calls it, so a customer cancelling and a shop accepting at the same moment are
+ * decided in ONE place, one after the other): an order the customer has cancelled cannot be accepted, and an order that is accepted cannot be cancelled by
+ * the customer any more. Asking again is fine.
+ */
+export async function acceptOrder(q: Queryable, branchId: number, orderId: number): Promise<{ stage: string }> {
+  const o = await q.one<OrderRow>('SELECT * FROM online_orders WHERE id = ? AND branch_id = ?', [orderId, branchId]);
+  if (!o) throw E.notFound('Order');
+  if (o.status === 'cancelled') throw E.conflict('ORDER_CANCELLED', 'The customer has cancelled this order');
+  if (o.stage === 'placed') {
+    const now = nowIso();
+    await q.run(`UPDATE online_orders SET stage = 'accepted', updated_at = ? WHERE id = ? AND stage = 'placed' AND status = 'placed'`, [
+      now,
+      orderId,
+    ]);
+    await q.run('INSERT INTO online_order_events (order_id, type, actor, at) VALUES (?, ?, ?, ?)', [orderId, 'accepted', 'shop', now]);
+    return { stage: 'accepted' };
+  }
+  return { stage: o.stage };
+}
+
+type FulfilmentRow = { id: number; order_id: number; type: string; detail: string | null; created_at: string };
+type Detail = { lines?: { productId: number; qtyMilli: number; lineTotalLbp: number }[]; totalLbp?: number; saleRef?: number };
+
+/** The stage an event moves a live order to, and the stages it may come from. */
+const MOVES: Record<string, { to: string; from: readonly string[]; event: string }> = {
+  accepted: { to: 'accepted', from: ['placed'], event: 'accepted' },
+  ready: { to: 'ready', from: ['placed', 'accepted'], event: 'ready' },
+  dispatched: { to: 'out_for_delivery', from: ['placed', 'accepted', 'ready'], event: 'out_for_delivery' },
+  delivered: { to: 'delivered', from: ['placed', 'accepted', 'ready', 'out_for_delivery'], event: 'delivered' },
+  failed: { to: 'failed', from: ['out_for_delivery'], event: 'failed' },
+};
+
+/**
+ * Take in what a branch did with its online orders (called inside the transaction that stored its facts). Each branch event moves its order along
+ * once (a repeated batch is recognised by the event's id and changes nothing), never backwards, and only for an order that belongs to that branch.
+ * A rejection by the shop cancels the order and tells the shop's copy.
+ */
+export async function applyFulfilment(
+  q: Queryable,
+  branchId: number,
+  facts: { tbl: string; op: 'u' | 'd'; row?: Record<string, unknown> }[],
+): Promise<void> {
+  for (const f of facts) {
+    if (f.tbl !== 'order_fulfilment' || f.op !== 'u' || !f.row) continue;
+    const e = f.row as unknown as FulfilmentRow;
+    const o = await q.one<OrderRow>('SELECT * FROM online_orders WHERE id = ? AND branch_id = ?', [e.order_id, branchId]);
+    if (!o) continue; // not an order of this branch: nothing to move
+    const now = nowIso();
+    const move = MOVES[e.type];
+    const rejected = e.type === 'rejected';
+    if (!move && !rejected) continue;
+    // HQ already recorded the acceptance when the shop asked for it: the branch's own line says nothing new.
+    if (e.type === 'accepted' && o.stage !== 'placed') continue;
+    const typeName = rejected ? 'cancelled' : move!.event;
+    const noted = await q.run(
+      `INSERT INTO online_order_events (order_id, type, actor, at, branch_event_id) VALUES (?, ?, 'shop', ?, ?)
+         ON CONFLICT (order_id, branch_event_id) WHERE branch_event_id IS NOT NULL DO NOTHING`,
+      [o.id, typeName, e.created_at, e.id],
+    );
+    if (noted.changes === 0) continue; // seen before
+    if (rejected) {
+      if (o.status === 'placed' && ['placed', 'accepted', 'ready'].includes(o.stage)) {
+        await q.run(`UPDATE online_orders SET status = 'cancelled', cancelled_by = 'shop', updated_at = ? WHERE id = ?`, [now, o.id]);
+        await sendDown(q, branchId, o.id, false);
+      }
+      continue;
+    }
+    if (o.status !== 'placed' || !move!.from.includes(o.stage)) continue; // already further on, or cancelled: never backwards
+    let detail: Detail = {};
+    try {
+      detail = e.detail ? (JSON.parse(e.detail) as Detail) : {};
+    } catch {
+      detail = {};
+    }
+    await q.run(`UPDATE online_orders SET stage = ?, updated_at = ? WHERE id = ?`, [move!.to, now, o.id]);
+    if (e.type === 'ready' && detail.lines && detail.totalLbp !== undefined && Number.isSafeInteger(detail.totalLbp))
+      await q.run('UPDATE online_orders SET final_total_lbp = ?, picked_json = ? WHERE id = ?', [
+        detail.totalLbp,
+        JSON.stringify(detail.lines),
+        o.id,
+      ]);
+    if (e.type === 'delivered' && detail.saleRef !== undefined && Number.isSafeInteger(detail.saleRef))
+      await q.run('UPDATE online_orders SET sale_ref = ? WHERE id = ?', [detail.saleRef, o.id]);
+  }
 }

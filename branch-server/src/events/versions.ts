@@ -8,7 +8,7 @@ import type { EventBus, EventType } from './bus';
 // random id made when the server starts. A till that sees a new epoch fetches every topic, whatever the numbers say (a restored
 // backup is applied at a restart, so a restore changes the epoch too).
 
-export const TOPICS = ['catalog', 'stock', 'rate', 'settings', 'register', 'wallets', 'sync'] as const;
+export const TOPICS = ['catalog', 'stock', 'rate', 'settings', 'register', 'wallets', 'sync', 'orders'] as const;
 export type Topic = (typeof TOPICS)[number];
 
 /** Which topic an event raises. A completed sale has none of its own: the stock and register events that come with it do the work. */
@@ -20,6 +20,7 @@ const TOPIC_OF: Partial<Record<EventType, Topic>> = {
   'register.updated': 'register',
   'wallet.updated': 'wallets',
   'sync.changed': 'sync',
+  'orders.changed': 'orders',
 };
 
 export class TopicVersions {

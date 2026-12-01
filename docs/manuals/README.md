@@ -55,9 +55,9 @@ A **small shop with one till** puts the branch server and the till program on th
 | 3 | [03 Branch server installation](03-branch-server-installation.md) | One shop at a time. Connect it to HQ **before** anyone adds products at the shop |
 | 4 | [04 Till installation](04-till-installation.md) | Each till PC, with its printer, drawer and scanner |
 | 5 | [05 Opening-day checklist](05-opening-day-checklist.md) | One sheet to prove the shop is ready, to print and tick |
-| 6 (optional) | [09 Online shop installation](09-online-shop-installation.md) | After HQ has a rate and a connected shop: the customers' online shop. Delivery by the shop's staff from the system is not built yet |
+| 6 (optional) | [09 Online shop installation](09-online-shop-installation.md) | After HQ has a rate and a connected shop: the customers' online shop. Orders are fulfilled by the shop's manager at the till screen; drivers are not built yet |
 
-**Not installed at a customer:** the **stress lab** (`stress-lab/`, `docs/20-stress-lab.md`) is a developer tool for testing the chain on one PC. **Built as a first slice only:** the online shop (`marketplace/`, [manual 9](09-online-shop-installation.md)): customers can order, but the shops do not yet pick or deliver an order from the system. **Not built yet:** the phone app (`mobile-app/`).
+**Not installed at a customer:** the **stress lab** (`stress-lab/`, `docs/20-stress-lab.md`) is a developer tool for testing the chain on one PC. **Built as a first slice only:** the online shop (`marketplace/`, [manual 9](09-online-shop-installation.md)): customers can order, and the shop that serves their area accepts, packs, sends out and records the delivery at its till screen (drivers are not built yet). **Not built yet:** the phone app (`mobile-app/`).
 
 ## 3. Conventions used in these manuals
 

@@ -70,6 +70,14 @@ export const AR: Record<string, string> = {
   'Total, cash on delivery': 'المجموع، الدفع نقداً عند التسليم',
   'Placed: waiting for the shop': 'تم تقديم الطلب: بانتظار المتجر',
   Cancelled: 'ملغى',
+  'The shop has accepted your order': 'قبِل المتجر طلبك',
+  'Your order is packed and ready to go': 'طلبك جاهز ومعبّأ للانطلاق',
+  'Your order is on its way': 'طلبك في الطريق إليك',
+  Delivered: 'تم التسليم',
+  'We could not deliver your order': 'تعذّر علينا توصيل طلبك',
+  'Cancelled by the shop': 'ألغاه المتجر',
+  '(not available, not included)': '(غير متوفر، غير مشمول)',
+  '(only {n} packed)': '(عُبّئ {n} فقط)',
 
   // ---- what the shop says when something is refused
   'The shop could not be reached. Check your connection and try again.': 'تعذّر الوصول إلى المتجر. تحقق من اتصالك وحاول مرة أخرى.',

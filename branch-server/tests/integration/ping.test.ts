@@ -68,7 +68,16 @@ describe('what the answer holds', () => {
     expect(Math.abs(Date.parse(res.body.serverTime) - Date.now())).toBeLessThan(10_000);
     expect(res.body.epoch).toMatch(/^[0-9a-f-]{36}$/);
     expect(Object.keys(res.body).sort()).toEqual(['epoch', 'ok', 'serverTime', 'versions']);
-    expect(Object.keys(res.body.versions).sort()).toEqual(['catalog', 'rate', 'register', 'settings', 'stock', 'sync', 'wallets']);
+    expect(Object.keys(res.body.versions).sort()).toEqual([
+      'catalog',
+      'orders',
+      'rate',
+      'register',
+      'settings',
+      'stock',
+      'sync',
+      'wallets',
+    ]);
     for (const n of Object.values(res.body.versions)) expect(Number.isInteger(n)).toBe(true);
   });
 

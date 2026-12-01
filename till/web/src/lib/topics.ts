@@ -2,7 +2,7 @@
 // topic that only goes up, plus an `epoch` that is new after every restart. A screen asks `GET /ping` every few seconds, compares the
 // numbers with the ones it saw last and refreshes only the topics that moved. This replaces the live-update stream (`GET /events`).
 
-export const TOPICS = ['catalog', 'stock', 'rate', 'settings', 'register', 'wallets', 'sync'] as const;
+export const TOPICS = ['catalog', 'stock', 'rate', 'settings', 'register', 'wallets', 'sync', 'orders'] as const;
 export type Topic = (typeof TOPICS)[number];
 
 export type PingAnswer = { epoch: string; versions: Partial<Record<Topic, number>> };

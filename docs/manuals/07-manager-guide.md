@@ -55,6 +55,22 @@ A manager and an admin always sign in with a **password**, never a PIN. When a c
 - **Stocktake** (optional, never required): scan or search products to count them (a scan adds one) or type the quantity. Finishing the count books **only the differences**, with a note. The system remembers what it held at the moment you counted, so sales made during the count are not undone. Products you did not count are untouched. A finished count cannot be changed; **Delete** only removes it from the list and does not undo its stock changes.
 - **Transfers** (chain only): stock moves between branches only through a shipment and a receipt, never shop to shop by hand. A shop **requests** goods; a stock branch **picks** and ships what it has; the shop receives under **Deliveries** and counts what really arrived. A different count is booked as an adjustment with its reason. A manager ships and receives.
 
+## 4b. Online orders (shops that belong to a chain with an online shop)
+
+If the chain has an online shop ([manual 9](09-online-shop-installation.md)) and HQ has given your shop a delivery area, customers' orders appear in **Online orders** (Shop menu, managers and admins). A banner says how many **new** orders are waiting. The page keeps itself up to date.
+
+**Work an order, step by step** (press **Open the order**; the buttons follow the order's state):
+
+1. **Accept the order.** Your shop asks HQ, so it needs the internet at that moment (if HQ cannot be reached it says so: try again). If the customer cancelled a moment ago, you are told and the order is closed. Once you accept, the customer can no longer cancel it.
+2. **Pack it.** Take the goods from the shelf. For each product the box shows what was ordered; **type what you really packed**. A product you do not have is **0** and the customer is not charged for it. You cannot pack more than was ordered, and a product sold by the piece must be a whole number. Then **Packed: ready to go**. The customer's price stays the price they were shown; the new **To collect in cash** total is worked out for you (what is packed plus the delivery fee, rounded like a till) and the customer sees it too. If you cannot supply anything at all, **Turn it down** instead.
+3. **Send it out.** The goods **leave the shelf** now (your stock goes down when the order goes out, not when it is paid).
+4. **Delivered: … received.** When the driver brings the cash back, press this **at a till whose register is open**: the cash becomes a **sale** in that register (paid in cash, never on account, the delivery fee is a line of its own) and your stock is not reduced a second time. If the register is not open the screen says so and nothing is recorded.
+5. **Delivery failed** instead, with a reason (nobody home, refused): the goods go **back on the shelf** and no sale is made.
+
+**Turn it down** (with a reason) is possible until the order goes out. HQ tells the customer it was cancelled by the shop.
+
+Good to know: orders are cash on delivery only. There is no substitution of one product for another yet (pack what you have; leave the rest at 0). There is no driver screen yet: whoever sends the order out records how it ended. Every step is in the audit log with your name.
+
 ## 5. Money: the drawer, wallets, expenses, services
 
 **Cash belongs to each till; Whish and OMT belong to the branch.**

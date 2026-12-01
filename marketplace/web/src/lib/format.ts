@@ -11,8 +11,13 @@ export function when(iso: string): string {
   return `${iso.slice(0, 10)} ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
-export const statusText = (status: string): string => {
+export const statusText = (status: string, cancelledBy: string | null = null): string => {
   if (status === 'placed') return tNow('Placed: waiting for the shop');
-  if (status === 'cancelled') return tNow('Cancelled');
+  if (status === 'accepted') return tNow('The shop has accepted your order');
+  if (status === 'ready') return tNow('Your order is packed and ready to go');
+  if (status === 'out_for_delivery') return tNow('Your order is on its way');
+  if (status === 'delivered') return tNow('Delivered');
+  if (status === 'failed') return tNow('We could not deliver your order');
+  if (status === 'cancelled') return cancelledBy === 'shop' ? tNow('Cancelled by the shop') : tNow('Cancelled');
   return status;
 };

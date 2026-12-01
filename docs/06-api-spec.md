@@ -230,6 +230,20 @@ Invariants (tested after every kind of change): `balanceLbp` = sum of `restLbp` 
 | `GET /reports/payables` | Every ordered or received purchase not fully paid, oldest first, with `owedMinor` and `totalOwed: { USD, LBP }` |
 | Any report | `&format=csv` |
 
+### Online orders (at a connected sale branch; manager and admin; docs/22 §9)
+
+| Method | Path | Role | Notes |
+|---|---|---|---|
+| GET | `/online-orders?state=` | manager | `state`: `open` (default: new, accepted, ready, out for delivery), `new`, `accepted`, `ready`, `out_for_delivery`, `delivered`, `failed`, `cancelled`. Answers `{ data: [{ id, state, customerName, phone, zone, address, itemCount, totalLbp, toPayLbp, createdAt }], counts }` |
+| GET | `/online-orders/:id` | manager | One order: the customer, address and note, the lines (ordered quantity, the locked price, what was packed), `toPayLbp`, the sale it became, a reason, the steps |
+| POST | `/online-orders/:id/accept` | manager | Asks HQ first (`409 ORDER_CANCELLED` if the customer cancelled; `503 HQ_UNREACHABLE`); asking again is fine |
+| POST | `/online-orders/:id/pack` | manager | `{ lines: [{ productId, qty }] }`: what was really packed (`422 MORE_THAN_ORDERED`, `NOT_IN_ORDER`, `WHOLE_QUANTITY_ONLY`, `NOTHING_PACKED`). Answers the new `toPayLbp` |
+| POST | `/online-orders/:id/dispatch` | manager | The goods leave the shelf |
+| POST | `/online-orders/:id/deliver` | manager, **at a till with an open register** | The cash sale (docs/22 §9) |
+| POST | `/online-orders/:id/fail` / `/reject` | manager | `{ reason }` (3 to 300 characters). Fail puts the goods back; reject is only before dispatch |
+
+Every step answers `409 ORDER_WRONG_STATE` when the order is not at the step before it, so a repeated request changes nothing.
+
 ### Print agent (receipt printer on the till's own PC)
 When the server is not on the till PC it cannot reach the USB printer. A small **print agent** (`npm run print-agent --prefix till/agent`, `till/agent/src/agent.ts`) runs on the till PC, **connects out** to the server, asks for its terminal's print jobs, prints them and says whether they reached the printer. Nothing listens on the till PC. A terminal has `printMode`: `server` (the server prints on its own printer, today's shop) or `agent`. The server still builds every receipt and decides what is a duplicate and whether the drawer opens (CLAUDE.md "A reprint is not a sale"); the agent only prints what it is given.
 

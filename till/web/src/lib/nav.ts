@@ -32,6 +32,7 @@ export const NAV: NavSection[] = [
       { to: '/barcodes', label: 'Duplicate barcodes', icon: 'barcode', min: 'manager' },
       { to: '/purchases', label: 'Purchases', icon: 'purchases', min: 'manager' },
       { to: '/transfers', label: 'Transfers', icon: 'transfer', min: 'manager' },
+      { to: '/online-orders', label: 'Online orders', icon: 'purchases', min: 'manager' },
       { to: '/stocktake', label: 'Stocktake', icon: 'stocktake', min: 'manager' },
     ],
   },

@@ -4,7 +4,7 @@
 
 **Time:** about an hour once HQ is running.
 
-**Status of this manual:** what is described here was done and checked on the **Linux cloud server** that runs HQ today (the example in Part 8 is that server, word for word). The program is plain Node.js, so it runs on Windows too, but **there is no Windows install script for it yet** and it has **not** been installed on a Windows machine: on Windows use Parts 2 to 5 by hand and keep it running with the same tool you used for HQ. Nobody has yet ordered anything through the shop in real life: the first real order is the test of Part 7.
+**Status of this manual:** what is described here was done and checked on the **Linux cloud server** that runs HQ today (the example in Part 8 is that server, word for word). The program is plain Node.js, so it runs on Windows too, but **there is no Windows install script for it yet** and it has **not** been installed on a Windows machine: on Windows use Parts 2 to 5 by hand and keep it running with the same tool you used for HQ. Nobody has yet ordered anything through the shop in real life: the first real order is the test of Part 7. The shop's own side (accepting, packing, delivering at the till screen) has been tried with real servers on one PC, not at a real shop.
 
 ## Part 1 · What you need
 
@@ -79,7 +79,9 @@ The shop's database holds customers' accounts and addresses. Back up `market.db`
 5. Switch the language (**العربية**): the page turns right to left.
 6. Only now give the address to customers.
 
-**What the shop does NOT do yet:** nobody picks, packs or delivers an order from the system (the shop's staff will see the order on HQ's page only), the customer is not sent a message, there are no opening hours, and a customer cannot change their password. Say so to the owner before opening the shop: it is a first slice.
+8. **The shop's side.** At the shop that serves the area, sign in as a manager and open **Online orders** (Shop menu): the order you just placed (if you did not cancel it; place another) is there. Walk it through **Accept the order**, **Packed: ready to go**, **Send it out** and **Delivered** at a till with an open register, as in [manual 7](07-manager-guide.md), part 4b, and watch the phone's order page change at each step. Check the shop's **Sales** for the cash sale. This needs the shop connected to HQ and its software at the same version as HQ.
+
+**What the shop does NOT do yet:** the customer is not sent a message when the state changes (they see it on the order page), there are no drivers or delivery runs (the manager records how it ended), no substituting a product, no opening hours, and a customer cannot change their password. Say so to the owner before opening the shop.
 
 ## Part 8 · The example that is running today (Linux, Apache)
 

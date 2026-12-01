@@ -11,7 +11,8 @@ export type EventType =
   | 'register.updated'
   | 'sale.completed'
   | 'sync.changed'
-  | 'wallet.updated';
+  | 'wallet.updated'
+  | 'orders.changed';
 
 export type PosEvent = { type: EventType; at: string };
 
@@ -58,6 +59,10 @@ export function eventsFor(method: string, route: string, status: number): EventT
     return ['catalog.changed'];
   if (method !== 'GET' && /^\/products\/:id\/image$/.test(route)) return ['catalog.changed'];
   if (is('POST', '/exchange-rates')) return ['rate.changed'];
+  // An online order moved a step (docs/22 §9): the orders screen refreshes; packing and delivering move stock and money too.
+  if (method === 'POST' && /^\/online-orders\/:id\/(accept|pack|reject)$/.test(route)) return ['orders.changed'];
+  if (method === 'POST' && /^\/online-orders\/:id\/(dispatch|fail)$/.test(route)) return ['orders.changed', 'stock.changed'];
+  if (is('POST', '/online-orders/:id/deliver')) return ['orders.changed', 'stock.changed', 'register.updated'];
   if (is('POST', '/wallets/counts') || is('POST', '/wallets/movements')) return ['wallet.updated'];
   if (is('PATCH', '/settings')) return ['settings.changed'];
   if (

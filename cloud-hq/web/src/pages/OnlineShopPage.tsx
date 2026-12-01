@@ -11,6 +11,7 @@ type Zone = { id: number; name: string; branchId: number; branchName: string | n
 type OrderRow = {
   id: number;
   status: string;
+  toPayLbp: number;
   customerName: string;
   phone: string;
   zone: string;
@@ -25,6 +26,9 @@ type OrderFull = OrderRow & {
   subtotalLbp: number;
   feeLbp: number;
   lines: OrderLine[];
+  cancelledBy: string | null;
+  saleRef: number | null;
+  picked: { productId: number; qtyMilli: number }[] | null;
   customer: { name: string; phone: string };
   zone: { name: string };
 };
@@ -63,7 +67,15 @@ export function OnlineShopPage({ me }: { me: Me }) {
     queryFn: () => get<{ order: OrderFull }>(`/online/orders/${openOrder}`).then((r) => r.order),
   });
   const shops = (branches.data ?? []).filter((b) => b.kind === 'sale' && b.active);
-  const STATUS: Record<string, string> = { placed: t('Placed'), cancelled: t('Cancelled') };
+  const STATUS: Record<string, string> = {
+    placed: t('Placed'),
+    accepted: t('Accepted by the shop'),
+    ready: t('Packed'),
+    out_for_delivery: t('Out for delivery'),
+    delivered: t('Delivered'),
+    failed: t('Delivery failed'),
+    cancelled: t('Cancelled'),
+  };
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : t('That could not be saved.'));
   const refresh = () =>
     Promise.all(['online-link', 'online-zones', 'online-orders'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })));
@@ -266,7 +278,11 @@ export function OnlineShopPage({ me }: { me: Me }) {
 
       <section className="card stack">
         <h2>{t('Orders')}</h2>
-        <p className="muted small">{t('Orders customers placed online. Branches do not pick or deliver them from here yet.')}</p>
+        <p className="muted small">
+          {t(
+            'Orders customers placed online. The shop that serves the area accepts, packs and delivers them at its own till screen (Online orders).',
+          )}
+        </p>
         {orders.isLoading ? (
           <p className="muted">{t('Loading…')}</p>
         ) : (orders.data ?? []).length === 0 ? (
@@ -296,7 +312,7 @@ export function OnlineShopPage({ me }: { me: Me }) {
                     <td>
                       {o.zone} <span className="muted">({o.branchName})</span>
                     </td>
-                    <td className="num">{lbp(o.totalLbp)}</td>
+                    <td className="num">{lbp(o.toPayLbp)}</td>
                     <td>{STATUS[o.status] ?? o.status}</td>
                     <td>
                       <button className="btn small" onClick={() => setOpenOrder(openOrder === o.id ? null : o.id)}>
@@ -336,7 +352,7 @@ export function OnlineShopPage({ me }: { me: Me }) {
                     <strong>{t('Total (to collect in cash)')}</strong>
                   </td>
                   <td className="num">
-                    <strong>{lbp(detail.data.totalLbp)}</strong>
+                    <strong>{lbp(detail.data.toPayLbp)}</strong>
                   </td>
                 </tr>
               </tbody>

@@ -127,7 +127,7 @@ Today: only while the register that took it is still open (the drawer has not be
 Answer: **Keep the current limit** (2026-11-24): a sale can be cancelled only while its register is still open.
 
 **10. Online stock: leave the shelf at dispatch or at settlement?** The design posts stock out when the branch records the sale at delivery settlement. Between dispatch and settlement a till could sell an item that is already in the customer's bag. The alternative posts stock out when the order is dispatched and puts it back if delivery fails. Which do you want?
-Answer: **At dispatch** (2026-11-24): stock leaves the shelf when the order is dispatched and is put back if the delivery fails. Changes the P9b design (docs/11).
+Answer: **At dispatch** (2026-11-24): stock leaves the shelf when the order is dispatched and is put back if the delivery fails. Changes the P9b design (docs/11). **Built** 2026-12-01 (docs/22 §9).
 
 **11. Customer sign-up for the online shop: phone + password only, or a code by SMS/WhatsApp?** A code needs an outside messaging service (cost, and the customer's number is sent to it). Phone + password needs no outside service.
 Answer: **Phone + password only** (2026-11-24), no outside service.

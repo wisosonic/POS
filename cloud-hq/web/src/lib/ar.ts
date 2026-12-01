@@ -818,8 +818,13 @@ export const AR: Record<string, string> = {
   'Smallest order (L.L.)': 'الحد الأدنى للطلب (ل.ل.)',
   'Add the area': 'إضافة المنطقة',
   Orders: 'الطلبات',
-  'Orders customers placed online. Branches do not pick or deliver them from here yet.':
-    'الطلبات التي قدّمها الزبائن عبر الإنترنت. لا تُجهَّز ولا تُوصَّل من هنا بعد.',
+  'Orders customers placed online. The shop that serves the area accepts, packs and delivers them at its own till screen (Online orders).':
+    'الطلبات التي قدّمها الزبائن عبر الإنترنت. يقبلها الفرع الذي يخدم المنطقة ويجهّزها ويوصّلها من شاشة الصندوق لديه (الطلبات الإلكترونية).',
+  'Accepted by the shop': 'قبِله الفرع',
+  Packed: 'تم التجهيز',
+  'Out for delivery': 'في الطريق للتسليم',
+  Delivered: 'تم التسليم',
+  'Delivery failed': 'تعذّر التسليم',
   'No online order yet.': 'لا يوجد طلب إلكتروني بعد.',
   Total: 'المجموع',
   Hide: 'إخفاء',

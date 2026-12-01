@@ -2,6 +2,8 @@
 
 **Status:** P9a **built, tested and deployed on the cloud server 2026-12-01** (`https://<the HQ domain>/shop/`). This is P9a of `docs/PLAN-MULTI-BRANCH.md`: the storefront, customer accounts, delivery zones, availability and **placing** an order. Branch fulfilment (picking, dispatch, delivery, settlement as a real sale) is P9b and P9c and is **not** built: an order placed today waits at HQ, where staff can see it and the customer can cancel it.
 
+**P9b (branch fulfilment) built and tested 2026-12-01** (§9): HQ hands an order to the shop that serves the area, the shop accepts, packs, sends it out and records the delivery (a cash sale) or the failure, at its own till screen **Online orders**. **Not deployed yet** (the cloud server has no branch to serve an order).
+
 **What exists:** `marketplace/` (the program, the storefront, 36 tests), HQ's market module (`cloud-hq/src/modules/market`, migration `0024_online_shop.sql`, 18 tests) and HQ's **Online shop** page (docs/18), the real-servers run `npm run test:market-chain` (33 checks), and the packing, copy-check and `check-alone` support. **Live on the cloud server but not usable by customers yet:** HQ has no exchange rate, no shop and no delivery area there, so the storefront answers "The shop is not taking orders yet". To open it: set the rate, connect a shop, add an area (HQ screen: Exchange rate, Branches, Online shop).
 
 ## 1. Decisions
@@ -72,9 +74,28 @@ A customer's name, phone and address are kept in the marketplace's database (acc
 3. Replace the `/shop` rule in Apache by a virtual host for the sub-domain, add the new name to `ALLOWED_HOSTS`.
 4. Customers' sign-ins are kept in the browser per address: they sign in again once.
 
+## 9. Branch fulfilment (P9b, built 2026-12-01)
+
+```
+ HQ: placed ──accept (the shop asks HQ)──▶ accepted ──pack──▶ ready ──dispatch──▶ out for delivery ──deliver──▶ delivered
+        │                                      └──────────── reject (the shop) ───────────┘                └──fail──▶ failed
+        └── the customer cancels (only while "placed") ──▶ cancelled
+```
+
+- **Where an order goes.** When HQ takes an order it writes the order and its lines to the change log for **the branch that serves the area only** (`online_orders`, `online_order_items`, HQ's id is the id at the shop: `DOWN_TABLES`). The shop pulls them like any change from HQ and its till screens refresh (`orders` topic of the ping).
+- **Who owns what.** HQ owns the order and the **accept** decision. From then on the **shop** owns the steps and records each in `order_fulfilment` (append-only, one line per step per order, sent up like any fact: `SYNC_TABLES`, `CONTROLS`). HQ moves the order's `stage` along from those lines (`applyFulfilment`, never backwards, a repeated batch changes nothing). `online_orders.status` stays `placed` or `cancelled` ("still alive or not": SQLite cannot widen a CHECK, and the order has children); what a person sees is `cancelled` or the `stage`.
+- **Accept is the one step that asks HQ first** (`POST /api/v1/sync/online-orders/:id/accept`, the branch's token). A customer cancelling and a shop accepting at the same moment are decided in ONE place, one after the other: a cancelled order cannot be accepted, an accepted order cannot be cancelled by the customer. If HQ cannot be reached the shop is told to try again; it is the only step that needs HQ at that moment.
+- **Packing** (`POST /online-orders/:id/pack`): the manager types what was really put in the bag, per product: never more than ordered, `0` for "we did not have it", whole numbers for pieces, at least one product (if nothing can be supplied the shop **rejects** the order). The prices stay the ones the customer was quoted; the new total (the packed goods plus the delivery fee, rounded like a till, worked out by the same shared function HQ used) is stored in the `ready` line and shown to the customer as **to pay**. **No substitution** of one product for another yet.
+- **Dispatch** (`/dispatch`): the goods leave the shelf: one `adjustment` movement per packed line (`ref_type 'online_order'`), cache and ledger together (decision #10: stock out at dispatch). Reserved stock at HQ is the live orders **not yet dispatched** (placed, accepted, ready); after dispatch the stock is really gone, so the shelf figure alone says what can be ordered.
+- **Delivered** (`/deliver`, needs a till with an **open register**): `writeOnlineSale` (`branch-server/src/modules/sales/online.ts`, next to `createSale`) writes the cash sale in the SAME transaction as the step: the packed quantities at the quoted prices and the rate the customer saw, a **Delivery fee** line with no product and no stock, one **cash LBP payment** of the total into the open register (`bumpExpected`), notes `Online order #N`, the sale `idempotency_key` `online-order-N`, customer Walk-In, **never on account**. The sale's own stock movement would take the goods out twice, so a movement of the same size puts them back in the same step: the ledger shows them out once, at dispatch. No manager approval scope is needed (it was planned as `order`): the manager does the step themselves, signed in.
+- **Failed** (`/fail`, a reason): the goods go back on the shelf (`adjustment`, `online_order`), no sale. **Rejected** (`/reject`, a reason; before dispatch): HQ says "cancelled by the shop" and the stock is free; nothing had left the shelf.
+- **Routes at the branch** (manager and admin; all audited): `GET /online-orders?state=open|new|accepted|ready|out_for_delivery|delivered|failed|cancelled`, `GET /online-orders/:id`, `POST /online-orders/:id/accept|pack|dispatch|deliver|fail|reject`. A stock branch gets no orders (only sale branches have areas).
+- **Screens.** The till's **Online orders** page (Shop menu, manager and up): the open orders newest first with a banner for new ones, tabs for delivered, failed and cancelled, and an order dialog whose buttons follow the state. HQ's **Online shop** page lists every order with its state, what is to be collected, and the sale. The customer's order page shows the state in words, what was packed ("not available, not included"), the total to pay, and offers **Cancel** only while it is `placed`.
+- **Not built:** substituting a product, a driver and a delivery run (P9c: today the manager who sends it out records the outcome), a receipt printed for the delivered sale, a notice to the customer, a customer's rating, HQ taking over an order a shop leaves for hours.
+
 ## 8. Next (not built)
 
-Also not built, and decided to wait: opening hours and delivery slots, per-product hiding and online descriptions, a safety buffer per product, notices to the customer (SMS, e-mail, web push), CAPTCHA, a way for a customer to change their password or phone, and an order cancelled by the shop.
+Also not built, and decided to wait: opening hours and delivery slots, per-product hiding and online descriptions, a safety buffer per product, notices to the customer (SMS, e-mail, web push), CAPTCHA, a way for a customer to change their password or phone, and a way for the customer to rate or message the shop.
 
 
-P9b branch fulfilment (HQ hands accepted orders to the branch by sync; pick, substitute, ready; settlement as a real cash sale with the order's locked prices; stock out at dispatch), P9c delivery (drivers, runs, cash settlement), P9d hardening (CAPTCHA, notifications, load test of the public site).
+P9b is built (§9). P9c delivery (drivers, runs, cash settlement), P9d hardening (CAPTCHA, notifications, load test of the public site).

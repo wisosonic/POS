@@ -135,6 +135,7 @@ async function main() {
   console.log('market chain: building the HQ screen and the storefront');
   npm(join(repo, 'cloud-hq'), ['run', 'build']);
   npm(join(repo, 'marketplace'), ['run', 'build']);
+  npm(join(repo, 'till'), ['run', 'build']); // the shop's own till screens, for the fulfilment steps
 
   const hqDir = join(repo, 'cloud-hq');
   const brDir = join(repo, 'branch-server');
@@ -155,6 +156,7 @@ async function main() {
     UPLOADS_DIR: join(work, 'branch', 'uploads'),
     BACKUP_DIR: join(work, 'branch', 'backups'), // a run must never back up into a project folder
     JWT_SECRET: 'market-chain-secret-'.padEnd(40, 'x'),
+    WEB_DIST: join(repo, 'till', 'web', 'dist'),
   });
   await waitUp('hq', `${HQ}/api/v1/healthz`);
   await waitUp('branch', `${BR}/api/v1/healthz`);
@@ -197,6 +199,7 @@ async function main() {
     await staff.getByLabel('Password').fill(HQ_PASSWORD);
     await staff.getByRole('button', { name: 'Sign in' }).click();
     await staff.getByRole('link', { name: 'Online shop' }).click();
+    await staff.waitForFunction(() => !document.querySelector('[data-testid=market-link-state]')?.textContent?.includes('Loading'), null, { timeout: 15000 });
     must((await staff.getByTestId('market-link-state').innerText()).includes('Not linked'), 'HQ says the online shop is not linked yet');
     await staff.getByRole('button', { name: 'Make a link code' }).click();
     const codeBox = staff.getByTestId('market-code');
@@ -316,6 +319,94 @@ async function main() {
     await phone.goto(`${SHOP}/orders`);
     await phone.getByTestId('order-link').first().waitFor();
     ok('the customer sees their own order history');
+
+    // ---- 4b. the shop fulfils an order at its own till screen (docs/22 §9, P9b)
+    // the customer orders again: 2 rice and 1 tea box
+    await phone.goto(`${SHOP}/`);
+    await until('the catalog again', async () => (await names()).length === 2, 20, 1000);
+    await card('Rice 1kg').getByTestId('add-to-cart').click();
+    await card('Rice 1kg').getByRole('button', { name: 'One more' }).click();
+    await card('Tea box').getByTestId('add-to-cart').click();
+    await phone.getByTestId('cart-bar').click();
+    await phone.getByTestId('to-checkout').click();
+    await phone.getByTestId('address').fill('Verdun, Rachid Karami street, building 12');
+    await phone.getByTestId('place-order').click();
+    await phone.getByTestId('order-status').waitFor();
+    const orderUrl = phone.url();
+    ok('the customer placed a second order');
+    const customerSees = async (text) => {
+      await phone.goto(orderUrl);
+      await phone.getByTestId('order-status').waitFor();
+      return (await phone.getByTestId('order-status').innerText()).includes(text);
+    };
+
+    const till = await (await browser.newContext({ viewport: { width: 1366, height: 800 } })).newPage();
+    watch(till, 'till');
+    await till.goto(`${BR}/login`);
+    await till.getByLabel('Username').fill('admin');
+    await till.getByLabel('Password').fill(BRANCH_PASSWORD);
+    await till.getByRole('button', { name: 'Sign in' }).click();
+    const openRegister = till.getByRole('button', { name: 'Open register' });
+    await openRegister.or(till.getByTestId('checkout')).waitFor();
+    if (await openRegister.isVisible()) {
+      await till.getByLabel('Cash LBP').fill('0');
+      await openRegister.click();
+      await till.getByTestId('checkout').waitFor();
+    }
+    await till.goto(`${BR}/online-orders`);
+    await until('the order to reach the shop', async () => {
+      await till.reload();
+      await till.getByTestId('online-order').or(till.getByText('No orders here.')).first().waitFor();
+      return (await till.getByTestId('online-order').count()) > 0;
+    }, 20, 2000);
+    const orderCard = till.getByTestId('online-order').first();
+    must((await orderCard.innerText()).includes(CUSTOMER.name) && (await orderCard.innerText()).includes('250,000'), 'the shop sees the order with the customer and the total');
+    must(await till.getByTestId('new-orders').isVisible(), 'and is told a new order is waiting');
+
+    await orderCard.getByRole('button', { name: 'Open the order' }).click();
+    await till.getByRole('button', { name: 'Accept the order' }).click();
+    await till.getByTestId('order-state').first().waitFor();
+    await until('accepted', async () => (await till.getByRole('dialog').getByTestId('order-state').getAttribute('data-state')) === 'accepted', 10, 500);
+    ok('the shop accepted the order (through HQ)');
+    must(await until('the customer to see it accepted', async () => ((await customerSees('accepted')) ? true : null), 10, 1000), 'the customer sees: the shop has accepted your order');
+    // the customer can no longer cancel it
+    must((await phone.getByTestId('cancel-order').count()) === 0, 'and cannot cancel it any more');
+
+    // pack: the shop has no tea box left to give (0): only the rice is charged
+    await till.getByLabel('Quantity packed of Tea box').fill('0');
+    await till.getByRole('button', { name: 'Packed: ready to go' }).click();
+    await until('packed', async () => (await till.getByRole('dialog').getByTestId('order-state').getAttribute('data-state')) === 'ready', 10, 500);
+    must((await till.getByTestId('order-to-pay').innerText()).includes('70,000'), 'packing without the tea box: to collect 70,000 (rice 20,000 + delivery 50,000)');
+    await until('the customer to see the new total', async () => ((await customerSees('packed')) ? true : null), 15, 1000);
+    must((await phone.getByTestId('order-total').innerText()).includes('70,000'), 'the customer sees 70,000 to pay, not 250,000');
+    must((await phone.getByTestId('order-lines').innerText()).includes('not available'), 'and that the tea box is not included');
+
+    await till.getByRole('button', { name: 'Send it out' }).click();
+    await until('out for delivery', async () => (await till.getByRole('dialog').getByTestId('order-state').getAttribute('data-state')) === 'out_for_delivery', 10, 500);
+    ok('the order is out for delivery');
+    const stockOf = async (id) => (await json('GET', `${BR}/api/v1/stock?productId=${id}`, { token: brToken })).body.data[0].qty;
+    must(String(await stockOf(rice)) === '6', 'the 2 rice left the shelf at dispatch: 6 left');
+    must(String(await stockOf(tea)) === '3', 'the tea box was not packed, so it stays: 3');
+    must(await until('the customer to see it on its way', async () => ((await customerSees('on its way')) ? true : null), 15, 1000), 'the customer sees: your order is on its way');
+
+    await till.getByTestId('deliver').click();
+    await until('delivered', async () => (await till.getByRole('dialog').getByTestId('order-state').getAttribute('data-state')) === 'delivered', 10, 500);
+    ok('the shop recorded the delivery: the cash became a sale');
+    const sales = (await json('GET', `${BR}/api/v1/sales?limit=5`, { token: brToken })).body.data;
+    const online = sales.find((x) => x.totalLbp === 70000 && x.status === 'paid');
+    must(!!online && online.paidLbp === 70000 && online.restLbp === 0, `a paid sale of 70,000 L.L. exists at the shop${online ? '' : ' (not found)'}`);
+    must(String(await stockOf(rice)) === '6' && String(await stockOf(tea)) === '3', 'delivering did not take the goods off the shelf a second time');
+    must(await until('the customer to see it delivered', async () => ((await customerSees('Delivered')) ? true : null), 15, 1000), 'the customer sees: delivered');
+    await staff.reload();
+    await staff.getByRole('link', { name: 'Online shop' }).click();
+    await staff.getByTestId('order-row').first().waitFor();
+    await until('HQ to show it delivered', async () => {
+      await staff.reload();
+      await staff.getByRole('link', { name: 'Online shop' }).click();
+      await staff.getByTestId('order-row').first().waitFor();
+      return (await staff.getByTestId('order-row').first().innerText()).includes('Delivered');
+    }, 20, 1500);
+    must((await staff.getByTestId('order-row').first().innerText()).includes('70,000'), 'HQ lists the order as delivered for 70,000');
 
     // ---- 5. Arabic, and a clean log
     await phone.getByTestId('lang-switch').click();

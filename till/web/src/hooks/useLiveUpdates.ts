@@ -28,6 +28,7 @@ export function useLiveUpdates(): void {
       settings: () => invalidate('settings'),
       register: () => invalidate('register'),
       wallets: () => invalidate('wallets'), // a manager counted a wallet or moved money in or out of one
+      orders: () => invalidate('online-orders', 'online-order', 'alerts'), // an online order arrived, or moved a step
       sync: () => invalidate('sync', 'settings'), // connecting or disconnecting HQ changes who owns the catalog (the settings answer says so)
     };
 

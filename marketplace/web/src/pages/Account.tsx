@@ -126,6 +126,9 @@ function AccountHome({ customer }: { customer: Customer }) {
 type Order = {
   id: number;
   status: string;
+  cancelledBy: string | null;
+  toPayLbp: number;
+  picked: { productId: number; qtyMilli: number }[] | null;
   zone: { name: string };
   address: string;
   note: string | null;
@@ -171,7 +174,7 @@ export function OrdersPage() {
             <Link className="card choice" to={`/orders/${o.id}`} data-testid="order-link">
               <strong>{t('Order {n}', { n: o.id })}</strong>
               <span className="muted small">
-                {when(o.createdAt)} · {statusText(o.status)} · {lbp(o.totalLbp)}
+                {when(o.createdAt)} · {statusText(o.status, o.cancelledBy)} · {lbp(o.toPayLbp)}
               </span>
             </Link>
           </li>
@@ -180,6 +183,8 @@ export function OrdersPage() {
     </main>
   );
 }
+
+const packedMilli = (o: Order, productId: number): number => o.picked?.find((p) => p.productId === productId)?.qtyMilli ?? 0;
 
 export function OrderPage() {
   const t = useT();
@@ -227,7 +232,7 @@ export function OrderPage() {
         <>
           <h1>{t('Order {n}', { n: order.id })}</h1>
           <p className="banner ok" data-testid="order-status">
-            {statusText(order.status)}
+            {statusText(order.status, order.cancelledBy)}
           </p>
           <section className="card stack">
             <p>
@@ -239,6 +244,14 @@ export function OrderPage() {
                 <li key={l.productId} className="row between">
                   <span>
                     {l.name} × {qty(l.qtyMilli)}
+                    {order.picked && packedMilli(order, l.productId) !== l.qtyMilli && (
+                      <span className="muted small">
+                        {' '}
+                        {packedMilli(order, l.productId) === 0
+                          ? t('(not available, not included)')
+                          : t('(only {n} packed)', { n: qty(packedMilli(order, l.productId)) })}
+                      </span>
+                    )}
                   </span>
                   <span className="num">{lbp(l.lineTotalLbp)}</span>
                 </li>
@@ -250,7 +263,7 @@ export function OrderPage() {
               <li className="row between">
                 <strong>{t('Total, cash on delivery')}</strong>
                 <strong className="num" data-testid="order-total">
-                  {lbp(order.totalLbp)}
+                  {lbp(order.toPayLbp)}
                 </strong>
               </li>
             </ul>

@@ -2,6 +2,7 @@ import type { Queryable } from '@pos/core/adapter';
 import { AppError } from '@pos/core/errors';
 import { relayShipments } from './relay';
 import { processPoReceipts } from '../purchasing/service';
+import { applyFulfilment } from '../market/service';
 import { processResults, routeNewRequests } from './routing';
 import { indexCustomers } from '../customers/service';
 import { placeUnplaced, registerChainPayments, settleResults } from '../customers/chain';
@@ -76,6 +77,8 @@ export async function applyFacts(q: Queryable, branchId: number, facts: Fact[]):
   if (facts.some((f) => f.tbl === 'stock_requests' || f.tbl === 'stock_request_items')) await routeNewRequests(q, branchId);
   // A stock branch's receipt against an expected delivery: an order whose every line has arrived closes by itself (docs/15 §6).
   if (facts.some((f) => f.tbl === 'po_receipts' || f.tbl === 'po_receipt_items')) await processPoReceipts(q, branchId);
+  // What a shop did with its online orders moves each order along (docs/22 §9).
+  if (facts.some((f) => f.tbl === 'order_fulfilment')) await applyFulfilment(q, branchId, facts);
   return facts.length;
 }
 

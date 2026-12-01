@@ -35,6 +35,7 @@ const BarcodesPage = page(() => import('./features/products/BarcodesPage'), 'Bar
 const ListsPage = page(() => import('./features/products/ListsPage'), 'ListsPage');
 const AttendancePage = page(() => import('./features/attendance/AttendancePage'), 'AttendancePage');
 const TransfersPage = page(() => import('./features/transfers/TransfersPage'), 'TransfersPage');
+const OnlineOrdersPage = page(() => import('./features/onlineOrders/OnlineOrdersPage'), 'OnlineOrdersPage');
 const DashboardPage = page(() => import('./features/reports/DashboardPage'), 'DashboardPage');
 const TillsPage = page(() => import('./features/tills/TillsPage'), 'TillsPage');
 const TillPage = page(() => import('./features/tills/TillPage'), 'TillPage');
@@ -118,6 +119,7 @@ export function App() {
               <Route path="/barcodes" element={<BarcodesPage />} />
               <Route path="/purchases" element={<PurchasesPage />} />
               <Route path="/transfers" element={<TransfersPage />} />
+              <Route path="/online-orders" element={<OnlineOrdersPage />} />
               <Route path="/attendance" element={<AttendancePage />} />
               <Route path="/stocktake" element={<StocktakePage />} />
               <Route path="/stocktake/:id" element={<StocktakeCountPage />} />

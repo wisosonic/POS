@@ -307,6 +307,13 @@ Detail in `docs/16`. Up (33 tables, each in the daily control): `attendance_punc
 
 The branch server and HQ share the database adapter and its SQLite driver, the migrations runner (each server has its own folder), RFC 7807 errors, input validation, and the credential helpers (one-time codes, tokens, constant-time compare). The old file locations in `branch-server` are one-line re-exports, so no import in the branch server changed; the full test suite passed unchanged after the move.
 
+## 34. Online orders in the sync (2026-12-01, P9b, docs/22 §9)
+
+- **Down** (HQ's id is the id; only that branch's view): `online_orders` and `online_order_items`. HQ writes the change log lines (with the branch's id) when it places an order, and again when the order is cancelled (by the customer, or rejected by the shop). No new protocol number: an older branch ignores tables it does not know.
+- **Up:** `order_fulfilment` (the 20th synced table): one append-only line per step per order (`accepted`, `ready`, `dispatched`, `delivered`, `failed`, `rejected`), unique per order and type. HQ's mirror has a `(branch_id, id)` key like every fact. `applyFacts` calls `applyFulfilment`, which moves `online_orders.stage` along once per branch event (the event's id is kept in `online_order_events.branch_event_id`, so a repeated batch changes nothing), never backwards, and only for an order of the calling branch.
+- **One call the other way:** `POST /sync/online-orders/:id/accept` (the branch's token) settles a customer's cancel against the shop's accept. It is a sync route like the others: branch token only, in `hq.test.ts`'s refusal list.
+- **Daily control:** `order_fulfilment` is in `CONTROLS` (rows and the sum of order ids per day), so a lost step is found like a lost sale.
+
 ## 33. Versions: a branch and HQ on different software (2026-11-29, update safety slice 2)
 
 A chain is upgraded one server at a time, so for a while the branch and HQ run different versions. **The sync protocol** (`SYNC_PROTOCOL` in `core/src/sync.ts`, an integer, now 1) is the one number that says whether they still understand each other. Raise it only when what travels between them changes in a way the other side cannot ignore (a new required field, a renamed table, a changed meaning); an optional new field or a new table that an old side can skip does not need it. `MIN_BRANCH_PROTOCOL` is the oldest branch protocol HQ still accepts: raise it only when old branches must go.

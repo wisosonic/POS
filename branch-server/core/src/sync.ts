@@ -357,6 +357,12 @@ export const SYNC_TABLES: readonly SyncTable[] = [
   { name: 'payment_order_results', columns: [int('id'), int('order_id'), int('applied_lbp'), text('created_at')] },
   // Clock in and clock out (P6a-1, docs/16): a branch fact, append-only; HQ pairs them into worked time.
   { name: 'attendance_punches', columns: [int('id'), int('employee_id'), text('kind'), int('user_id', true), text('created_at')] },
+  // What the branch did with an online order (P9b, docs/22): accepted, ready (packed, with the quantities picked in `detail`), dispatched, delivered
+  // (with the sale it became), failed or rejected. Append-only; HQ moves the order's state along from these.
+  {
+    name: 'order_fulfilment',
+    columns: [int('id'), int('order_id'), text('type'), text('detail', true), int('user_id', true), text('created_at')],
+  },
 ];
 
 export const syncTable = (name: string): SyncTable | undefined => SYNC_TABLES.find((t) => t.name === name);
@@ -404,6 +410,7 @@ export const CONTROLS: readonly ControlSpec[] = [
   { name: 'chain_payments', day: 'created_at', amount: 'x.amount_lbp' },
   { name: 'payment_order_results', day: 'created_at', amount: 'x.applied_lbp' },
   { name: 'attendance_punches', day: 'created_at', amount: 'x.employee_id' },
+  { name: 'order_fulfilment', day: 'created_at', amount: 'x.order_id' },
 ];
 
 /** One number pair: rows and their summed amount. */
@@ -576,6 +583,42 @@ export const DOWN_TABLES: readonly DownTable[] = [
     ],
   },
   { name: 'pick_list_items', ids: 'same', columns: [int('id'), int('pick_list_id'), int('product_id'), int('qty_milli')] },
+  // An online order for this branch to fulfil (P9b, docs/22): sent down to the branch that serves the customer's area only (the change log line
+  // carries its id). `status` here is only 'placed' or 'cancelled' (cancelled before the shop accepted, or rejected by it); the shop's own progress is
+  // its `order_fulfilment` facts. The lines carry the prices the customer was quoted: they are locked.
+  {
+    name: 'online_orders',
+    ids: 'same',
+    columns: [
+      int('id'),
+      text('customer_name'),
+      text('phone'),
+      text('zone_name'),
+      text('address'),
+      text('note', true),
+      int('rate_lbp_per_usd'),
+      int('rounding_lbp'),
+      int('subtotal_lbp'),
+      int('fee_lbp'),
+      int('total_lbp'),
+      text('status'),
+      text('created_at'),
+    ],
+  },
+  {
+    name: 'online_order_items',
+    ids: 'same',
+    columns: [
+      int('id'),
+      int('order_id'),
+      int('product_id'),
+      text('name'),
+      int('qty_milli'),
+      int('price_minor'),
+      text('currency'),
+      int('line_total_lbp'),
+    ],
+  },
   {
     name: 'request_status',
     ids: 'same',

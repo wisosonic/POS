@@ -42,6 +42,7 @@ import { assertSaleBranch } from './modules/branch/kind';
 import deliveryRoutes from './modules/deliveries/routes';
 import attendanceRoutes from './modules/attendance/routes';
 import requestRoutes from './modules/requests/routes';
+import onlineOrderRoutes from './modules/onlineOrders/routes';
 import transferRoutes from './modules/transfers/routes';
 import { runControl } from './modules/sync/control';
 import { buildStatusReport, sendStatus } from './modules/sync/status';
@@ -243,6 +244,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       )
         events.publish('stock.changed'); // stock is on the way, or there is something to pick, or a request moved
       if (tables.some((t) => ['categories', 'brands', 'units', 'suppliers', 'products'].includes(t))) events.publish('catalog.changed');
+      if (tables.some((t) => t === 'online_orders' || t === 'online_order_items')) events.publish('orders.changed'); // a new order, or the customer cancelled one
     },
     push: (link, signal) =>
       pushOnce(app.database, link, { fetchImpl: options.sync?.fetchImpl, batchSize: options.sync?.batchSize, signal }),
@@ -334,6 +336,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       await api.register(purchaseRoutes);
       await api.register(transferRoutes);
       await api.register(requestRoutes);
+      await api.register(onlineOrderRoutes);
       await api.register(deliveryRoutes);
       await api.register(attendanceRoutes);
       await api.register(reportRoutes);

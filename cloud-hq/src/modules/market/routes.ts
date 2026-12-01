@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { mimeOfStored, STORED_NAME } from '../catalog/images';
 import {
+  acceptOrder,
   cancelOrderOfCustomer,
   createZone,
   enrolMarket,
@@ -131,6 +132,14 @@ export default async function marketRoutes(app: FastifyInstance) {
     return { order: await db.tx((tx) => cancelOrderOfCustomer(tx, orderId, customerId)) };
   });
 
+  // ---------------------------------------------------------------- a branch (its own token, like every sync call)
+
+  // The shop accepts an order. Decided here, so a customer cancelling and a shop accepting at the same moment cannot both win (docs/22 §9).
+  app.post('/sync/online-orders/:id/accept', { preHandler: app.branchOnly }, async (req) => {
+    const orderId = parse(z.object({ id }), req.params).id;
+    return db.tx((tx) => acceptOrder(tx, req.branch.id, orderId));
+  });
+
   // ---------------------------------------------------------------- HQ's staff
 
   app.get('/online/link', view, async () => linkStatus(db));
@@ -156,7 +165,10 @@ export default async function marketRoutes(app: FastifyInstance) {
 
   app.get('/online/orders', view, async (req) => {
     const q = parse(
-      z.object({ status: z.enum(['placed', 'cancelled']).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }),
+      z.object({
+        status: z.enum(['placed', 'accepted', 'ready', 'out_for_delivery', 'delivered', 'failed', 'cancelled']).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+      }),
       req.query,
     );
     return { data: await listOrdersForStaff(db, q) };
