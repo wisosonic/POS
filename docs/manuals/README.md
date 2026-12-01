@@ -1,8 +1,18 @@
-# Installation manuals
+# Manuals: installation and daily use
 
-**Written for:** the person who installs and looks after the machines (a technician; no programming is needed). The owner can read it too: Part 1 of each manual says what you need and why.
+**Manuals 01 to 05 are written for** the person who installs and looks after the machines (a technician; no programming is needed). The owner can read it too: Part 1 of each manual says what you need and why.
 
 These manuals say, step by step, how to put each part of the chain on its own machine. They were written from the install scripts and the program's own settings, and the commands that talk to the servers (creating the first admin, connecting a branch to HQ) were tried against real running servers. **What has not been done yet: the install itself on a real Windows till PC, a real receipt printer and drawer, and HQ behind a real internet name.** Each manual says plainly which of its steps have only been tried on a development PC, and the opening-day checklist is where you prove them on the real equipment.
+
+## Using the system day to day
+
+| Read | For whom | What it covers |
+|---|---|---|
+| [06 Cashier guide](06-cashier-guide.md) | The person at a till | Opening the register, a sale, paying, holds, accounts, mistakes, what to do when the till stops, closing |
+| [07 Shop manager and admin guide](07-manager-guide.md) | A shop's manager and admin | The day, approvals, products and stock, drawers and wallets, returns and deletions, debts, reports, Settings, problems |
+| [08 HQ guide](08-hq-owner-guide.md) | The owner and head office | Overview, branches, catalog, exchange rate, customers, buying, backups, staff, HR and payroll |
+
+These three were written from the screens and the design notes and have **not yet been used by staff at a real shop**: the first week of use is their test. Arabic versions are not written yet.
 
 ## 1. The system in one picture
 
