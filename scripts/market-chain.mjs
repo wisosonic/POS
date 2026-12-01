@@ -95,14 +95,20 @@ async function waitUp(name, url) {
   throw new Error(`${name} did not come up\n${tail(name)}`);
 }
 async function until(what, fn, tries = 40, every = 1000) {
-  for (let i = 0; i < tries; i++) {
-    // a step that throws while it waits (a page still loading) is just "not yet"
-    const r = await Promise.resolve(fn()).catch(() => false);
+  // The whole wait is bounded by the clock, not by the number of tries: a step that itself waits (a page that never shows what it expects) cannot stretch it.
+  const deadline = Date.now() + tries * every + 15_000;
+  let last = 'nothing yet';
+  for (let i = 0; i < tries && Date.now() < deadline; i++) {
+    // a step that throws while it waits (a page still loading) is just "not yet", but the reason is kept
+    const r = await Promise.resolve(fn()).catch((e) => ((last = String(e?.message ?? e).split('\n')[0].slice(0, 160)), false));
     if (r) return r;
     await sleep(every);
   }
-  throw new Error(`gave up waiting for: ${what}`);
+  throw new Error(`gave up waiting for: ${what} (last problem: ${last})`);
 }
+/** The pages of this run, so a failure can say what each one was showing. */
+const pages = {};
+let watchdog;
 const json = async (method, url, { token, body } = {}) => {
   const res = await fetch(url, {
     method,
@@ -186,6 +192,8 @@ async function main() {
   try {
     const problems = [];
     const watch = (page, who) => {
+      pages[who] = page;
+      page.setDefaultTimeout(10_000); // a click or a wait that cannot succeed fails in seconds, with a message, instead of holding the run for half a minute
       page.on('pageerror', (e) => (console.log(`  !! ${who} page error: ${e.message}`), problems.push(`${who}: ${e.message}`)));
       page.on('console', (m) => {
         if (m.type() === 'error' && !/status of 4\d\d|status of 503/.test(m.text())) problems.push(`${who} console: ${m.text()}`);
@@ -498,12 +506,27 @@ async function main() {
 }
 
 let failed = false;
+// The whole run, however it is stuck, ends in ten minutes (the browser pages are read out first, by the failure path below).
+watchdog = setTimeout(() => {
+  console.error('\nWATCHDOG: the run took more than ten minutes');
+  stopAll();
+  process.exit(2);
+}, 10 * 60_000);
 try {
   await main();
 } catch (e) {
   failed = true;
+  for (const [who, page] of Object.entries(pages)) {
+    try {
+      const text = (await page.locator('body').innerText({ timeout: 3000 })).split('\n').join(' ').slice(0, 400);
+      console.error(`\n--- ${who} page: ${page.url()}\n    ${text}`);
+    } catch {
+      console.error(`\n--- ${who} page: (closed or not readable)`);
+    }
+  }
   console.error(`\n${e instanceof Error ? e.message : e}\n\n--- HQ log\n${tail('hq')}\n--- branch log\n${tail('branch')}\n--- market log\n${tail('market')}`);
 } finally {
+  clearTimeout(watchdog);
   stopAll();
   await sleep(1500);
   try {
