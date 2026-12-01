@@ -30,6 +30,7 @@
     "check:copies": "node scripts/check-copies.mjs",
     "test:copies": "node --test scripts/check-copies.test.mjs",
     "stress": "npm --prefix stress-lab run start",
+    "pack:project": "node scripts/pack-project.mjs",
     "stress:run": "npm --prefix stress-lab run run-chain --",
     "stress:soak": "npm --prefix stress-lab run run-chain -- --preset soak",
     "test:stress": "npm --prefix stress-lab run test:unit",

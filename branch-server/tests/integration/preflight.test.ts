@@ -72,8 +72,17 @@ describe('preflight', () => {
     expect(code).toBe(1);
     expect(out).toMatch(/FAIL {2}the service settings are not valid for production: JWT_SECRET/);
     expect(out).toMatch(/FAIL {2}a backup folder is set/);
-    expect(out).toMatch(/FAIL {2}the built web app is there/);
+    expect(out).toMatch(/WARN {2}this server serves no web app/); // the tills may run their own server: not a failure
     expect(out).toContain('Do not open the shop until the FAILs are fixed');
+  });
+
+  it('a web app folder that is set but not built is a FAIL; one that is not set is only a warning', () => {
+    const missing = run(settings({ WEB_DIST: join(dir, 'not-built') }));
+    expect(missing.code).toBe(1);
+    expect(missing.out).toMatch(/FAIL {2}the built web app is there/);
+    const unset = run(settings({ WEB_DIST: null }));
+    expect(unset.code).toBe(0);
+    expect(unset.out).toMatch(/WARN {2}this server serves no web app/);
   });
 
   it('missing safety nets are warned about, not failed: no encryption, no second copy', () => {

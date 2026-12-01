@@ -19,8 +19,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, openSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { copyProject as packProject } from './pack-project.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const KEEP = process.argv.includes('--keep');
@@ -75,20 +76,8 @@ async function until(what, fn, ms = 45_000, every = 500) {
 }
 
 // ---------------------------------------------------------------- the sandboxes
-const SKIP_SEGMENTS = new Set(['node_modules', 'dist', 'test-results', 'playwright-report', 'coverage']);
-const SKIP_TOP = new Set(['tests', 'data', 'backups', 'web/tests', 'agent/tests']);
-function copyProject(project, dest) {
-  const from = join(repo, project);
-  cpSync(from, dest, {
-    recursive: true,
-    filter: (src) => {
-      const rel = relative(from, src).split(sep).join('/');
-      if (rel === '') return true;
-      if (rel.split('/').some((s) => SKIP_SEGMENTS.has(s))) return false;
-      return !SKIP_TOP.has(rel);
-    },
-  });
-}
+// The same packing rules `npm run pack:project` uses (scripts/pack-project.mjs): what the installation manuals tell a person to copy is what this test installs.
+const copyProject = (project, dest) => packProject(repo, project, dest);
 function run(cwd, cmd, args, env = {}) {
   const r = spawnSync(cmd, args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', shell: process.platform === 'win32' });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed in ${cwd}\n${(r.stderr || r.stdout || '').split('\n').slice(-15).join('\n')}`);

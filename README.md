@@ -30,6 +30,7 @@ Why these choices: [docs/02-decision-table.md](docs/02-decision-table.md).
 | [docs/04-architecture.md](docs/04-architecture.md) | Architecture, data model, flows, security, performance targets |
 | [docs/05-ui-mockups.md](docs/05-ui-mockups.md) + [mockups/checkout.html](docs/mockups/checkout.html) | Wireframes and a clickable checkout prototype |
 | [docs/06-api-spec.md](docs/06-api-spec.md) | REST endpoints, permissions, integrations |
+| [docs/manuals/](docs/manuals/README.md) | **Installation manuals**, one per machine: HQ, branch server, till; the machine specifications; the opening-day checklist. Start here to install |
 | [docs/07-operations.md](docs/07-operations.md) | Installing on the shop PC, starting at boot, backups, the restore drill, updating |
 | [docs/08-security-review.md](docs/08-security-review.md) | What was reviewed, what was fixed, and the risks that remain |
 | [docs/10-cutover.md](docs/10-cutover.md) | Moving the shop from the old app to the new one: rehearsal, cut-over day, the first two weeks, rolling back |

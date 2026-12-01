@@ -244,12 +244,17 @@ async function main() {
   // ---- the app itself
   section('The app');
   const web = config.webDist ? resolve(config.webDist) : undefined;
-  report(
-    web && existsSync(join(web, 'index.html')) ? 'PASS' : 'FAIL',
-    'the built web app is there (WEB_DIST)',
-    web ?? 'not set: run npm run build and set WEB_DIST',
-  );
-  if (web) report(existsSync(join(web, 'sw.js')) ? 'PASS' : 'WARN', 'the offline service worker was built', '');
+  if (web) {
+    report(existsSync(join(web, 'index.html')) ? 'PASS' : 'FAIL', 'the built web app is there (WEB_DIST)', web);
+    report(existsSync(join(web, 'sw.js')) ? 'PASS' : 'WARN', 'the offline service worker was built', '');
+  } else {
+    // A branch server does not need the screens: every till runs its own small server (the till program), which serves them and passes the calls on.
+    report(
+      'WARN',
+      'this server serves no web app (WEB_DIST is not set)',
+      'fine when every till runs its own till program; set WEB_DIST to the till screens only if a browser is to open this server directly',
+    );
+  }
   report(
     config.host === '127.0.0.1' || config.host === 'localhost' ? 'PASS' : 'WARN',
     'the server listens on this PC only',

@@ -1,5 +1,7 @@
 # 07 · Running the shop PC
 
+> **To install, use the step-by-step manuals in [`docs/manuals/`](manuals/README.md)** (HQ, branch server, till, machine specifications, opening-day checklist). They are newer than this page: the commands below that say `apps\api` come from before the project folders were split (`cd branch-server` today), and the install of a branch server no longer needs the till folder next to it. This page stays as the reference for how things work.
+
 How the POS is installed, started, backed up and restored on the till PC. Written for the person who looks after the PC, not for a developer. Everything here was run for real in tests except the Windows install itself (see "What has not been run on a real till PC").
 
 ## 1. What runs where

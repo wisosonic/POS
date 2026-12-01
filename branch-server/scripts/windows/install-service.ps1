@@ -61,8 +61,12 @@ $nodeVersion = (& $node.Source --version).Trim()
 if ($nodeVersion -notmatch '^v(\d+)\.') { throw "Could not read the Node.js version (got '$nodeVersion')." }
 if ([int]$Matches[1] -lt 22) { throw "Node.js 22 or newer is needed; this PC has $nodeVersion." }
 
-$dist = Join-Path $InstallDir '..\till\web\dist\index.html' # until the branch dashboard has its own build (docs/11 §8.2 step c)
-if (-not (Test-Path $dist)) { throw "The web app is not built. Run 'npm run build' in $InstallDir first." }
+# A branch server does not need the till screens: every till runs its own small server (till\scripts\windows\install-till-server.ps1), which serves them and passes
+# the calls on to this one. If the till folder happens to be next to this one and built, this server also serves those screens at its own address (handy for a first
+# look from a browser); otherwise it answers the API only, which is normal.
+$screens = Join-Path $InstallDir '..\till\web\dist'
+$haveScreens = Test-Path (Join-Path $screens 'index.html')
+if (-not $haveScreens) { Write-Host 'NOTE: no built till screens next to this folder (..\till\web\dist): this server will answer the API only. That is normal when the tills run their own server.' -ForegroundColor Yellow }
 if (-not (Test-Path (Join-Path $InstallDir 'node_modules'))) { throw "Run 'npm install' in $InstallDir first." }
 if ($BackupAt -notmatch '^([01]\d|2[0-3]):[0-5]\d$') { throw "-BackupAt must be a time such as 02:00." }
 if ($BackupCopyDir -and -not $BackupDir) { throw '-BackupCopyDir needs -BackupDir as well.' }
@@ -102,10 +106,10 @@ if (Test-Path $EnvFile) {
         "NODE_EXE=$($node.Source)",
         "APP_DIR=$InstallDir",
         "DATABASE_PATH=$(Join-Path $DataDir 'pos.db')",
-        "WEB_DIST=$((Resolve-Path (Join-Path $InstallDir '..\till\web\dist')).Path)",
         "PORT=$Port",
         "JWT_SECRET=$secret"
     )
+    if ($haveScreens) { $lines += "WEB_DIST=$((Resolve-Path $screens).Path)" }
     if ($TlsCert) {
         $lines += "TLS_CERT=$TlsCert"
         $lines += "TLS_KEY=$TlsKey"

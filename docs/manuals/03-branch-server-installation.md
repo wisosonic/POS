@@ -1,0 +1,247 @@
+# 03 · Installing a branch server
+
+**Written for:** the installer, working at a shop, on the PC that will be the shop's **server**. The branch server keeps the shop's sales, stock, customers and cash. Every till in the shop talks to it, and a till will not sell while it cannot reach it. It also reports to HQ.
+
+**Time:** about an hour for the server; allow more for the first connection to HQ, which downloads the whole catalog.
+
+**Do first:** [manual 2](02-hq-installation.md) (HQ), if this shop is part of a chain. **Do after:** [manual 4](04-till-installation.md), for each till.
+
+**Status of this manual:** the commands (first admin, connect to HQ) were tried against a running branch server and HQ, and the install script was run with `-DryRun`, in a packed folder on its own and next to the till folder. **The install itself (the scheduled task) has not yet been run on a real shop PC**, and no real shop network or printer has been used. Steps in that group say so.
+
+## Part 1 · What you need
+
+- The server PC from [manual 1](01-machine-specifications.md): an SSD, a **cable** to the shop's switch, on a **UPS**.
+- The folder `branch-server`, packed with `npm run pack:project -- branch-server D:\transfer` (see the [index](README.md), section 4), on a USB stick. **That is the only folder this PC needs.**
+- A **backup drive** (a USB disk, for example `E:`).
+- **If the shop is part of a chain:** HQ's address (for example `https://hq.yourshop.com`), and the **one-time code** for this shop, which the owner makes at HQ under **Branches → Add a branch** ([manual 2](02-hq-installation.md), Part 6). The code is shown once; ask for **New code** if it was lost or has expired.
+- **If the shop is alone** (no HQ), you need neither; see Part 5, "A shop without HQ".
+- Paper and a pen, for the backup passphrase.
+
+## Part 2 · Prepare the PC
+
+1. Windows is up to date, the time zone is **(UTC+02:00) Beirut**, **Set time automatically** is on.
+2. **Never sleep:** Settings → System → Power → **Screen and sleep**: **Never**. On a laptop also set **Closing the lid → Do nothing**. Set the Windows Update **active hours** to the shop's opening hours.
+3. **Give the PC a fixed address** on the shop network, so that every till can always find it. The best way is in the **router**: find this PC in the list of connected devices and "reserve" its current address for it (a DHCP reservation). Note the address, for example `192.168.1.10`. If there is no router access, set it on the PC: Settings → Network & internet → Ethernet → **IP assignment → Edit → Manual**.
+4. **Make the shop network "Private"** (in PowerShell as Administrator; use the name of your adapter from `Get-NetConnectionProfile`):
+
+   ```
+   Set-NetConnectionProfile -InterfaceAlias "Ethernet" -NetworkCategory Private
+   ```
+5. **Install Node.js** (LTS, 22 or newer): download the Windows installer (`.msi`, 64-bit) from nodejs.org, **keep every default**, then in a **new** PowerShell:
+
+   ```
+   node --version
+   ```
+
+   **You should see:** `v22.…` or higher.
+6. **Copy the folder** `branch-server` to `C:\POS-app\branch-server` (the file `C:\POS-app\branch-server\package.json` must exist).
+7. **Plug in the backup drive.** Make a folder on it, for example `E:\POS-backups`, and a folder on the PC for the first copy, for example `C:\POS\backups`.
+
+**If this PC is also a till** (a one-till shop), do Parts 1 to 5 here, then [manual 4](04-till-installation.md) on the same PC, and use `127.0.0.1:3000` as the branch server's address there. Part 4 (letting other PCs in) is then not needed.
+
+## Part 3 · Install the server
+
+1. In PowerShell:
+
+   ```
+   cd C:\POS-app\branch-server
+   npm install
+   ```
+
+   The internet is needed (a few minutes). Lines starting `npm warn` are normal. **You should see:** `added … packages` and no `npm error`. The branch server has nothing to build.
+
+2. Open **PowerShell as Administrator** and go to the folder:
+
+   ```
+   cd C:\POS-app\branch-server
+   ```
+
+3. **Look first** (this changes nothing):
+
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\windows\install-service.ps1 -DryRun -BackupDir C:\POS\backups -BackupCopyDir E:\POS-backups
+   ```
+
+   It may print `NOTE: no built till screens next to this folder … this server will answer the API only.` **That is normal**: the tills run their own small program that serves the screens.
+
+4. **Install:** the same command **without** `-DryRun`:
+
+   ```
+   powershell -ExecutionPolicy Bypass -File scripts\windows\install-service.ps1 -BackupDir C:\POS\backups -BackupCopyDir E:\POS-backups
+   ```
+
+   It asks for a **backup passphrase**, twice. Choose at least 12 characters, **write it on paper, and keep the paper away from this PC.** Without it no backup can ever be restored. It then makes the data folder `C:\POS`, writes `C:\POS\service.env` (only administrators can read it; it holds the sign-in secret and the passphrase), registers a scheduled task called **Darwish POS** that starts when Windows starts (before anyone signs in) and starts the server again if it stops, and waits for the server to answer.
+
+   **You should see:** `The POS is running at http://localhost:3000 and will start by itself when the PC starts.` If it says the server did not answer within 40 seconds, read `C:\POS\logs\api.err.log` and `launcher.log` and see Part 11.
+
+5. **Check it:**
+
+   ```
+   Get-ScheduledTask 'Darwish POS' | Select-Object TaskName, State
+   (Invoke-WebRequest -UseBasicParsing http://localhost:3000/api/v1/healthz).StatusCode
+   ```
+
+   **You should see:** `Running`, then `200`.
+
+## Part 4 · Let the tills reach the server (a shop with more than one PC)
+
+By default the server listens on **this PC only**. Skip this part for a one-PC shop.
+
+1. Open `C:\POS\service.env` in Notepad **as Administrator** and add two lines (use this PC's real address, and a name if you want tills to be able to type one):
+
+   ```
+   HOST=0.0.0.0
+   ALLOWED_HOSTS=192.168.1.10
+   ```
+
+   `ALLOWED_HOSTS` is the list of names and addresses people will type to reach the server, separated by commas. **The server refuses any other**, on purpose. Save, then restart it:
+
+   ```
+   Stop-ScheduledTask 'Darwish POS'; Start-ScheduledTask 'Darwish POS'
+   ```
+2. **Open the port for the shop network only** (PowerShell as Administrator):
+
+   ```
+   New-NetFirewallRule -DisplayName "POS branch server" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow
+   ```
+3. **Test from a till PC** (any PC on the shop network):
+
+   ```
+   Test-NetConnection 192.168.1.10 -Port 3000
+   ```
+
+   **You should see:** `TcpTestSucceeded : True`. If it says `False`: wrong address, the PC is off, the cable, or the firewall rule (step 2), or the network is not "Private" (Part 2, step 4).
+
+**About security.** On this plain-HTTP link the tills' sign-ins cross the shop's network without encryption. That is acceptable on a **private wired network that only the shop's equipment uses**. **Use HTTPS if any till or tablet uses Wi-Fi** (`docs/07-operations.md`, "A tablet or second PC", and `docs/08-security-review.md`, risk 2): make a certificate for the server and add `-TlsCert C:\POS\cert.pem -TlsKey C:\POS\key.pem` to the install command (or `TLS_CERT=` and `TLS_KEY=` in `service.env`). **Not yet tried by us:** a till PC's own program talking HTTPS to a branch server with a self-made certificate; the tested path is HTTP on the wired shop network, and HTTPS for a browser on a tablet.
+
+## Part 5 · The first admin, and connecting to HQ
+
+### The first admin
+
+In a normal PowerShell. The password needs **at least 8 characters**; choose a long one:
+
+```
+$env:DATABASE_PATH = 'C:\POS\pos.db'
+cd C:\POS-app\branch-server
+npm run create-admin -- admin "a long password"
+```
+
+**You should see:** `Admin "admin" is ready.` It is safe to run while the server is running. Running it again with the same name **resets that admin's password** (the way back if it is forgotten). Every other person (managers, cashiers) is made by the admin later, from a till screen (Part 6).
+
+### A shop in a chain: connect it to HQ (about five minutes)
+
+**Do this before anyone adds a product at this shop.** A shop connects with an **empty catalog**, because HQ owns the products and sends them down; a shop that already has its own products is refused (`CATALOG_NOT_EMPTY`).
+
+**This shop has no screen for it yet**, so use this command (it needs the admin you just made, HQ's address and this shop's **one-time code**). Replace the three values marked with `<…>`:
+
+```
+$base = 'http://localhost:3000/api/v1'
+$pw = Read-Host 'Branch admin password' -AsSecureString
+$login = Invoke-RestMethod "$base/auth/login" -Method Post -ContentType 'application/json' -Body (@{ username = 'admin'; password = [Net.NetworkCredential]::new('', $pw).Password } | ConvertTo-Json)
+$h = @{ Authorization = "Bearer $($login.accessToken)" }
+Invoke-RestMethod "$base/sync/connect" -Method Post -Headers $h -ContentType 'application/json' -Body (@{ url = '<https://hq.yourshop.com>'; code = '<the one-time code>' } | ConvertTo-Json) | Out-Null
+Start-Sleep -Seconds 10
+Invoke-RestMethod "$base/sync/status" -Headers $h | Select-Object linked, state, lastError
+```
+
+**You should see:** `linked : True`, `state : online`, and an empty `lastError`. The first connection downloads the catalog, prices and the exchange rate, and sends HQ what this shop already holds; with a large catalog and pictures it can take several minutes, and `state` may read something other than `online` for the first seconds: run the last line again.
+
+If it fails:
+
+| You see | Meaning |
+|---|---|
+| `422` after the connect command | The code was already used, has expired, or was typed wrong. At HQ: **Branches → New code**, then run the command again |
+| `409` / `CATALOG_NOT_EMPTY` | This shop already has products of its own. It cannot join a chain with them; use a fresh install |
+| "Unable to connect", or an address / certificate error | The shop's internet, HQ's address, or HQ's name and certificate (manual 2, Part 4). Open HQ's address in this PC's browser to see what it says |
+| `lastError` names HQ is older than this branch | Update HQ first (manual 2, Part 8) |
+
+**Check it from HQ:** HQ → **Overview** (or **Branches**) shows this shop as **connected**, and **Branch activity** shows its report within a minute. Open this shop's till screens (manual 4), and the products and the exchange rate are there.
+
+### A shop without HQ
+
+Skip the connection. After manual 4, the admin sets the exchange rate at **Settings → Exchange rate**, and adds the products at **Menu → Products** (one at a time, or from a CSV file with the same columns as HQ's template, [manual 2](02-hq-installation.md), Part 6). **A shop that is alone can still be connected to an HQ later, but only while its catalog is empty.**
+
+## Part 6 · The shop's settings (from a till screen, signed in as the admin)
+
+These are done on a till screen ([manual 4](04-till-installation.md)); they are listed here because they belong to the server.
+
+1. **Settings → Shop and receipts:** the shop's name and receipt header, the **receipt width** (42 for 80 mm paper, 32 for 58 mm). **If the receipt printer is on this same PC** and the server prints by itself, also type the printer's exact Windows name here. A till PC with its own printer uses the **print agent** instead ([manual 4](04-till-installation.md), Part 5).
+2. **Settings → Users:** add the managers and cashiers. Give each a first password (they are made to choose their own the first time they sign in) and, for a cashier, a PIN. **A PIN is for cashiers only**: managers and admins always sign in with a password.
+3. **Settings → Tills:** one row per till. Done in manual 4.
+4. **Settings → Exchange rate:** for a **shop without HQ** only. In a chain the rate comes from HQ.
+
+## Part 7 · Backups
+
+- **What happens:** every day from 02:00 (`BACKUP_AT`) the server makes a safe, checked, encrypted copy of its database **while the shop keeps selling**, writes it to `C:\POS\backups` and to the second place `E:\POS-backups`, and keeps the newest 30 in each (product pictures are copied too). If the PC was off at that hour, the backup is made as soon as it is back on.
+- **Where you see it:** **Settings → Backups** (admin) shows the last backup and has **Back up now**. If the newest backup is more than 36 hours old, every manager sees a red **Backup overdue** chip at the top of the screen. The usual causes: the USB drive was unplugged, or the disk is full.
+- **From the command line**, while the shop is open: `$env:DATABASE_PATH='C:\POS\pos.db'; $env:BACKUP_PASSPHRASE='<passphrase>'; cd C:\POS-app\branch-server; npm run backup -- --to E:\POS-backups`.
+- **The restore drill: do it once now, and every quarter.** A backup you have never restored is a hope, not a backup. On a different PC with `branch-server` installed (Part 3, step 1): copy a backup file (`pos-YYYYMMDD-HHMMSS.db.enc`) and the passphrase; then
+
+  ```
+  $env:BACKUP_PASSPHRASE = 'the passphrase from the paper'
+  cd C:\POS-app\branch-server
+  npm run restore -- --from D:\copy\pos-20261201-020000.db.enc --db D:\drill\pos.db
+  ```
+
+  Start a server on it (`$env:DATABASE_PATH='D:\drill\pos.db'; $env:PORT='3100'; npm start`) and look at yesterday's sales. The restore checks the file **before** touching anything, and a wrong passphrase or a file that is not a shop's database changes nothing. A restored shop that was connected to HQ is older than HQ: HQ keeps a copy of everything the shop sent, and the shop can send its history again; see `docs/17-chain-rollout.md`, section 6.
+- **A real disaster** (the PC died): install on a new PC (Parts 2 to 3), **stop** the task (`Stop-ScheduledTask 'Darwish POS'`), restore into `C:\POS\pos.db` adding `--force` (the old file is kept beside it), start the task, and check a recent sale before opening. Anything sold after the last backup is not in it.
+
+## Part 8 · Is this PC ready for opening day? (read-only check)
+
+After the till is installed too ([manual 4](04-till-installation.md)):
+
+```
+cd C:\POS-app\branch-server
+npm run preflight -- --env C:\POS\service.env
+```
+
+It looks at the real PC and database and prints `PASS`, `WARN` or `FAIL` for each thing: the settings, the backups (a folder, a second copy, encryption), an active admin, an exchange rate in force, the database. **Do not open the shop until every `FAIL` is fixed.** A `WARN` about "this server serves no web app" is normal when the tills run their own program. It never prints a password or the passphrase.
+
+## Part 9 · Updating the server
+
+**In a chain, update HQ first** (manual 2, Part 8), then the shops one at a time, in a quiet hour: **the tills cannot sell while the server restarts**, so do it when the shop is shut or slow (a few minutes).
+
+1. **Settings → Backups → Back up now.**
+2. `Stop-ScheduledTask 'Darwish POS'`
+3. Replace the contents of `C:\POS-app\branch-server` with the new packed folder, then in it `npm install`.
+4. `Start-ScheduledTask 'Darwish POS'`. The server brings its database up to date by itself at the first start, **after making a copy of it** in a `pre-upgrade` folder beside the database (the newest 5 are kept); if a step fails nothing is changed and the server stops with the reason in `api.err.log`. Software older than its database refuses to start rather than damage it.
+5. Look at a recent sale, and at HQ → **Overview**.
+
+To go back: stop the task, put the old folder back, restore the `pre-upgrade` copy named for the old version (Part 7, with `--force`).
+
+## Part 10 · Removing the server
+
+As Administrator, in `C:\POS-app\branch-server`: `powershell -ExecutionPolicy Bypass -File scripts\windows\install-service.ps1 -Uninstall`. The data in `C:\POS` and the backups are **not** touched.
+
+## Part 11 · When something is wrong
+
+| What you see | What to look at |
+|---|---|
+| The install script says Node.js is missing or too old | Part 2, step 5; open a **new** PowerShell |
+| `npm install` fails with a long error mentioning `gyp` or `Visual Studio` | The packages normally download ready-made. Use the 64-bit LTS Node from nodejs.org, check the internet, run `npm install` again |
+| "The server did not answer within 40 seconds" | `C:\POS\logs\api.err.log` and `launcher.log`. `port 3000 is held by …` means another program uses the port: close it, or reinstall with `-Port` |
+| Tills say they cannot reach the branch server | The server PC is on and the task is `Running`; `Test-NetConnection <address> -Port 3000` from a till (Part 4, step 3); the address in the till is the fixed one; the address is in `ALLOWED_HOSTS` |
+| A till says "does not accept this address" | Add the exact address or name that till uses to `ALLOWED_HOSTS` (Part 4, step 1) and restart the task |
+| The shop's tills all stopped | The server PC lost power or is off: switch it on; the task starts it by itself. Nothing already sold is lost |
+| **Backup overdue** | Settings → Backups; is the USB drive plugged in? is the disk full? `api.err.log` |
+| The admin forgot the password | `npm run create-admin -- admin "a new long password"` (Part 5) |
+| Receipts do not print from the server but do from the browser | The server runs as the SYSTEM account, which can use only printers installed **for all users**: reinstall the printer for all users ([manual 4](04-till-installation.md), Part 5) |
+| HQ shows this shop **silent** | The shop's internet is down or the PC is off. Its tills **keep selling**, and it catches up by itself |
+| After a Windows update the server is down | `Get-ScheduledTask 'Darwish POS'` should say `Running`; if not, `Start-ScheduledTask 'Darwish POS'` and read `launcher.log` |
+| Power cut | The data is safe: every sale is saved in one step before the receipt prints. A UPS lets the PC shut down cleanly |
+
+## Appendix · The settings file
+
+`C:\POS\service.env` is read each time the server starts (restart it after any change). The install script writes the first lines; the rest are optional.
+
+| Setting | Meaning |
+|---|---|
+| `NODE_ENV=production`, `NODE_EXE`, `APP_DIR`, `JWT_SECRET` | Set by the install script. **Do not change or share `JWT_SECRET`** |
+| `DATABASE_PATH` | `C:\POS\pos.db` |
+| `PORT` | 3000 |
+| `HOST` | `127.0.0.1` (this PC only) by default; `0.0.0.0` to let the shop network in (Part 4) |
+| `ALLOWED_HOSTS` | The names and addresses the server answers to, comma separated, besides this PC's own |
+| `TLS_CERT`, `TLS_KEY` | Both or neither: serve HTTPS (Part 4) |
+| `BACKUP_DIR`, `BACKUP_COPY_DIR`, `BACKUP_PASSPHRASE`, `BACKUP_AT`, `BACKUP_KEEP` | Backups (Part 7). Without `BACKUP_DIR` there are **no** backups |
+| `UPLOADS_DIR` | Where product pictures are kept (default: beside the database) |
+| `WEB_DIST` | Only if the till screens are built next to this folder and this server should serve them itself; not needed when the tills run their own program |
