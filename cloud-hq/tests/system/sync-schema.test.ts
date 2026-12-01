@@ -110,11 +110,14 @@ describe.each(DOWN_TABLES.map((t) => [t.name, t] as const))('down: %s', (_name, 
   // HQ's own bookkeeping columns on a list it owns are not sent (the rate has none).
   const bookkeeping = table.ids === 'same' ? ['created_at', 'updated_at'] : [];
   it('HQ has exactly the listed columns (plus created_at and updated_at on the catalog lists)', () => {
-    expect(
-      info(hq, table.name)
-        .filter((c) => !bookkeeping.includes(c.name))
-        .map((c) => ({ name: c.name, kind: kind(c.type), nullable: c.notnull === 0 && c.pk === 0 })),
-    ).toEqual(listed);
+    const have = info(hq, table.name)
+      .filter((c) => !bookkeeping.includes(c.name))
+      .map((c) => ({ name: c.name, kind: kind(c.type), nullable: c.notnull === 0 && c.pk === 0 }));
+    // An online order is HQ's own record (docs/22): besides the columns sent to the shop it holds HQ-only ones (the customer's account, the stage, the totals).
+    if (table.name === 'online_orders') {
+      const all = info(hq, table.name).map((c) => ({ name: c.name, kind: kind(c.type), nullable: c.notnull === 0 && c.pk === 0 }));
+      expect(all).toEqual(expect.arrayContaining(listed));
+    } else expect(have).toEqual(listed);
   });
   it.runIf(table.ids === 'same')('the branch uses HQ’s id as its own id: the same columns, no hq_id', () => {
     const cols = info(branch, table.name).map((c) => c.name);
