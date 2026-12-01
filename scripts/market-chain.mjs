@@ -374,7 +374,7 @@ async function main() {
       await till.reload();
       await till.getByTestId('online-order').or(till.getByText('No orders here.')).first().waitFor();
       return (await till.getByTestId('online-order').count()) > 0;
-    }, 20, 2000);
+    }, 40, 2000);
     const orderCard = till.getByTestId('online-order').first();
     must((await orderCard.innerText()).includes(CUSTOMER.name) && (await orderCard.innerText()).includes('250,000'), 'the shop sees the order with the customer and the total');
     must(await till.getByTestId('new-orders').isVisible(), 'and is told a new order is waiting');

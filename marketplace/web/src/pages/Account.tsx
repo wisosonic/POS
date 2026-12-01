@@ -25,8 +25,9 @@ export function AccountPage() {
   const target = next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
 
   useEffect(() => {
-    if (customer) nav(target, { replace: true });
-  }, [customer, nav, target]);
+    // sent here to sign in (a `next` page was asked for): go on to it. Someone who opened their account page on purpose stays on it.
+    if (customer && next) nav(target, { replace: true });
+  }, [customer, nav, target, next]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
