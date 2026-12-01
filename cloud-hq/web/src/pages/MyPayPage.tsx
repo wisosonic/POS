@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LanguageSwitch } from '../components/LanguageSwitch';
+import { DriverDeliveries } from './DriverDeliveries';
 import { ApiError, get, post } from '../lib/api';
 import { clock, hm, money } from '../lib/format';
 import { getLang, useT } from '../lib/lang';
@@ -32,6 +33,7 @@ export function MyPayPage({ name, onSignOut }: { name: string; onSignOut: () => 
             {error}
           </div>
         )}
+        <DriverDeliveries />
         {unlinked ? (
           <div className="banner warn">{t('This account is not linked to an employee yet. Ask HR.')}</div>
         ) : (

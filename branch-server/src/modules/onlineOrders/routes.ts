@@ -3,8 +3,14 @@ import { z } from 'zod';
 import { parse } from '../../util/validate';
 import {
   acceptOrder,
+  deliverBody,
   deliverOrder,
+  dispatchBody,
+  dispatchMany,
   dispatchOrder,
+  listDrivers,
+  listRuns,
+  runBody,
   failOrder,
   getOrder,
   listOrders,
@@ -35,11 +41,22 @@ export default async function onlineOrderRoutes(app: FastifyInstance) {
     );
     return listOrders(db, { state: q.state as State | 'open', limit: q.limit });
   });
+  // Drivers and runs (P9c): who can take an order out, and what each run took and brought back. Fixed paths come before `/:id`.
+  app.get('/drivers', manager, async () => ({ data: await listDrivers(db) }));
+  app.get('/online-orders/runs', manager, async () => listRuns(db));
+  app.post('/online-orders/runs', manager, async (req) => {
+    const b = parse(runBody, req.body);
+    return dispatchMany(db, req.auth.id, b.orderIds, b.driverId);
+  });
   app.get('/online-orders/:id', manager, async (req) => getOrder(db, idOf(req)));
   app.post('/online-orders/:id/accept', manager, async (req) => acceptOrder(db, req.auth.id, idOf(req)));
   app.post('/online-orders/:id/pack', manager, async (req) => packOrder(db, req.auth.id, idOf(req), parse(packBody, req.body)));
-  app.post('/online-orders/:id/dispatch', manager, async (req) => dispatchOrder(db, req.auth.id, idOf(req)));
-  app.post('/online-orders/:id/deliver', atTill, async (req) => deliverOrder(db, req.auth.id, req.terminal, idOf(req)));
+  app.post('/online-orders/:id/dispatch', manager, async (req) =>
+    dispatchOrder(db, req.auth.id, idOf(req), parse(dispatchBody, req.body ?? {}).driverId),
+  );
+  app.post('/online-orders/:id/deliver', atTill, async (req) =>
+    deliverOrder(db, req.auth.id, req.terminal, idOf(req), parse(deliverBody, req.body ?? {}).cashCountedLbp),
+  );
   app.post('/online-orders/:id/fail', manager, async (req) => failOrder(db, req.auth.id, idOf(req), parse(reasonBody, req.body).reason));
   app.post('/online-orders/:id/reject', manager, async (req) =>
     rejectOrder(db, req.auth.id, idOf(req), parse(reasonBody, req.body).reason),

@@ -368,3 +368,79 @@ describe('US-mk: what the shop did goes up to HQ', () => {
     ]);
   });
 });
+
+describe('US-mk: drivers and runs (P9c)', () => {
+  const ready = async (id: number) => {
+    await placeOrder(id);
+    await post(`/online-orders/${id}/accept`);
+    await post(`/online-orders/${id}/pack`, {
+      lines: [
+        { productId: towel, qty: '2' },
+        { productId: usd, qty: '1' },
+      ],
+    });
+  };
+  it('lists the shop’s drivers (HQ’s list) and sends orders out as one run with a driver the shop has', async () => {
+    await run(`INSERT INTO drivers (id, name, active) VALUES (1, 'Karim Driver', 1), (2, 'Off Driver', 0)`);
+    expect((await get('/drivers')).body.data).toEqual([
+      { id: 1, name: 'Karim Driver', active: true, ordersOut: 0 },
+      { id: 2, name: 'Off Driver', active: false, ordersOut: 0 },
+    ]);
+    await ready(601);
+    await ready(602);
+    expect((await post('/online-orders/runs', { orderIds: [601, 602], driverId: 2 })).body.code).toBe('DRIVER_UNKNOWN'); // switched off
+    expect((await post('/online-orders/runs', { orderIds: [601, 602], driverId: 99 })).body.code).toBe('DRIVER_UNKNOWN');
+    expect((await get('/online-orders/601')).body.state).toBe('ready'); // nothing left
+    const before = await stockOf(towel);
+    const res = await post('/online-orders/runs', { orderIds: [601, 602], driverId: 1 });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.orders.map((o: { state: string; driver: { name: string } }) => [o.state, o.driver.name])).toEqual([
+      ['out_for_delivery', 'Karim Driver'],
+      ['out_for_delivery', 'Karim Driver'],
+    ]);
+    expect(await stockOf(towel)).toBe(before - 4000);
+    expect((await get('/drivers')).body.data[0].ordersOut).toBe(2);
+    // the dispatch step carries the driver and the run up to HQ
+    const step = await one<{ detail: string }>(`SELECT detail FROM order_fulfilment WHERE order_id = 601 AND type = 'dispatched'`);
+    expect(JSON.parse(step!.detail)).toEqual({ driverId: 1, runId: res.body.runId });
+    expect((await post('/online-orders/runs', { orderIds: [601], driverId: 1 })).body.code).toBe('ORDER_WRONG_STATE'); // an order goes out once
+  });
+
+  it('what the driver reported is shown, moves nothing, and the manager settles with the cash counted: a shortage is written down', async () => {
+    await run(
+      `INSERT INTO driver_reports (id, order_id, driver_id, outcome, cash_lbp, reason, created_at) VALUES (1, 601, 1, 'delivered', 425000, NULL, ?)`,
+      [new Date().toISOString()],
+    );
+    await run(
+      `INSERT INTO driver_reports (id, order_id, driver_id, outcome, cash_lbp, reason, created_at) VALUES (2, 602, 1, 'failed', 0, 'Nobody home', ?)`,
+      [new Date().toISOString()],
+    );
+    const sales = (await one<{ n: number }>('SELECT COUNT(*) AS n FROM sales'))!.n;
+    expect((await get('/online-orders/601')).body.driverReport).toMatchObject({ outcome: 'delivered', cashLbp: 425000 });
+    expect((await get('/online-orders/602')).body.driverReport).toMatchObject({ outcome: 'failed', reason: 'Nobody home' });
+    expect((await one<{ n: number }>('SELECT COUNT(*) AS n FROM sales'))!.n).toBe(sales);
+    const bad = await post('/online-orders/601/deliver', { cashCountedLbp: -5 });
+    expect(bad.status).toBe(400);
+    const done = await post('/online-orders/601/deliver', { cashCountedLbp: 420000 });
+    expect(done.body).toMatchObject({ state: 'delivered', cashCountedLbp: 420000, cashVarianceLbp: -5000 });
+    expect((await post('/online-orders/602/fail', { reason: 'Nobody home' })).body.state).toBe('failed');
+    const runs = (await get('/online-orders/runs')).body.data;
+    const mine = runs.find((r: { orders: { id: number }[] }) => r.orders.some((o) => o.id === 601));
+    expect(mine).toMatchObject({ driver: 'Karim Driver', closed: true, dueLbp: 425000, countedLbp: 420000, varianceLbp: -5000 });
+    expect((await get('/drivers')).body.data[0].ordersOut).toBe(0);
+    const detail = await one<{ detail: string }>(`SELECT detail FROM order_fulfilment WHERE order_id = 601 AND type = 'delivered'`);
+    expect(JSON.parse(detail!.detail)).toMatchObject({ cashCountedLbp: 420000, varianceLbp: -5000 });
+  });
+
+  it('only a manager sees drivers and runs', async () => {
+    for (const path of ['/drivers', '/online-orders/runs']) expect((await c.http.get(`${api}${path}`).set(auth(cashier))).status).toBe(403);
+    expect(
+      (
+        await c.http
+          .post(`${api}/online-orders/runs`)
+          .set(auth(cashier))
+          .send({ orderIds: [1] })
+      ).status,
+    ).toBe(403);
+  });
+});

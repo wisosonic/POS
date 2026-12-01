@@ -8,7 +8,19 @@ import { canCatalog, isAdmin, type Me } from '../lib/session';
 type Link = { connected: boolean; codePending: boolean; enrolledAt: string | null; lastSeenAt: string | null };
 type Branch = { id: number; name: string; kind: 'sale' | 'stock'; active: boolean };
 type Zone = { id: number; name: string; branchId: number; branchName: string | null; feeLbp: number; minOrderLbp: number; active: boolean };
+type Driver = {
+  id: number;
+  employeeId: number;
+  name: string;
+  branchId: number;
+  branchName: string | null;
+  active: boolean;
+  onTheRoad: number;
+};
+type Employee = { id: number; code: string; name: string; active: boolean };
 type OrderRow = {
+  driverName: string | null;
+  cashVarianceLbp: number | null;
   id: number;
   status: string;
   toPayLbp: number;
@@ -28,6 +40,10 @@ type OrderFull = OrderRow & {
   lines: OrderLine[];
   cancelledBy: string | null;
   saleRef: number | null;
+  runId: number | null;
+  driver: { id: number; name: string } | null;
+  driverReport: { outcome: string; cashLbp: number; reason: string | null } | null;
+  cashCountedLbp: number | null;
   picked: { productId: number; qtyMilli: number }[] | null;
   customer: { name: string; phone: string };
   zone: { name: string };
@@ -61,6 +77,14 @@ export function OnlineShopPage({ me }: { me: Me }) {
   const [fee, setFee] = useState('0');
   const [minimum, setMinimum] = useState('0');
   const [openOrder, setOpenOrder] = useState<number | null>(null);
+  const drivers = useQuery({ queryKey: ['online-drivers'], queryFn: () => get<{ data: Driver[] }>('/online/drivers').then((r) => r.data) });
+  const employees = useQuery({
+    queryKey: ['employees-active'],
+    enabled: admin,
+    queryFn: () => get<{ data: Employee[] }>('/employees?active=true').then((r) => r.data),
+  });
+  const [driverEmployee, setDriverEmployee] = useState('');
+  const [driverBranch, setDriverBranch] = useState('');
   const detail = useQuery({
     queryKey: ['online-order', openOrder],
     enabled: openOrder !== null,
@@ -78,7 +102,9 @@ export function OnlineShopPage({ me }: { me: Me }) {
   };
   const fail = (e: unknown) => setError(e instanceof ApiError ? e.message : t('That could not be saved.'));
   const refresh = () =>
-    Promise.all(['online-link', 'online-zones', 'online-orders'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })));
+    Promise.all(
+      ['online-link', 'online-zones', 'online-orders', 'online-drivers'].map((k) => queryClient.invalidateQueries({ queryKey: [k] })),
+    );
 
   const newCode = useMutation({
     mutationFn: () => post<{ code: string; expiresAt: string }>('/online/link/code'),
@@ -116,6 +142,22 @@ export function OnlineShopPage({ me }: { me: Me }) {
   });
   const toggle = useMutation({
     mutationFn: (z: Zone) => patch<Zone>(`/online/zones/${z.id}`, { active: !z.active }),
+    onSuccess: refresh,
+    onError: fail,
+  });
+
+  const addDriver = useMutation({
+    mutationFn: (body: { employeeId: number; branchId: number }) => post<Driver>('/online/drivers', body),
+    onSuccess: async () => {
+      setError('');
+      setDriverEmployee('');
+      setDriverBranch('');
+      await refresh();
+    },
+    onError: fail,
+  });
+  const toggleDriver = useMutation({
+    mutationFn: (d: Driver) => patch<Driver>(`/online/drivers/${d.id}`, { active: !d.active }),
     onSuccess: refresh,
     onError: fail,
   });
@@ -277,6 +319,89 @@ export function OnlineShopPage({ me }: { me: Me }) {
       </section>
 
       <section className="card stack">
+        <h2>{t('Delivery drivers')}</h2>
+        <p className="muted small">
+          {t(
+            'A driver is an employee (made under People, with a sign-in) who delivers for one shop. The shop’s manager chooses the driver when an order goes out; the driver reports on his phone and the shop settles the cash.',
+          )}
+        </p>
+        {(drivers.data ?? []).length === 0 ? (
+          <p className="muted">{t('No driver yet.')}</p>
+        ) : (
+          <div className="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>{t('Driver')}</th>
+                  <th>{t('Shop')}</th>
+                  <th className="num">{t('Out now')}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {(drivers.data ?? []).map((d) => (
+                  <tr key={d.id} data-testid="driver-row">
+                    <td>
+                      {d.name} {!d.active && <span className="muted">({t('off')})</span>}
+                    </td>
+                    <td>{d.branchName}</td>
+                    <td className="num">{d.onTheRoad}</td>
+                    <td>
+                      {admin && (
+                        <button className="btn small" onClick={() => toggleDriver.mutate(d)}>
+                          {d.active ? t('Turn off') : t('Turn on')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {admin && (
+          <form
+            className="stack"
+            data-testid="driver-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!driverEmployee || !driverBranch) return setError(t('Choose the employee and the shop.'));
+              addDriver.mutate({ employeeId: Number(driverEmployee), branchId: Number(driverBranch) });
+            }}
+          >
+            <h3>{t('Make an employee a driver')}</h3>
+            <label className="field">
+              {t('Employee')}
+              <select value={driverEmployee} onChange={(e) => setDriverEmployee(e.target.value)}>
+                <option value="">{t('Choose an employee')}</option>
+                {(employees.data ?? []).map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name} ({e.code})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              {t('Shop that he delivers for')}
+              <select value={driverBranch} onChange={(e) => setDriverBranch(e.target.value)}>
+                <option value="">{t('Choose a shop')}</option>
+                {shops.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div>
+              <button type="submit" className="btn primary" disabled={addDriver.isPending}>
+                {t('Make a driver')}
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
+
+      <section className="card stack">
         <h2>{t('Orders')}</h2>
         <p className="muted small">
           {t(
@@ -313,7 +438,10 @@ export function OnlineShopPage({ me }: { me: Me }) {
                       {o.zone} <span className="muted">({o.branchName})</span>
                     </td>
                     <td className="num">{lbp(o.toPayLbp)}</td>
-                    <td>{STATUS[o.status] ?? o.status}</td>
+                    <td>
+                      {STATUS[o.status] ?? o.status}
+                      {o.driverName && <span className="muted"> · {o.driverName}</span>}
+                    </td>
                     <td>
                       <button className="btn small" onClick={() => setOpenOrder(openOrder === o.id ? null : o.id)}>
                         {openOrder === o.id ? t('Hide') : t('Lines')}
@@ -334,6 +462,22 @@ export function OnlineShopPage({ me }: { me: Me }) {
               {detail.data.address}
               {detail.data.note ? ` — ${detail.data.note}` : ''}
             </p>
+            {detail.data.driver && (
+              <p data-testid="order-driver">
+                {t('Driver')}: <strong>{detail.data.driver.name}</strong>
+                {detail.data.runId ? ` · ${t('Run {n}', { n: detail.data.runId })}` : ''}
+                {detail.data.driverReport &&
+                  ` · ${
+                    detail.data.driverReport.outcome === 'delivered'
+                      ? t('reported delivered, {amount} collected', { amount: lbp(detail.data.driverReport.cashLbp) })
+                      : t('reported failed: {reason}', { reason: detail.data.driverReport.reason ?? '' })
+                  }`}
+                {detail.data.cashCountedLbp !== null &&
+                  ` · ${t('the shop counted {amount}', { amount: lbp(detail.data.cashCountedLbp) })}${
+                    detail.data.cashVarianceLbp ? ` (${detail.data.cashVarianceLbp > 0 ? '+' : ''}${lbp(detail.data.cashVarianceLbp)})` : ''
+                  }`}
+              </p>
+            )}
             <table>
               <tbody>
                 {detail.data.lines.map((ln) => (

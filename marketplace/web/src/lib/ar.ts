@@ -94,5 +94,7 @@ export const AR: Record<string, string> = {
   'This order can no longer be cancelled here. Please call the shop.': 'لم يعد بالإمكان إلغاء هذا الطلب من هنا. يرجى الاتصال بالمتجر.',
   'One of the items is no longer sold online.': 'أحد الأصناف لم يعد يُباع عبر الإنترنت.',
   'This item is sold by the piece: use a whole number.': 'هذا الصنف يُباع بالقطعة: استخدم عدداً صحيحاً.',
+  'We could not deliver your last orders, so please call the shop to place this one.':
+    'تعذّر علينا توصيل طلباتك الأخيرة، لذا يرجى الاتصال بالمتجر لتقديم هذا الطلب.',
   'Too many tries. Please wait a moment and try again.': 'محاولات كثيرة. انتظر لحظة ثم حاول مرة أخرى.',
 };

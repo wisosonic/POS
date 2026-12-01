@@ -79,9 +79,9 @@ The shop's database holds customers' accounts and addresses. Back up `market.db`
 5. Switch the language (**العربية**): the page turns right to left.
 6. Only now give the address to customers.
 
-8. **The shop's side.** At the shop that serves the area, sign in as a manager and open **Online orders** (Shop menu): the order you just placed (if you did not cancel it; place another) is there. Walk it through **Accept the order**, **Packed: ready to go**, **Send it out** and **Delivered** at a till with an open register, as in [manual 7](07-manager-guide.md), part 4b, and watch the phone's order page change at each step. Check the shop's **Sales** for the cash sale. This needs the shop connected to HQ and its software at the same version as HQ.
+8. **The shop's side.** At the shop that serves the area, sign in as a manager and open **Online orders** (Shop menu): the order you just placed (if you did not cancel it; place another) is there. Walk it through **Accept the order**, **Packed: ready to go**, **Send it out** and **Delivered** at a till with an open register (to try a driver too: HQ, **Online shop**, **Make a driver** for an HR employee who has a sign-in; choose him when you send the order out; sign in as him on a phone at HQ, **My deliveries**, report it; then count the cash at the till), as in [manual 7](07-manager-guide.md), part 4b, and watch the phone's order page change at each step. Check the shop's **Sales** for the cash sale. This needs the shop connected to HQ and its software at the same version as HQ.
 
-**What the shop does NOT do yet:** the customer is not sent a message when the state changes (they see it on the order page), there are no drivers or delivery runs (the manager records how it ended), no substituting a product, no opening hours, and a customer cannot change their password. Say so to the owner before opening the shop.
+**What the shop does NOT do yet:** the customer is not sent a message when the state changes (they see it on the order page), no substituting a product, no live location or route planning for drivers, no opening hours, and a customer cannot change their password. Say so to the owner before opening the shop.
 
 ## Part 8 · The example that is running today (Linux, Apache)
 

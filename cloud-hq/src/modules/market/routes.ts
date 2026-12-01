@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { mimeOfStored, STORED_NAME } from '../catalog/images';
+import { isDriverUser, listDrivers, makeDriver, ordersOfDriver, reportOrder, setDriverActive } from './drivers';
 import {
   acceptOrder,
   cancelOrderOfCustomer,
@@ -161,6 +162,35 @@ export default async function marketRoutes(app: FastifyInstance) {
     const b = parse(zonePatch, req.body);
     const zoneId = parse(z.object({ id }), req.params).id;
     return app.staffTx(req, (tx) => updateZone(tx, zoneId, b));
+  });
+
+  // ---- drivers (docs/22 §10)
+  app.get('/online/drivers', view, async () => ({ data: await listDrivers(db) }));
+  app.post('/online/drivers', admin, async (req, reply) => {
+    const b = parse(z.object({ employeeId: z.number().int().min(1), branchId: z.number().int().min(1) }), req.body);
+    return reply.status(201).send(await app.staffTx(req, (tx) => makeDriver(tx, b)));
+  });
+  app.patch('/online/drivers/:id', admin, async (req) => {
+    const { active } = parse(z.object({ active: z.boolean() }), req.body);
+    const driverId = parse(z.object({ id }), req.params).id;
+    return app.staffTx(req, (tx) => setDriverActive(tx, driverId, active));
+  });
+
+  // The driver's own page: an employee account that is a driver sees what is out with him and reports how each order ended. Nothing of another driver's.
+  const driver = { preHandler: app.requireStaff('self') };
+  app.get('/driver/orders', driver, async (req) => ordersOfDriver(db, req.staff.id));
+  app.get('/driver/me', driver, async (req) => ({ isDriver: await isDriverUser(db, req.staff.id) }));
+  app.post('/driver/orders/:id/report', driver, async (req) => {
+    const orderId = parse(z.object({ id }), req.params).id;
+    const b = parse(
+      z.object({
+        outcome: z.enum(['delivered', 'failed']),
+        cashLbp: z.number().int().min(0).max(1_000_000_000).optional(),
+        reason: z.string().trim().max(300).optional(),
+      }),
+      req.body,
+    );
+    return app.staffTx(req, (tx) => reportOrder(tx, req.staff.id, orderId, b));
   });
 
   app.get('/online/orders', view, async (req) => {

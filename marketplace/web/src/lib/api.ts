@@ -96,6 +96,7 @@ export function problemText(e: unknown): string {
     ORDER_NOT_CANCELLABLE: tNow('This order can no longer be cancelled here. Please call the shop.'),
     PRODUCT_UNAVAILABLE: tNow('One of the items is no longer sold online.'),
     WHOLE_QUANTITY_ONLY: tNow('This item is sold by the piece: use a whole number.'),
+    TOO_MANY_FAILED_DELIVERIES: tNow('We could not deliver your last orders, so please call the shop to place this one.'),
     UNREACHABLE: tNow('The shop could not be reached. Check your connection and try again.'),
   };
   if (e.status === 429) return tNow('Too many tries. Please wait a moment and try again.');

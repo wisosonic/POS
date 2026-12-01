@@ -96,7 +96,8 @@ async function waitUp(name, url) {
 }
 async function until(what, fn, tries = 40, every = 1000) {
   for (let i = 0; i < tries; i++) {
-    const r = await fn();
+    // a step that throws while it waits (a page still loading) is just "not yet"
+    const r = await Promise.resolve(fn()).catch(() => false);
     if (r) return r;
     await sleep(every);
   }
@@ -185,7 +186,7 @@ async function main() {
   try {
     const problems = [];
     const watch = (page, who) => {
-      page.on('pageerror', (e) => problems.push(`${who}: ${e.message}`));
+      page.on('pageerror', (e) => (console.log(`  !! ${who} page error: ${e.message}`), problems.push(`${who}: ${e.message}`)));
       page.on('console', (m) => {
         if (m.type() === 'error' && !/status of 4\d\d|status of 503/.test(m.text())) problems.push(`${who} console: ${m.text()}`);
       });
@@ -340,6 +341,21 @@ async function main() {
       return (await phone.getByTestId('order-status').innerText()).includes(text);
     };
 
+    // a driver: an HR employee with a sign-in (made through HQ's API here: the People page has its own browser test), made a driver for this shop on the Online shop page
+    const FIRST = 'driver-first-password-1';
+    const OWN = 'driver-own-password-2026';
+    const employeeId = (await hq('POST', '/employees', { code: 'DRV1', name: 'Karim Driver', branchIds: [made.branch.id] })).body.id;
+    must((await hq('POST', `/employees/${employeeId}/account`, { username: 'karim', password: FIRST })).status === 201, 'HQ made the driver an employee account');
+    const firstToken = (await json('POST', `${HQ}/api/v1/auth/login`, { body: { username: 'karim', password: FIRST } })).body.token;
+    must((await json('POST', `${HQ}/api/v1/auth/password`, { token: firstToken, body: { current: FIRST, password: OWN } })).status === 200, 'who chose their own password');
+    await staff.reload();
+    await staff.getByRole('link', { name: 'Online shop' }).click();
+    await staff.getByLabel('Employee').selectOption({ label: 'Karim Driver (DRV1)' });
+    await staff.getByLabel('Shop that he delivers for').selectOption({ label: 'Verdun' });
+    await staff.getByRole('button', { name: 'Make a driver' }).click();
+    await staff.getByTestId('driver-row').first().waitFor();
+    must((await staff.getByTestId('driver-row').first().innerText()).includes('Karim Driver'), 'HQ made him a driver for the shop (on the Online shop page)');
+
     const till = await (await browser.newContext({ viewport: { width: 1366, height: 800 } })).newPage();
     watch(till, 'till');
     await till.goto(`${BR}/login`);
@@ -381,6 +397,13 @@ async function main() {
     must((await phone.getByTestId('order-total').innerText()).includes('70,000'), 'the customer sees 70,000 to pay, not 250,000');
     must((await phone.getByTestId('order-lines').innerText()).includes('not available'), 'and that the tea box is not included');
 
+    await until('the shop to know its driver', async () => {
+      await till.reload();
+      await till.getByTestId('online-order').or(till.getByText('No orders here.')).first().waitFor();
+      await till.getByTestId('online-order').first().getByRole('button', { name: 'Open the order' }).click();
+      return (await till.getByTestId('dispatch-driver').locator('option').count()) > 1;
+    }, 20, 2000);
+    await till.getByTestId('dispatch-driver').selectOption({ label: 'Karim Driver' });
     await till.getByRole('button', { name: 'Send it out' }).click();
     await until('out for delivery', async () => (await till.getByRole('dialog').getByTestId('order-state').getAttribute('data-state')) === 'out_for_delivery', 10, 500);
     ok('the order is out for delivery');
@@ -389,9 +412,44 @@ async function main() {
     must(String(await stockOf(tea)) === '3', 'the tea box was not packed, so it stays: 3');
     must(await until('the customer to see it on its way', async () => ((await customerSees('on its way')) ? true : null), 15, 1000), 'the customer sees: your order is on its way');
 
+    must((await till.getByTestId('order-driver').innerText()).includes('Karim Driver'), 'the order shows who took it out');
+    // the driver, on his phone, at HQ
+    const driver = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true })).newPage();
+    watch(driver, 'driver');
+    await driver.goto(`${HQ}/`);
+    await driver.getByLabel('Name').fill('karim');
+    await driver.getByLabel('Password').fill(OWN);
+    await driver.getByRole('button', { name: 'Sign in' }).click();
+    await driver.getByTestId('driver-section').waitFor();
+    await driver.getByTestId('driver-stop').first().waitFor();
+    must((await driver.getByTestId('driver-stop').first().innerText()).includes('Rachid Karami'), 'the driver sees where to go');
+    must((await driver.getByTestId('driver-collect').innerText()).includes('70,000'), 'and what to collect: 70,000');
+    await driver.getByTestId('driver-delivered').click();
+    await driver.getByTestId('driver-cash').fill('70,000');
+    await driver.getByTestId('driver-confirm').click();
+    await driver.getByTestId('driver-reported').waitFor();
+    ok('the driver reported: delivered, 70,000 collected');
+    // the shop sees the report but nothing has moved: the manager still settles
+    await until('the report to reach the shop', async () => {
+      await till.reload();
+      await till.getByTestId('online-order').or(till.getByText('No orders here.')).first().waitFor();
+      await till.getByTestId('online-order').first().getByRole('button', { name: 'Open the order' }).click();
+      return (await till.getByTestId('driver-report').count()) > 0;
+    }, 20, 2000);
+    must((await till.getByTestId('driver-report').innerText()).includes('70,000'), 'the shop sees what the driver reported');
+    const salesBefore = (await json('GET', `${BR}/api/v1/sales?limit=50`, { token: brToken })).body.data.length;
+    must(salesBefore === 0 || !(await json('GET', `${BR}/api/v1/sales?limit=5`, { token: brToken })).body.data.some((x) => x.totalLbp === 70000), 'and no sale exists yet: a driver\'s report moves no money');
+    // the manager counts 65,000 (5,000 short) and records the delivery
+    await till.getByTestId('cash-input').fill('65,000');
     await till.getByTestId('deliver').click();
     await until('delivered', async () => (await till.getByRole('dialog').getByTestId('order-state').getAttribute('data-state')) === 'delivered', 10, 500);
     ok('the shop recorded the delivery: the cash became a sale');
+    must((await till.getByTestId('cash-counted').innerText()).includes('65,000') && (await till.getByTestId('cash-counted').innerText()).includes('5,000'), 'the shortage is written down: counted 65,000, 5,000 short');
+    await till.getByRole('button', { name: 'Close' }).click();
+    await till.getByRole('tab', { name: 'Runs' }).click();
+    await till.getByTestId('run').first().waitFor();
+    const runText = await till.getByTestId('run').first().innerText();
+    must(runText.includes('Karim Driver') && runText.includes('65,000') && runText.includes('70,000'), 'the Runs tab shows the driver, 70,000 due and 65,000 counted');
     const sales = (await json('GET', `${BR}/api/v1/sales?limit=5`, { token: brToken })).body.data;
     const online = sales.find((x) => x.totalLbp === 70000 && x.status === 'paid');
     must(!!online && online.paidLbp === 70000 && online.restLbp === 0, `a paid sale of 70,000 L.L. exists at the shop${online ? '' : ' (not found)'}`);
@@ -407,6 +465,10 @@ async function main() {
       return (await staff.getByTestId('order-row').first().innerText()).includes('Delivered');
     }, 20, 1500);
     must((await staff.getByTestId('order-row').first().innerText()).includes('70,000'), 'HQ lists the order as delivered for 70,000');
+    await staff.getByTestId('order-row').first().getByRole('button', { name: 'Lines' }).click();
+    await staff.getByTestId('order-driver').waitFor();
+    const driverText = await staff.getByTestId('order-driver').innerText();
+    must(driverText.includes('Karim Driver') && driverText.includes('reported delivered') && driverText.includes('counted'), 'HQ shows the driver, what he reported and what the shop counted');
 
     // ---- 5. Arabic, and a clean log
     await phone.getByTestId('lang-switch').click();

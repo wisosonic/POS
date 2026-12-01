@@ -10,6 +10,9 @@ import { writeAudit } from '../staff/context';
 
 const nowIso = () => new Date().toISOString();
 
+/** A phone number with this many failed deliveries in the last 90 days is asked to call the shop instead of ordering (cash on delivery needs someone to answer the door). */
+export const MAX_FAILED_DELIVERIES = 3;
+export const FAILED_DELIVERY_DAYS = 90;
 export const LINK_CODE_MINUTES = 30;
 /** A branch HQ has not heard from for longer than this takes no new online orders (docs/22 §1). */
 export const STALE_BRANCH_MINUTES = 10;
@@ -293,6 +296,10 @@ type OrderRow = {
   final_total_lbp: number | null;
   picked_json: string | null;
   sale_ref: number | null;
+  driver_id: number | null;
+  run_id: number | null;
+  cash_counted_lbp: number | null;
+  cash_variance_lbp: number | null;
   rate_lbp_per_usd: number;
   subtotal_lbp: number;
   fee_lbp: number;
@@ -313,6 +320,13 @@ async function orderJson(q: Queryable, o: OrderRow, withBranch: boolean) {
   const events = await q.all<{ type: string; at: string }>('SELECT type, at FROM online_order_events WHERE order_id = ? ORDER BY id', [
     o.id,
   ]);
+  const driver = o.driver_id
+    ? await q.one<{ id: number; name: string }>('SELECT id, name FROM drivers WHERE id = ?', [o.driver_id])
+    : undefined;
+  const report = await q.one<{ outcome: string; cash_lbp: number; reason: string | null; created_at: string }>(
+    'SELECT outcome, cash_lbp, reason, created_at FROM driver_reports WHERE order_id = ?',
+    [o.id],
+  );
   const picked = o.picked_json ? (JSON.parse(o.picked_json) as { productId: number; qtyMilli: number; lineTotalLbp: number }[]) : null;
   return {
     id: o.id,
@@ -331,6 +345,11 @@ async function orderJson(q: Queryable, o: OrderRow, withBranch: boolean) {
     toPayLbp: o.final_total_lbp ?? o.total_lbp,
     picked,
     saleRef: o.sale_ref,
+    runId: o.run_id,
+    driver: driver ? { id: driver.id, name: driver.name } : null,
+    driverReport: report ? { outcome: report.outcome, cashLbp: report.cash_lbp, reason: report.reason, at: report.created_at } : null,
+    cashCountedLbp: o.cash_counted_lbp,
+    cashVarianceLbp: o.cash_variance_lbp,
     createdAt: o.created_at,
     updatedAt: o.updated_at,
     lines: items.map((i) => ({
@@ -367,6 +386,22 @@ export async function placeOrder(q: Queryable, key: string, input: OrderInput) {
       'BRANCH_UNAVAILABLE',
       'The shop that serves this area cannot take online orders right now. Please try again in a little while.',
     );
+
+  // Cash on delivery needs someone to answer the door: a phone with too many failed deliveries is asked to call the shop.
+  const phone = phoneKey(input.phone);
+  if (phone) {
+    const since = new Date(Date.now() - FAILED_DELIVERY_DAYS * 86_400_000).toISOString();
+    const failed = await q.one<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM online_orders WHERE phone_key = ? AND stage = 'failed' AND status = 'placed' AND created_at >= ?`,
+      [phone, since],
+    );
+    if ((failed?.n ?? 0) >= MAX_FAILED_DELIVERIES)
+      throw new AppError(
+        422,
+        'TOO_MANY_FAILED_DELIVERIES',
+        'We could not deliver your last orders, so please call the shop to place this one.',
+      );
+  }
 
   // one line per product (the same product twice is added together)
   const wanted = new Map<number, number>();
@@ -506,13 +541,13 @@ export async function cancelOrderOfCustomer(q: Queryable, id: number, customerId
 
 export async function listOrdersForStaff(q: Queryable, opts: { status?: string; limit: number }) {
   const rows = opts.status
-    ? await q.all<OrderRow & { branch_name: string }>(
-        `SELECT o.*, b.name AS branch_name FROM online_orders o JOIN branches b ON b.id = o.branch_id
+    ? await q.all<OrderRow & { branch_name: string; driver_name: string | null }>(
+        `SELECT o.*, b.name AS branch_name, d.name AS driver_name FROM online_orders o JOIN branches b ON b.id = o.branch_id LEFT JOIN drivers d ON d.id = o.driver_id
           WHERE CASE WHEN o.status = 'cancelled' THEN 'cancelled' ELSE o.stage END = ? ORDER BY o.id DESC LIMIT ?`,
         [opts.status, opts.limit],
       )
-    : await q.all<OrderRow & { branch_name: string }>(
-        'SELECT o.*, b.name AS branch_name FROM online_orders o JOIN branches b ON b.id = o.branch_id ORDER BY o.id DESC LIMIT ?',
+    : await q.all<OrderRow & { branch_name: string; driver_name: string | null }>(
+        'SELECT o.*, b.name AS branch_name, d.name AS driver_name FROM online_orders o JOIN branches b ON b.id = o.branch_id LEFT JOIN drivers d ON d.id = o.driver_id ORDER BY o.id DESC LIMIT ?',
         [opts.limit],
       );
   return rows.map((o) => ({
@@ -525,6 +560,8 @@ export async function listOrdersForStaff(q: Queryable, opts: { status?: string; 
     branchName: o.branch_name,
     totalLbp: o.total_lbp,
     toPayLbp: o.final_total_lbp ?? o.total_lbp,
+    driverName: o.driver_name ?? null,
+    cashVarianceLbp: o.cash_variance_lbp,
     createdAt: o.created_at,
   }));
 }
@@ -581,7 +618,15 @@ export async function acceptOrder(q: Queryable, branchId: number, orderId: numbe
 }
 
 type FulfilmentRow = { id: number; order_id: number; type: string; detail: string | null; created_at: string };
-type Detail = { lines?: { productId: number; qtyMilli: number; lineTotalLbp: number }[]; totalLbp?: number; saleRef?: number };
+type Detail = {
+  lines?: { productId: number; qtyMilli: number; lineTotalLbp: number }[];
+  totalLbp?: number;
+  saleRef?: number;
+  driverId?: number | null;
+  runId?: number | null;
+  cashCountedLbp?: number;
+  varianceLbp?: number;
+};
 
 /** The stage an event moves a live order to, and the stages it may come from. */
 const MOVES: Record<string, { to: string; from: readonly string[]; event: string }> = {
@@ -639,6 +684,19 @@ export async function applyFulfilment(
       await q.run('UPDATE online_orders SET final_total_lbp = ?, picked_json = ? WHERE id = ?', [
         detail.totalLbp,
         JSON.stringify(detail.lines),
+        o.id,
+      ]);
+    if (e.type === 'dispatched' && Number.isSafeInteger(detail.runId))
+      await q.run('UPDATE online_orders SET run_id = ? WHERE id = ?', [detail.runId ?? null, o.id]);
+    if (e.type === 'dispatched' && detail.driverId && Number.isSafeInteger(detail.driverId)) {
+      // only a driver of THIS shop can be named by it
+      const d = await q.one('SELECT 1 AS x FROM drivers WHERE id = ? AND branch_id = ?', [detail.driverId, branchId]);
+      if (d) await q.run('UPDATE online_orders SET driver_id = ? WHERE id = ?', [detail.driverId, o.id]);
+    }
+    if (e.type === 'delivered' && detail.cashCountedLbp !== undefined && Number.isSafeInteger(detail.cashCountedLbp))
+      await q.run('UPDATE online_orders SET cash_counted_lbp = ?, cash_variance_lbp = ? WHERE id = ?', [
+        detail.cashCountedLbp,
+        Number.isSafeInteger(detail.varianceLbp) ? (detail.varianceLbp ?? 0) : 0,
         o.id,
       ]);
     if (e.type === 'delivered' && detail.saleRef !== undefined && Number.isSafeInteger(detail.saleRef))

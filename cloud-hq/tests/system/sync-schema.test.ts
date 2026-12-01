@@ -113,8 +113,8 @@ describe.each(DOWN_TABLES.map((t) => [t.name, t] as const))('down: %s', (_name, 
     const have = info(hq, table.name)
       .filter((c) => !bookkeeping.includes(c.name))
       .map((c) => ({ name: c.name, kind: kind(c.type), nullable: c.notnull === 0 && c.pk === 0 }));
-    // An online order is HQ's own record (docs/22): besides the columns sent to the shop it holds HQ-only ones (the customer's account, the stage, the totals).
-    if (table.name === 'online_orders') {
+    // An online order and a driver are HQ's own records (docs/22): besides the columns sent to the shop it holds HQ-only ones (the customer's account, the stage, the totals).
+    if (['online_orders', 'drivers', 'driver_reports'].includes(table.name)) {
       const all = info(hq, table.name).map((c) => ({ name: c.name, kind: kind(c.type), nullable: c.notnull === 0 && c.pk === 0 }));
       expect(all).toEqual(expect.arrayContaining(listed));
     } else expect(have).toEqual(listed);

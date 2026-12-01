@@ -138,7 +138,23 @@ async function loadOrder(q: Queryable, id: number) {
 export async function getOrder(q: Queryable, id: number) {
   const { o, items, events, state } = await loadOrder(q, id);
   const packed = json(events.find((e) => e.type === 'ready')?.detail ?? null) as Picked | null;
-  const delivered = json(events.find((e) => e.type === 'delivered')?.detail ?? null) as { saleId?: number; saleRef?: number } | null;
+  const delivered = json(events.find((e) => e.type === 'delivered')?.detail ?? null) as {
+    saleId?: number;
+    saleRef?: number;
+    cashCountedLbp?: number;
+    varianceLbp?: number;
+  } | null;
+  const run = await q.one<{ run_id: number; driver_id: number | null }>(
+    'SELECT r.id AS run_id, r.driver_id FROM delivery_run_orders x JOIN delivery_runs r ON r.id = x.run_id WHERE x.order_id = ?',
+    [id],
+  );
+  const driver = run?.driver_id
+    ? await q.one<{ id: number; name: string }>('SELECT id, name FROM drivers WHERE id = ?', [run.driver_id])
+    : undefined;
+  const report = await q.one<{ outcome: string; cash_lbp: number; reason: string | null; created_at: string }>(
+    'SELECT outcome, cash_lbp, reason, created_at FROM driver_reports WHERE order_id = ?',
+    [id],
+  );
   const reason = json(events.find((e) => e.type === 'failed' || e.type === 'rejected')?.detail ?? null) as { reason?: string } | null;
   return {
     id: o.id,
@@ -164,6 +180,12 @@ export async function getOrder(q: Queryable, id: number) {
       packedQty: packed ? milliToQty(packed.lines.find((l) => l.productId === i.product_id)?.qtyMilli ?? 0) : null,
     })),
     sale: delivered?.saleId ? { id: delivered.saleId, ref: delivered.saleRef ?? null } : null,
+    runId: run?.run_id ?? null,
+    driver: driver ? { id: driver.id, name: driver.name } : null,
+    /** What the driver said (delivered with this much cash, or failed): the manager settles it. It moves no stock and no money by itself. */
+    driverReport: report ? { outcome: report.outcome, cashLbp: report.cash_lbp, reason: report.reason, at: report.created_at } : null,
+    cashCountedLbp: delivered?.cashCountedLbp ?? null,
+    cashVarianceLbp: delivered?.varianceLbp ?? null,
     reason: reason?.reason ?? null,
     events: events.map((e) => ({ type: e.type, at: e.created_at, userId: e.user_id })),
   };
@@ -264,32 +286,67 @@ async function packedOf(q: Queryable, id: number): Promise<{ productId: number; 
   return ready.lines;
 }
 
-/** Dispatch: the order leaves with the driver and the goods leave the shelf (stock goes out at dispatch). */
-export async function dispatchOrder(db: Database, userId: number, id: number) {
-  await db.tx(async (tx) => {
-    const { state } = await loadOrder(tx, id);
-    mustBe(state, 'ready');
-    const lines = await packedOf(tx, id);
+/** Who may be named on a run: a driver HQ gave this shop and has not switched off. */
+async function activeDriver(q: Queryable, driverId: number | null | undefined) {
+  if (driverId === null || driverId === undefined) return null;
+  const d = await q.one<{ id: number; name: string; active: number }>('SELECT id, name, active FROM drivers WHERE id = ?', [driverId]);
+  if (!d || d.active !== 1)
+    throw E.unprocessable('DRIVER_UNKNOWN', "That driver is not one of this shop's drivers (or has been switched off)");
+  return d;
+}
+
+export const dispatchBody = z.object({ driverId: z.number().int().positive().nullable().optional() });
+export const runBody = z.object({
+  orderIds: z.array(z.number().int().positive()).min(1).max(30),
+  driverId: z.number().int().positive().nullable().optional(),
+});
+
+/**
+ * Send orders out: ONE run (a driver, or nobody named) for the orders sent together. The goods leave the shelf now (stock goes out at dispatch), each order
+ * records its own step, and the run remembers which driver took which orders. Every order must be packed and ready; if one is not, none leaves.
+ */
+export async function dispatchMany(db: Database, userId: number, ids: number[], driverId?: number | null) {
+  const unique = [...new Set(ids)];
+  const runId = await db.tx(async (tx) => {
+    const driver = await activeDriver(tx, driverId);
     const warehouse = await tx.one<{ id: number }>('SELECT id FROM warehouses ORDER BY id LIMIT 1');
     if (!warehouse) throw E.unprocessable('NO_WAREHOUSE', 'This branch has no warehouse');
-    for (const l of lines) {
-      await tx.run(
-        `INSERT INTO stock_movements (product_id, warehouse_id, qty_milli_delta, reason, ref_type, ref_id, user_id, note) VALUES (?, ?, ?, 'adjustment', 'online_order', ?, ?, ?)`,
-        [l.productId, warehouse.id, -l.qtyMilli, id, userId, `Online order #${id}: dispatched`],
-      );
-      await tx.run(
-        `INSERT INTO stock_levels (product_id, warehouse_id, qty_milli) VALUES (?, ?, ?)
-         ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli`,
-        [l.productId, warehouse.id, -l.qtyMilli],
-      );
+    for (const id of unique) mustBe((await loadOrder(tx, id)).state, 'ready');
+    const run = (await tx.one<{ id: number }>(
+      'INSERT INTO delivery_runs (driver_id, created_by, created_at) VALUES (?, ?, ?) RETURNING id',
+      [driver?.id ?? null, userId, new Date().toISOString()],
+    ))!;
+    for (const id of unique) {
+      const lines = await packedOf(tx, id);
+      for (const l of lines) {
+        await tx.run(
+          `INSERT INTO stock_movements (product_id, warehouse_id, qty_milli_delta, reason, ref_type, ref_id, user_id, note) VALUES (?, ?, ?, 'adjustment', 'online_order', ?, ?, ?)`,
+          [l.productId, warehouse.id, -l.qtyMilli, id, userId, `Online order #${id}: dispatched`],
+        );
+        await tx.run(
+          `INSERT INTO stock_levels (product_id, warehouse_id, qty_milli) VALUES (?, ?, ?)
+           ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli`,
+          [l.productId, warehouse.id, -l.qtyMilli],
+        );
+      }
+      await tx.run('INSERT INTO delivery_run_orders (order_id, run_id) VALUES (?, ?)', [id, run.id]);
+      await note(tx, userId, id, 'dispatched', { driverId: driver?.id ?? null, runId: run.id });
     }
-    await note(tx, userId, id, 'dispatched', undefined);
+    return run.id;
   });
+  return { runId, orders: await Promise.all(unique.map((id) => getOrder(db, id))) };
+}
+
+/** Dispatch one order (a run of one). */
+export async function dispatchOrder(db: Database, userId: number, id: number, driverId?: number | null) {
+  await dispatchMany(db, userId, [id], driverId);
   return getOrder(db, id);
 }
 
 /** Delivered: the driver hands over the cash and it becomes a sale in the open register of this till. */
-export async function deliverOrder(db: Database, userId: number, terminal: Terminal, id: number) {
+export const deliverBody = z.object({ cashCountedLbp: z.number().int().min(0).max(1_000_000_000).optional() });
+
+export async function deliverOrder(db: Database, userId: number, terminal: Terminal, id: number, cashCountedLbp?: number) {
   await db.tx(async (tx) => {
     const { o, items, state } = await loadOrder(tx, id);
     mustBe(state, 'out_for_delivery');
@@ -306,7 +363,16 @@ export async function deliverOrder(db: Database, userId: number, terminal: Termi
       feeLbp: o.fee_lbp,
       lines,
     });
-    await note(tx, userId, id, 'delivered', { saleId: sale.saleId, saleRef: sale.ref, totalLbp: sale.totalLbp });
+    // What the manager counted when the driver handed the cash over, against what was due: a difference is written down (never hidden), and the till's
+    // own count at closing will show it too.
+    const counted = cashCountedLbp ?? sale.totalLbp;
+    await note(tx, userId, id, 'delivered', {
+      saleId: sale.saleId,
+      saleRef: sale.ref,
+      totalLbp: sale.totalLbp,
+      cashCountedLbp: counted,
+      varianceLbp: counted - sale.totalLbp,
+    });
   });
   return getOrder(db, id);
 }
@@ -344,4 +410,54 @@ export async function rejectOrder(db: Database, userId: number, id: number, reas
     await note(tx, userId, id, 'rejected', { reason });
   });
   return getOrder(db, id);
+}
+
+/** This shop's drivers (HQ's list, down to here). */
+export async function listDrivers(q: Queryable) {
+  const rows = await q.all<{ id: number; name: string; active: number }>('SELECT id, name, active FROM drivers ORDER BY name');
+  const out = await q.all<{ driver_id: number; n: number }>(
+    `SELECT r.driver_id, COUNT(*) AS n FROM delivery_run_orders x JOIN delivery_runs r ON r.id = x.run_id
+      WHERE r.driver_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM order_fulfilment f WHERE f.order_id = x.order_id AND f.type IN ('delivered', 'failed'))
+      GROUP BY r.driver_id`,
+  );
+  const busy = new Map(out.map((o) => [o.driver_id, o.n]));
+  return rows.map((d) => ({ id: d.id, name: d.name, active: d.active === 1, ordersOut: busy.get(d.id) ?? 0 }));
+}
+
+/** The latest runs: who took what, what is still out, what was due, what was counted. A run with every order settled is closed. */
+export async function listRuns(db: Database, limit = 30) {
+  const runs = await db.all<{ id: number; driver_id: number | null; created_at: string }>(
+    'SELECT id, driver_id, created_at FROM delivery_runs ORDER BY id DESC LIMIT ?',
+    [limit],
+  );
+  const out = [];
+  for (const run of runs) {
+    const driver = run.driver_id ? await db.one<{ name: string }>('SELECT name FROM drivers WHERE id = ?', [run.driver_id]) : undefined;
+    const ids = (
+      await db.all<{ order_id: number }>('SELECT order_id FROM delivery_run_orders WHERE run_id = ? ORDER BY order_id', [run.id])
+    ).map((x) => x.order_id);
+    const orders = await Promise.all(ids.map((id) => getOrder(db, id)));
+    const settled = orders.filter((o) => o.state === 'delivered' || o.state === 'failed');
+    const counted = orders.reduce((n, o) => n + (o.cashCountedLbp ?? 0), 0);
+    const due = orders.filter((o) => o.state === 'delivered').reduce((n, o) => n + o.toPayLbp, 0);
+    out.push({
+      id: run.id,
+      driver: driver?.name ?? null,
+      createdAt: run.created_at,
+      closed: settled.length === orders.length,
+      orders: orders.map((o) => ({
+        id: o.id,
+        state: o.state,
+        customerName: o.customerName,
+        toPayLbp: o.toPayLbp,
+        driverReport: o.driverReport,
+        cashCountedLbp: o.cashCountedLbp,
+        cashVarianceLbp: o.cashVarianceLbp,
+      })),
+      dueLbp: due,
+      countedLbp: counted,
+      varianceLbp: counted - due,
+    });
+  }
+  return { data: out };
 }

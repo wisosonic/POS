@@ -785,4 +785,24 @@ export const AR: Record<string, string> = {
   'Turn it down': 'رفض الطلب',
   'Recording the delivery needs this till to have an open register: the cash goes into it.':
     'تسجيل التسليم يتطلب أن يكون في هذا الصندوق سجل نقدي مفتوح: المبلغ النقدي يدخل إليه.',
+  // ---- drivers and delivery runs (docs/22 §10)
+  '{n} orders are out for delivery. The goods have left the shelf.': 'خرج {n} طلبات للتوصيل. خرجت البضاعة من الرف.',
+  Runs: 'الرحلات',
+  '{n} packed orders chosen': 'تم اختيار {n} طلبات مجهّزة',
+  Driver: 'السائق',
+  'No driver named': 'دون تسمية سائق',
+  'Send them out together': 'إرسالها معاً',
+  'Choose order {n} for a run': 'اختيار الطلب {n} لرحلة',
+  'Run {n}': 'الرحلة {n}',
+  'The driver reports: delivered, {amount} collected. Count the cash, then record it.':
+    'أبلغ السائق: تم التسليم وحصّل {amount}. عُدّ المبلغ ثم سجّل التسليم.',
+  'The driver reports: could not deliver ({reason}).': 'أبلغ السائق: تعذّر التسليم ({reason}).',
+  'Cash counted: {amount}': 'المبلغ المعدود: {amount}',
+  'Cash you counted (L.L.)': 'المبلغ الذي عددته (ل.ل.)',
+  'Type the cash you counted in whole lira.': 'اكتب المبلغ الذي عددته بالليرة كاملة.',
+  'No delivery runs yet.': 'لا توجد رحلات توصيل بعد.',
+  Settled: 'مسوّاة',
+  'Due {due} · counted {counted}': 'المستحق {due} · المعدود {counted}',
+  'Driver: delivered, {amount}': 'السائق: سلّم، {amount}',
+  'Driver: could not deliver': 'السائق: تعذّر التسليم',
 };

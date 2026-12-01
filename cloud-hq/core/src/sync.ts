@@ -605,6 +605,13 @@ export const DOWN_TABLES: readonly DownTable[] = [
       text('created_at'),
     ],
   },
+  // The drivers of this shop and what a driver reported about an order (P9c, docs/22 §10): HQ's, sent down to the branch the driver works for.
+  { name: 'drivers', ids: 'same', columns: [int('id'), text('name'), int('active')] },
+  {
+    name: 'driver_reports',
+    ids: 'same',
+    columns: [int('id'), int('order_id'), int('driver_id'), text('outcome'), int('cash_lbp'), text('reason', true), text('created_at')],
+  },
   {
     name: 'online_order_items',
     ids: 'same',

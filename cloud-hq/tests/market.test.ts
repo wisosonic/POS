@@ -301,3 +301,54 @@ describe('US-mk: HQ’s staff', () => {
     expect(audit).not.toContain(marketToken);
   });
 });
+
+describe('US-mk: a phone that keeps missing deliveries (P9c)', () => {
+  it('after three failed deliveries in 90 days the customer is asked to call the shop; older ones and other phones do not count', async () => {
+    // a slow-moving problem: three orders that went out and failed, made by hand
+    const fail = (phone: string, key: string, daysAgo: number) =>
+      run(
+        `INSERT INTO online_orders (idempotency_key, market_customer_id, customer_name, phone, phone_key, zone_id, zone_name, branch_id, address, status, stage, rate_lbp_per_usd,
+           rounding_lbp, subtotal_lbp, fee_lbp, total_lbp, created_at, updated_at) VALUES (?, 99, 'X Y', ?, ?, ?, 'Hamra', ?, 'Somewhere 1', 'placed', 'failed', 90000, 5000, 1, 0, 1, ?, ?)`,
+        [
+          key,
+          phone,
+          '961' + phone.replace(/\D/g, '').slice(1),
+          zone,
+          shop,
+          new Date(Date.now() - daysAgo * 86_400_000).toISOString(),
+          new Date().toISOString(),
+        ],
+      );
+    // the earlier test unlinked the shop: link it again
+    const code = (await hq.http.post(`${api}/online/link/code`).set(adminAuth).send({})).body.code;
+    marketToken = (await hq.http.post(`${api}/market/enrol`).send({ code })).body.token;
+    await hq.http.post(`${api}/exchange-rates`).set(adminAuth).send({ rateLbpPerUsd: 90000 });
+    await run(`UPDATE branches SET last_seen_at = ? WHERE id = ?`, [new Date().toISOString(), shop]);
+    await stock(shop, rice, 50000);
+    const as = (phone: string, key: string) =>
+      hq.http
+        .post(`${api}/market/orders`)
+        .set(market())
+        .set('Idempotency-Key', key)
+        .send({
+          customer: { id: 55, name: 'No Show', phone },
+          zoneId: zone,
+          address: 'Hamra, Bliss street',
+          lines: [{ productId: rice, qty: '1' }],
+        });
+    await fail('03 777 888', 'noshow-key-0001', 5);
+    await fail('03 777 888', 'noshow-key-0002', 20);
+    expect((await as('03 777 888', 'noshow-order-01')).status).toBe(201); // two failures: still welcome
+    await fail('03 777 888', 'noshow-key-0003', 60);
+    const blocked = await as('03 777 888', 'noshow-order-02');
+    expect(blocked.status).toBe(422);
+    expect(blocked.body.code).toBe('TOO_MANY_FAILED_DELIVERIES');
+    expect((await as('+961 3 777 888', 'noshow-order-03')).body.code).toBe('TOO_MANY_FAILED_DELIVERIES'); // the same phone written another way
+    expect((await as('03 111 000', 'noshow-order-04')).status).toBe(201); // another phone
+    // old failures stop counting
+    await run(`UPDATE online_orders SET created_at = ? WHERE idempotency_key = 'noshow-key-0001'`, [
+      new Date(Date.now() - 100 * 86_400_000).toISOString(),
+    ]);
+    expect((await as('03 777 888', 'noshow-order-05')).status).toBe(201);
+  });
+});
