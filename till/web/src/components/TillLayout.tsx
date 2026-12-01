@@ -9,6 +9,7 @@ import { isNotATill, useAlerts, useDeviceToken, useHolds, useRate, useRegister, 
 import { DeviceNotATill } from '../features/terminals/DeviceNotATill';
 import { StockBranchPage } from '../features/stock/StockBranchPage';
 import { useLiveUpdates } from '../hooks/useLiveUpdates';
+import { useNewOrders } from '../hooks/useNewOrders';
 import { get } from '../lib/api';
 import type { BackupStatus } from '../lib/types';
 import { useConnection, startConnectionWatch } from '../store/connection';
@@ -70,6 +71,7 @@ export function TillLayout() {
 
   const isManager = user.role === 'manager' || user.role === 'admin';
   const isAdmin = user.role === 'admin';
+  useNewOrders(isManager, true); // a new online order shows in the browser tab's title
   // The owner has to hear about a missing backup before the day the disk fails, so managers see it in the header.
   const backup = useQuery({
     queryKey: ['backup-status'],

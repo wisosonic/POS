@@ -16,6 +16,7 @@ const OPEN = new Set([
   `GET ${api}/categories`,
   `GET ${api}/catalog`,
   `GET ${api}/pictures/:name`,
+  `GET ${api}/auth/challenge`,
   `POST ${api}/auth/signup`,
   `POST ${api}/auth/login`,
 ]);

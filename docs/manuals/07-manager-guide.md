@@ -57,7 +57,7 @@ A manager and an admin always sign in with a **password**, never a PIN. When a c
 
 ## 4b. Online orders (shops that belong to a chain with an online shop)
 
-If the chain has an online shop ([manual 9](09-online-shop-installation.md)) and HQ has given your shop a delivery area, customers' orders appear in **Online orders** (Shop menu, managers and admins). A banner says how many **new** orders are waiting. The page keeps itself up to date.
+If the chain has an online shop ([manual 9](09-online-shop-installation.md)) and HQ has given your shop a delivery area, customers' orders appear in **Online orders** (Shop menu, managers and admins). A banner says how many **new** orders are waiting, the menu item shows the number, and the browser tab's title starts with it (for example `(3)`), so you see it even when you are in another window. The page keeps itself up to date.
 
 **Work an order, step by step** (press **Open the order**; the buttons follow the order's state):
 

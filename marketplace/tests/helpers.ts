@@ -193,7 +193,9 @@ export type Market = {
 };
 
 /** A real online-shop program on a throwaway database, linked to the fake HQ, with its catalog already pulled. */
-export async function startMarket(options: { rateLimit?: boolean; linked?: boolean; pull?: boolean } = {}): Promise<Market> {
+export async function startMarket(
+  options: { rateLimit?: boolean; linked?: boolean; pull?: boolean; powBits?: number; production?: boolean } = {},
+): Promise<Market> {
   const hq = await startFakeHq();
   const dir = mkdtempSync(join(tmpdir(), 'pos-market-'));
   const databasePath = join(dir, 'market.db');
@@ -204,6 +206,8 @@ export async function startMarket(options: { rateLimit?: boolean; linked?: boole
     hqUrl: hq.url,
     hqToken: options.linked === false ? undefined : MARKET_TOKEN,
     rateLimit: options.rateLimit,
+    production: options.production,
+    powBits: options.powBits,
     pullSeconds: 0,
     picturesDir,
   });

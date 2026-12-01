@@ -61,10 +61,13 @@ The program proves who it is to HQ with a token that HQ gives it once.
    | `ALLOWED_HOSTS` | the public name(s) of the shop, comma separated | `hq.yourshop.com` |
    | `NODE_ENV` | set to `production` so the per-address limits are on | `production` |
    | `TRUST_PROXY` | `1` when a web server or proxy (Apache, IIS, nginx) sits in front | `1` |
+   | `POW_BITS` | how hard the sign-up check is (the "not a robot" puzzle solved in the customer's browser; 16 is about a second on a phone, 0 switches it off) | `16` |
 
 2. **Start it:** `npm start` in the `marketplace` folder. **You should see** a line `Server listening at http://127.0.0.1:4002`. Check: open `http://127.0.0.1:4002/api/v1/healthz` and see `{"status":"ok"}`.
 3. **Publish it under the address customers use.** For now the shop lives **under a path of HQ's own name**, `https://hq.yourshop.com/shop/`: the web server must send everything under `/shop/` to the program **with `/shop` taken off** (so `/shop/api/v1/zones` arrives as `/api/v1/zones`), and everything else to HQ as before. An Apache example is in Part 8. The storefront was built for this path; to serve it from the top of its own sub-domain instead, see Part 9.
 4. **Keep it running** after a restart or a crash, the way HQ is kept running (a Windows service, or a small supervisor script with a restart switch on a Linux host: Part 8).
+
+HQ's own setting for the online shop: `MAX_OPEN_ORDERS` (default 5): how many orders one customer or phone may have on their way at once.
 
 ## Part 6 · Back it up
 

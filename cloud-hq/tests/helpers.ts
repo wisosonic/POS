@@ -36,6 +36,8 @@ export async function startHq(
     allowedHosts?: string[];
     backup?: { dir?: string; copyDir?: string; passphrase?: string; keep?: number };
     webDist?: string;
+    /** Online orders one customer may have live at once. The tests place many orders for one customer, so it is high unless a test is about the limit. */
+    maxOpenOrders?: number;
   } = {},
 ): Promise<Hq> {
   const dir = options.databasePath ? undefined : mkdtempSync(join(tmpdir(), 'pos-hq-'));
@@ -47,6 +49,7 @@ export async function startHq(
     rateLimit: options.rateLimit,
     allowedHosts: options.allowedHosts,
     webDist: options.webDist,
+    maxOpenOrders: options.maxOpenOrders ?? 1000,
     backup: options.backup ? { at: '02:00', keep: 30, schedule: false, ...options.backup } : undefined,
   });
   await app.ready();

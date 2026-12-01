@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { get, post, problemText, setToken } from '../lib/api';
+import { solve, type Challenge } from '../lib/pow';
 import { lbp, qty, statusText, when } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { setCustomer, useStore, type Customer } from '../lib/store';
@@ -34,9 +35,15 @@ export function AccountPage() {
     if (password.length < (mode === 'up' ? 8 : 1)) return setError(t('Use at least 8 characters for the password.'));
     setBusy(true);
     try {
+      let challenge: unknown;
+      if (mode === 'up') {
+        // The check that this is a person and not a robot: a small puzzle solved here, in the browser (docs/22 §11). Nothing about the customer is sent for it.
+        const c = await get<{ enabled: boolean; challenge: Challenge | null }>('/auth/challenge');
+        if (c.enabled && c.challenge) challenge = await solve(c.challenge);
+      }
       const r = await post<Session>(
         mode === 'up' ? '/auth/signup' : '/auth/login',
-        mode === 'up' ? { name: name.trim(), phone: phone.trim(), password } : { phone: phone.trim(), password },
+        mode === 'up' ? { name: name.trim(), phone: phone.trim(), password, challenge } : { phone: phone.trim(), password },
       );
       setToken(r.token);
       setCustomer(r.customer);
@@ -86,7 +93,7 @@ export function AccountPage() {
           </p>
         )}
         <button className="btn primary big" type="submit" disabled={busy}>
-          {mode === 'in' ? t('Sign in') : t('Create the account')}
+          {busy && mode === 'up' ? t('Checking that you are not a robot…') : mode === 'in' ? t('Sign in') : t('Create the account')}
         </button>
         <button type="button" className="link" onClick={() => (setMode(mode === 'in' ? 'up' : 'in'), setError(''))}>
           {mode === 'in' ? t('New here? Create an account') : t('Already have an account? Sign in')}
@@ -105,6 +112,24 @@ function AccountHome({ customer }: { customer: Customer }) {
     setCustomer(null);
     nav('/');
   }
+  const [current, setCurrent] = useState('');
+  const [fresh, setFresh] = useState('');
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  async function change(e: FormEvent) {
+    e.preventDefault();
+    setMessage('');
+    setError('');
+    if (fresh.length < 8) return setError(t('Use at least 8 characters for the password.'));
+    try {
+      await post('/me/password', { current, password: fresh });
+      setCurrent('');
+      setFresh('');
+      setMessage(t('Your password was changed. You were signed out of your other devices.'));
+    } catch (err) {
+      setError(problemText(err));
+    }
+  }
   return (
     <main className="page narrow">
       <h1>{t('Your account')}</h1>
@@ -119,6 +144,32 @@ function AccountHome({ customer }: { customer: Customer }) {
           {t('Sign out')}
         </button>
       </section>
+      <form className="card stack" onSubmit={change} data-testid="password-form">
+        <h2>{t('Change your password')}</h2>
+        <label className="field">
+          {t('Current password')}
+          <input
+            type="password"
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+            autoComplete="current-password"
+            maxLength={200}
+          />
+        </label>
+        <label className="field">
+          {t('New password')}
+          <input type="password" value={fresh} onChange={(e) => setFresh(e.target.value)} autoComplete="new-password" maxLength={200} />
+        </label>
+        {error && (
+          <p className="banner warn" role="alert">
+            {error}
+          </p>
+        )}
+        {message && <p className="banner ok">{message}</p>}
+        <button className="btn" type="submit">
+          {t('Change the password')}
+        </button>
+      </form>
     </main>
   );
 }
@@ -200,6 +251,33 @@ export function OrderPage() {
   useEffect(() => {
     if (customer) void load();
   }, [id, customer]);
+  // While the order is on its way the page asks again every 20 seconds, and, if the customer allowed it, the browser says when the state changes. Nothing
+  // is sent to any outside service: the check and the notice both happen in this page (docs/22 §11).
+  const [watching, setWatching] = useState(() => typeof Notification !== 'undefined' && Notification.permission === 'granted');
+  const last = useRef<string | null>(null);
+  const live = !!order && !['delivered', 'failed', 'cancelled'].includes(order.status);
+  useEffect(() => {
+    if (!customer || !live) return;
+    const h = setInterval(() => void load(), 20_000);
+    return () => clearInterval(h);
+  }, [customer, live, id]);
+  useEffect(() => {
+    if (!order) return;
+    if (
+      last.current !== null &&
+      last.current !== order.status &&
+      watching &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'granted'
+    )
+      new Notification(t('Order {n}', { n: order.id }), { body: statusText(order.status, order.cancelledBy) });
+    last.current = order.status;
+  }, [order?.status]);
+  async function allowNotices() {
+    if (typeof Notification === 'undefined') return;
+    const answer = await Notification.requestPermission();
+    setWatching(answer === 'granted');
+  }
   async function cancel() {
     if (!window.confirm(t('Cancel this order?'))) return;
     setBusy(true);
@@ -268,6 +346,11 @@ export function OrderPage() {
               </li>
             </ul>
           </section>
+          {live && typeof Notification !== 'undefined' && !watching && Notification.permission !== 'denied' && (
+            <button className="btn" onClick={() => void allowNotices()} data-testid="allow-notices">
+              {t('Tell me when my order changes')}
+            </button>
+          )}
           {order.status === 'placed' && (
             <button className="btn danger" disabled={busy} onClick={() => void cancel()} data-testid="cancel-order">
               {t('Cancel the order')}

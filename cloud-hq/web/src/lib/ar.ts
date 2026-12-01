@@ -865,4 +865,18 @@ export const AR: Record<string, string> = {
   'Could not deliver': 'تعذّر التسليم',
   'Type the cash you collected in whole lira, for example 250,000.': 'اكتب المبلغ الذي حصّلته بالليرة كاملة، مثلاً 250,000.',
   'Say why it could not be delivered.': 'اذكر سبب تعذّر التسليم.',
+  // ---- the online shop report (docs/22 §11)
+  'Online shop report': 'تقرير المتجر الإلكتروني',
+  'Choose a period.': 'اختر فترة.',
+  'Orders placed': 'الطلبات المقدَّمة',
+  'Cancelled by the customer / by the shop': 'ألغاها الزبون / ألغاها الفرع',
+  'Sales collected': 'المبيعات المحصَّلة',
+  'Average order': 'متوسط الطلب',
+  'Order to delivery': 'من الطلب إلى التسليم',
+  'Of what was ordered, packed': 'المجهَّز مما طُلب',
+  'Cash difference at settlement': 'فرق النقد عند التسوية',
+  'By shop': 'حسب الفرع',
+  'By area': 'حسب المنطقة',
+  'Cash counted': 'النقد المعدود',
+  Difference: 'الفرق',
 };

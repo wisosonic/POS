@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { NavLink } from 'react-router-dom';
+import { useNewOrders } from '../hooks/useNewOrders';
 import { atLeast, NAV } from '../lib/nav';
 import type { Role } from '../lib/types';
 import { useT } from '../store/lang';
@@ -11,6 +12,7 @@ import { Icon } from './Icon';
  */
 export function Drawer({ role, shopName, onClose }: { role: Role; shopName: string; onClose: () => void }) {
   const t = useT();
+  const newOrders = useNewOrders(atLeast(role, 'manager'));
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -49,6 +51,11 @@ export function Drawer({ role, shopName, onClose }: { role: Role; shopName: stri
                   <NavLink key={i.to} to={i.to} end className={({ isActive }) => `nav-link${isActive ? ' on' : ''}`} onClick={onClose}>
                     <Icon name={i.icon} />
                     <span>{t(i.label)}</span>
+                    {i.to === '/online-orders' && newOrders > 0 && (
+                      <span className="chip warn" data-testid="new-orders-badge">
+                        {newOrders}
+                      </span>
+                    )}
                   </NavLink>
                 ))}
               </div>

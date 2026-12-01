@@ -13,6 +13,11 @@ const nowIso = () => new Date().toISOString();
 /** A phone number with this many failed deliveries in the last 90 days is asked to call the shop instead of ordering (cash on delivery needs someone to answer the door). */
 export const MAX_FAILED_DELIVERIES = 3;
 export const FAILED_DELIVERY_DAYS = 90;
+/** How many live orders (not yet delivered, failed or cancelled) one customer or one phone may have at a time. Cash on delivery invites abuse; this is the brake. */
+export const DEFAULT_MAX_OPEN_ORDERS = 5;
+/** The most of one item in one order (100 pieces, or 100 kg): more is a typo or a robot, and a person can phone the shop. */
+export const MAX_LINE_QTY_MILLI = 100_000;
+export type MarketLimits = { maxOpenOrders: number };
 export const LINK_CODE_MINUTES = 30;
 /** A branch HQ has not heard from for longer than this takes no new online orders (docs/22 §1). */
 export const STALE_BRANCH_MINUTES = 10;
@@ -367,7 +372,12 @@ async function orderJson(q: Queryable, o: OrderRow, withBranch: boolean) {
  * Place an order: every figure is worked out here from the catalog (rule 2), the stock is checked and held back in the same transaction, and the
  * same Idempotency-Key gives back the same order. A refused order writes nothing, so its key can be used again after the cause is fixed.
  */
-export async function placeOrder(q: Queryable, key: string, input: OrderInput) {
+export async function placeOrder(
+  q: Queryable,
+  key: string,
+  input: OrderInput,
+  limits: MarketLimits = { maxOpenOrders: DEFAULT_MAX_OPEN_ORDERS },
+) {
   const again = await q.one<OrderRow>('SELECT * FROM online_orders WHERE idempotency_key = ?', [key]);
   if (again) {
     if (again.market_customer_id !== input.customerId)
@@ -403,6 +413,19 @@ export async function placeOrder(q: Queryable, key: string, input: OrderInput) {
       );
   }
 
+  // A customer (or a phone) with too many orders still on their way is asked to wait: the brake on cash-on-delivery abuse.
+  const open = await q.one<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM online_orders WHERE status = 'placed' AND stage IN ('placed', 'accepted', 'ready', 'out_for_delivery')
+       AND (market_customer_id = ? OR (phone_key IS NOT NULL AND phone_key = ?))`,
+    [input.customerId, phone ?? ''],
+  );
+  if ((open?.n ?? 0) >= limits.maxOpenOrders)
+    throw new AppError(
+      422,
+      'TOO_MANY_OPEN_ORDERS',
+      'You already have several orders on their way. Please wait for them before placing another, or call the shop.',
+    );
+
   // one line per product (the same product twice is added together)
   const wanted = new Map<number, number>();
   for (const l of input.lines) {
@@ -413,6 +436,8 @@ export async function placeOrder(q: Queryable, key: string, input: OrderInput) {
       throw E.validation(`"${l.qty}" is not a valid quantity`);
     }
     wanted.set(l.productId, (wanted.get(l.productId) ?? 0) + milli);
+    if ((wanted.get(l.productId) ?? 0) > MAX_LINE_QTY_MILLI)
+      throw new AppError(422, 'QUANTITY_TOO_LARGE', 'That is more of one item than we can deliver in one order. Please call the shop.');
   }
   const ids = [...wanted.keys()];
   const marks = ids.map(() => '?').join(',');

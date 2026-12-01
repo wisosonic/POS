@@ -2,7 +2,7 @@
 
 **Status:** P9a **built, tested and deployed on the cloud server 2026-12-01** (`https://<the HQ domain>/shop/`). This is P9a of `docs/PLAN-MULTI-BRANCH.md`: the storefront, customer accounts, delivery zones, availability and **placing** an order. Branch fulfilment (picking, dispatch, delivery, settlement as a real sale) is P9b and P9c and is **not** built: an order placed today waits at HQ, where staff can see it and the customer can cancel it.
 
-**P9c (drivers and delivery runs) built and tested 2026-12-01** (§10, not deployed). **P9b (branch fulfilment) built and tested 2026-12-01** (§9): HQ hands an order to the shop that serves the area, the shop accepts, packs, sends it out and records the delivery (a cash sale) or the failure, at its own till screen **Online orders**. **Not deployed yet** (the cloud server has no branch to serve an order).
+**P9d (hardening) built and tested 2026-12-01** (§11, not deployed). **P9c (drivers and delivery runs) built and deployed 2026-12-01** (§10). **P9b (branch fulfilment) built and tested 2026-12-01** (§9): HQ hands an order to the shop that serves the area, the shop accepts, packs, sends it out and records the delivery (a cash sale) or the failure, at its own till screen **Online orders**. **Not deployed yet** (the cloud server has no branch to serve an order).
 
 **What exists:** `marketplace/` (the program, the storefront, 36 tests), HQ's market module (`cloud-hq/src/modules/market`, migration `0024_online_shop.sql`, 18 tests) and HQ's **Online shop** page (docs/18), the real-servers run `npm run test:market-chain` (33 checks), and the packing, copy-check and `check-alone` support. **Live on the cloud server but not usable by customers yet:** HQ has no exchange rate, no shop and no delivery area there, so the storefront answers "The shop is not taking orders yet". To open it: set the rate, connect a shop, add an area (HQ screen: Exchange rate, Branches, Online shop).
 
@@ -104,9 +104,32 @@ A customer's name, phone and address are kept in the marketplace's database (acc
 - **Tables.** HQ migration `0026` (`drivers`, `driver_reports`, columns on `online_orders`), branch migration `0032` (`drivers`, `driver_reports` down; `delivery_runs`, `delivery_run_orders` local). Sync: `DOWN_TABLES` gain `drivers` and `driver_reports`; no new up table.
 - **Not built:** a driver's live location, route planning, paying a driver per delivery, a customer's view of who is coming, a driver settling his cash at a later time (the manager counts when he hands it over), a driver working for two shops.
 
+## 11. Hardening (P9d, built 2026-12-01)
+
+**The public door, reviewed.** The shop is the only part the public reaches, so every open route was walked through; what it does now:
+
+| Risk | What stops it |
+|---|---|
+| Robots making accounts by the thousand | A **proof-of-work puzzle** on sign-up instead of a CAPTCHA: no outside service, nothing about the customer sent anywhere (`modules/security/pow.ts`, `GET /auth/challenge`). The shop signs a random puzzle (id, expiry, difficulty `POW_BITS`, default 16 bits: about a second on a phone), the browser finds the number, the shop checks it with one hash. A puzzle works **once**, for five minutes; a forged, edited, easier, expired or reused one is refused (`422 CHALLENGE_FAILED`). `POW_BITS=0` turns it off |
+| Guessing passwords | Five wrong tries lock a phone for ten minutes; a wrong phone and a wrong password get the same answer and cost the same time; sign-in is limited to 20 a minute per address |
+| One address flooding | A default limit of 600 requests a minute per address on everything, and tighter limits on each open door (sign-up 10 an hour, sign-in 20 a minute, a password change 10 a minute); bodies are small (4 KB on the doors, 32 KB for an order). Behind a proxy it needs `TRUST_PROXY=1` or every customer looks like one address |
+| Sign-ins piling up | A customer keeps at most **10** sign-ins; expired ones are removed whenever a new one is made; **changing the password** (`POST /me/password`, the current one is needed) ends every other sign-in and lifts a lock |
+| Cash-on-delivery abuse | A customer or a phone may have at most **5 live orders** at once (`MAX_OPEN_ORDERS` at HQ; `422 TOO_MANY_OPEN_ORDERS`); a phone with 3 failed deliveries in 90 days is sent to the phone (§10); one item is limited to 100 per order (`QUANTITY_TOO_LARGE`) |
+| Reading traffic | In production the shop sends `Strict-Transport-Security` and a permissions policy; the API is never cached, framed or loadable; the pictures folder serves only content-named files |
+| Secrets in logs | The real-servers runs grep the program's and HQ's logs for passwords, phone numbers, addresses, tokens and codes (none) |
+| Known dependencies | `npm audit` for the shop and HQ: 0 vulnerabilities (re-run it before each release) |
+
+**Known and accepted:** sign-up says "this phone number already has an account" (a person can learn a number is registered; the sign-up limit makes harvesting slow); sign-in tokens live in the browser's `localStorage` (the page's policy allows no foreign script); a **real CAPTCHA** service is not used on purpose (customer data would go to an outside company: decide with the owner if the puzzle ever proves too weak).
+
+**Notices without any outside service** (decision #11: no SMS, no e-mail, no push provider). The customer's order page asks again every 20 seconds while the order is on its way, and, if the customer allows it (*Tell me when my order changes*), the browser says when the state changes: both happen inside the page. At the shop, the till's menu shows how many new orders are waiting, and the browser tab's title carries the number (`(3) Market POS`). **Not built:** a message when the page is closed (needs web push, a provider), SMS, e-mail.
+
+**Reports.** HQ's **Online shop** page has a report for any period (the days orders were placed): orders placed, delivered, failed, cancelled by the customer and by the shop, sales collected, average order, average minutes from order to delivery, how much of what was ordered was packed, the cash difference at settlement, and a table by shop, by area and by driver (`GET /online/reports?from=&to=`, any HQ staff; nothing in it names a customer).
+
+**Load test** (`npm run test:market-load`, `scripts/market-load.mjs`, real HQ, branch and shop, about two minutes): 60 customers sign up at once, 25 people browse 750 requests, 60 customers order a scarce item (40 in stock) with every order sent twice at the same moment, then 150 mixed orders with retries. It checks and enforces: no server error, **exactly 40 orders for 40 items** (nobody oversold, a double tap is one order, a retry returns the same order), every figure HQ priced equals the catalog's, HQ holds exactly the orders made, no password or address in the log. The numbers from the run on the development PC (HQ, a branch, the shop and the script on ONE machine): sign-up p95 about 1.1 s (password hashing), browsing p50 87 ms and p95 276 ms, the double-tapped order burst p95 about 2.2 s (sixty at once, one at a time through HQ's single writer), mixed orders p95 about 0.5 s. A real server will do better; the figures are a floor to compare later runs with, not a promise.
+
 ## 8. Next (not built)
 
 Also not built, and decided to wait: opening hours and delivery slots, per-product hiding and online descriptions, a safety buffer per product, notices to the customer (SMS, e-mail, web push), CAPTCHA, a way for a customer to change their password or phone, and a way for the customer to rate or message the shop.
 
 
-P9b and P9c are built (§9, §10). P9d (drivers, runs, cash settlement), P9d hardening (CAPTCHA, notifications, load test of the public site).
+P9b to P9d are built (§9 to §11). A later slice: (drivers, runs, cash settlement), P9d hardening (CAPTCHA, notifications, load test of the public site).

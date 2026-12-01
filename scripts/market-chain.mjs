@@ -470,6 +470,15 @@ async function main() {
     const driverText = await staff.getByTestId('order-driver').innerText();
     must(driverText.includes('Karim Driver') && driverText.includes('reported delivered') && driverText.includes('counted'), 'HQ shows the driver, what he reported and what the shop counted');
 
+    // the customer changes their password in the storefront (P9d)
+    await phone.goto(`${SHOP}/account`);
+    await phone.getByTestId('password-form').waitFor();
+    await phone.getByLabel('Current password').fill(CUSTOMER.password);
+    await phone.getByLabel('New password').fill('my-new-shop-password');
+    await phone.getByRole('button', { name: 'Change the password' }).click();
+    await phone.getByText('Your password was changed').waitFor();
+    ok('the customer changed their password (their other sign-ins end)');
+
     // ---- 5. Arabic, and a clean log
     await phone.getByTestId('lang-switch').click();
     must((await phone.evaluate(() => document.documentElement.dir)) === 'rtl', 'Arabic turns the page right to left');
@@ -478,7 +487,7 @@ async function main() {
 
     must(problems.length === 0, `no script or console errors${problems.length ? `: ${problems.join(' | ')}` : ''}`);
     const log = logOf('market');
-    must(!log.includes(CUSTOMER.password) && !log.includes('456 789') && !log.includes('456789'), 'the marketplace log holds no password or phone number');
+    must(!log.includes(CUSTOMER.password) && !log.includes('my-new-shop-password') && !log.includes('456 789') && !log.includes('456789'), 'the marketplace log holds no password or phone number');
     const token = await phone.evaluate(() => localStorage.getItem('shop.token'));
     must(!!token && !log.includes(token), 'nor the customer sign-in token');
     const hqLog = logOf('hq');

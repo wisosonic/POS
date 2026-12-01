@@ -19,6 +19,8 @@ export type MarketConfig = {
   pullSeconds: number;
   /** Believe X-Forwarded-For (only when a proxy such as Apache sits in front, or every customer would look like one address). */
   trustProxy: boolean;
+  /** Leading zero bits the sign-up puzzle asks for (docs/22 §11). 0 turns the check off. About 16 costs a phone a second or so. */
+  powBits: number;
 };
 
 /** Read the online shop's configuration from the environment. */
@@ -33,6 +35,8 @@ export function loadMarketConfig(env: NodeJS.ProcessEnv = process.env): MarketCo
   } catch {
     throw new Error('HQ_URL must be an address such as http://127.0.0.1:4001');
   }
+  const powBits = Number(env.POW_BITS ?? 16);
+  if (!Number.isInteger(powBits) || powBits < 0 || powBits > 26) throw new Error('POW_BITS must be a whole number from 0 to 26');
   return {
     databasePath: env.DATABASE_PATH ?? './data/market/market.db',
     host: env.HOST ?? '127.0.0.1', // this machine only unless told otherwise
@@ -49,5 +53,6 @@ export function loadMarketConfig(env: NodeJS.ProcessEnv = process.env): MarketCo
     picturesDir: env.PICTURES_DIR || undefined,
     pullSeconds,
     trustProxy: env.TRUST_PROXY === '1',
+    powBits,
   };
 }

@@ -29,6 +29,7 @@ const app = await buildCentral({
   allowedHosts: config.allowedHosts,
   production: config.production,
   trustProxy: config.trustProxy,
+  maxOpenOrders: config.maxOpenOrders,
   uploadsDir: config.uploadsDir ? resolve(config.uploadsDir) : undefined,
   webDist: config.webDist ?? defaultWebDist(),
   backup: {

@@ -22,7 +22,16 @@ const decoyHash = () => (decoy ??= hash('decoy-password-not-used', ARGON));
 
 export const hashPassword = (password: string): Promise<string> => hash(password, ARGON);
 
+/** A customer keeps at most this many sign-ins (the newest); older and expired ones are removed, so the table cannot grow without end. */
+export const MAX_SESSIONS = 10;
+
 async function startSession(q: Queryable, customerId: number): Promise<{ token: string; expiresAt: string }> {
+  await q.run('DELETE FROM customer_sessions WHERE customer_id = ? AND expires_at <= ?', [customerId, nowIso()]);
+  await q.run(
+    `DELETE FROM customer_sessions WHERE customer_id = ? AND token_hash NOT IN
+       (SELECT token_hash FROM customer_sessions WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?)`,
+    [customerId, customerId, MAX_SESSIONS - 1],
+  );
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000).toISOString();
   await q.run('INSERT INTO customer_sessions (token_hash, customer_id, created_at, expires_at) VALUES (?, ?, ?, ?)', [
@@ -116,4 +125,16 @@ export async function addAddress(q: Queryable, customerId: number, a: { label: s
 export async function removeAddress(q: Queryable, customerId: number, id: number): Promise<void> {
   const r = await q.run('DELETE FROM addresses WHERE id = ? AND customer_id = ?', [id, customerId]);
   if (r.changes === 0) throw E.notFound('Address');
+}
+
+/** Change a password: the current one must be right (checked outside any transaction, it is slow); every sign-in but this one ends. */
+export async function changePassword(db: Database, customerId: number, keepToken: string, current: string, next: string): Promise<void> {
+  const row = await db.one<{ password_hash: string }>('SELECT password_hash FROM customers WHERE id = ?', [customerId]);
+  const ok = row ? await verify(row.password_hash, current).catch(() => false) : false;
+  if (!ok) throw new AppError(401, 'INVALID_CREDENTIALS', 'The current password is wrong');
+  const passwordHash = await hashPassword(next);
+  await db.tx(async (tx) => {
+    await tx.run('UPDATE customers SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?', [passwordHash, customerId]);
+    await tx.run('DELETE FROM customer_sessions WHERE customer_id = ? AND token_hash <> ?', [customerId, sha256(keepToken)]);
+  });
 }

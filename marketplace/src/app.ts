@@ -13,6 +13,7 @@ import { customerOfToken, type Customer } from './modules/customers/service';
 import { HqClient } from './modules/hq/client';
 import { CatalogPuller } from './modules/hq/pull';
 import orderRoutes from './modules/orders/routes';
+import { ProofOfWork } from './modules/security/pow';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -25,6 +26,8 @@ declare module 'fastify' {
     puller: CatalogPuller;
     /** Where pictures fetched from HQ are kept. */
     picturesDir: string;
+    /** The sign-up puzzle (docs/22 §11). */
+    pow: ProofOfWork;
     /** preHandler: a signed-in customer (`Authorization: Bearer`). Sets `request.customer` and `request.sessionToken`. */
     customerOnly: (req: FastifyRequest) => Promise<void>;
   }
@@ -49,6 +52,8 @@ export type MarketOptions = {
   /** Seconds between pulls of HQ's catalog. 0 = no timer (tests pull by hand through `app.puller.tick()`). */
   pullSeconds?: number;
   trustProxy?: boolean;
+  /** Leading zero bits of the sign-up puzzle. 0 (the default here) turns it off; the program's entry point asks for 16. */
+  powBits?: number;
 };
 
 /**
@@ -71,6 +76,7 @@ export async function buildMarket(options: MarketOptions): Promise<FastifyInstan
   const database = createSqliteDatabase(db);
   app.decorate('database', database);
   app.decorate('hq', new HqClient(database, options.hqUrl, options.hqToken));
+  app.decorate('pow', new ProofOfWork(options.powBits ?? 0));
   app.decorate('picturesDir', resolve(options.picturesDir ?? join(dirname(options.databasePath), 'pictures')));
   const puller = new CatalogPuller(database, app.hq, options.pullSeconds || 60, { warn: (o, m) => app.log.warn(o, m) });
   app.decorate('puller', puller);
@@ -115,6 +121,9 @@ export async function buildMarket(options: MarketOptions): Promise<FastifyInstan
   });
   app.addHook('onSend', async (req, reply) => {
     void reply.header('X-Content-Type-Options', 'nosniff').header('X-Frame-Options', 'DENY').header('Referrer-Policy', 'no-referrer');
+    // Customers' passwords travel to this program: once it is in production it is only ever reached over HTTPS, and browsers are told to remember that.
+    if (options.production) void reply.header('Strict-Transport-Security', 'max-age=31536000');
+    void reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
     if (req.url.startsWith('/api/')) {
       if (!reply.hasHeader('Cache-Control')) void reply.header('Cache-Control', 'no-store');
       if (!reply.hasHeader('Content-Security-Policy'))
@@ -130,7 +139,8 @@ export async function buildMarket(options: MarketOptions): Promise<FastifyInstan
       );
   });
 
-  if (options.rateLimit ?? options.production) await app.register(rateLimit, { global: false });
+  // Every address gets a generous limit on everything; the open doors have their own, much tighter, limits (global: false only changes who gets the default).
+  if (options.rateLimit ?? options.production) await app.register(rateLimit, { global: true, max: 600, timeWindow: '1 minute' });
 
   app.decorateRequest('customer', undefined as unknown as Customer);
   app.decorateRequest('sessionToken', '');

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { mimeOfStored, STORED_NAME } from '../catalog/images';
+import { onlineReport } from './reports';
 import { isDriverUser, listDrivers, makeDriver, ordersOfDriver, reportOrder, setDriverActive } from './drivers';
 import {
   acceptOrder,
@@ -106,15 +107,20 @@ export default async function marketRoutes(app: FastifyInstance) {
       );
     const b = parse(orderBody, req.body);
     const done = await db.tx((tx) =>
-      placeOrder(tx, key, {
-        customerId: b.customer.id,
-        customerName: b.customer.name,
-        phone: b.customer.phone,
-        zoneId: b.zoneId,
-        address: b.address,
-        note: b.note,
-        lines: b.lines,
-      }),
+      placeOrder(
+        tx,
+        key,
+        {
+          customerId: b.customer.id,
+          customerName: b.customer.name,
+          phone: b.customer.phone,
+          zoneId: b.zoneId,
+          address: b.address,
+          note: b.note,
+          lines: b.lines,
+        },
+        app.marketLimits,
+      ),
     );
     return reply.status(done.replayed ? 200 : 201).send({ order: done.order, replayed: done.replayed });
   });
@@ -191,6 +197,14 @@ export default async function marketRoutes(app: FastifyInstance) {
       req.body,
     );
     return app.staffTx(req, (tx) => reportOrder(tx, req.staff.id, orderId, b));
+  });
+
+  // What the online shop did in a period (placed days), by shop, area and driver (docs/22 §11). Aggregates only: no customer's name, phone or address.
+  app.get('/online/reports', view, async (req) => {
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a day such as 2026-12-01');
+    const q = parse(z.object({ from: day, to: day }), req.query);
+    if (q.from > q.to) throw new AppError(400, 'VALIDATION', 'The first day is after the last');
+    return onlineReport(db, q.from, q.to);
   });
 
   app.get('/online/orders', view, async (req) => {

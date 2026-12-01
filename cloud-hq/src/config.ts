@@ -10,6 +10,8 @@ export type CentralConfig = {
   production: boolean;
   /** Believe X-Forwarded-For. Only when a proxy (Apache, nginx) sits in front: otherwise every visitor looks like the proxy and the sign-in limits are shared by everyone. */
   trustProxy: boolean;
+  /** Live online orders one customer or phone may have at once. */
+  maxOpenOrders: number;
   /** Where product pictures are kept (default: `uploads` next to the database). */
   uploadsDir?: string;
   /**
@@ -46,6 +48,7 @@ export function loadCentralConfig(env: NodeJS.ProcessEnv = process.env): Central
     adminToken,
     production: env.NODE_ENV === 'production',
     trustProxy: env.TRUST_PROXY === '1',
+    maxOpenOrders: Number(env.MAX_OPEN_ORDERS ?? 5),
     uploadsDir: env.UPLOADS_DIR || undefined,
     webDist: env.WEB_DIST || undefined,
     backupDir: env.BACKUP_DIR || undefined,

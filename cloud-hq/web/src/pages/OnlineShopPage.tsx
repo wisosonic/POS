@@ -8,6 +8,26 @@ import { canCatalog, isAdmin, type Me } from '../lib/session';
 type Link = { connected: boolean; codePending: boolean; enrolledAt: string | null; lastSeenAt: string | null };
 type Branch = { id: number; name: string; kind: 'sale' | 'stock'; active: boolean };
 type Zone = { id: number; name: string; branchId: number; branchName: string | null; feeLbp: number; minOrderLbp: number; active: boolean };
+type Bucket = { name: string; placed: number; delivered: number; failed: number; cancelled: number; open: number; salesLbp: number };
+type Report = {
+  totals: {
+    placed: number;
+    delivered: number;
+    failed: number;
+    cancelled: number;
+    cancelledByCustomer: number;
+    cancelledByShop: number;
+    open: number;
+    salesLbp: number;
+    averageOrderLbp: number;
+    averageMinutesToDeliver: number | null;
+    fillPercent: number | null;
+    cashVarianceLbp: number;
+  };
+  byBranch: Bucket[];
+  byZone: Bucket[];
+  byDriver: { name: string; delivered: number; failed: number; cashCountedLbp: number; cashVarianceLbp: number }[];
+};
 type Driver = {
   id: number;
   employeeId: number;
@@ -82,6 +102,14 @@ export function OnlineShopPage({ me }: { me: Me }) {
     queryKey: ['employees-active'],
     enabled: admin,
     queryFn: () => get<{ data: Employee[] }>('/employees?active=true').then((r) => r.data),
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  const [from, setFrom] = useState(new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10));
+  const [to, setTo] = useState(today);
+  const report = useQuery({
+    queryKey: ['online-report', from, to],
+    enabled: /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) && from <= to,
+    queryFn: () => get<Report>(`/online/reports?from=${from}&to=${to}`),
   });
   const [driverEmployee, setDriverEmployee] = useState('');
   const [driverBranch, setDriverBranch] = useState('');
@@ -398,6 +426,133 @@ export function OnlineShopPage({ me }: { me: Me }) {
               </button>
             </div>
           </form>
+        )}
+      </section>
+
+      <section className="card stack" data-testid="online-report">
+        <h2>{t('Online shop report')}</h2>
+        <div className="row">
+          <label className="field">
+            {t('From')}
+            <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
+          </label>
+          <label className="field">
+            {t('To')}
+            <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
+          </label>
+        </div>
+        {report.isLoading ? (
+          <p className="muted">{t('Loading…')}</p>
+        ) : !report.data ? (
+          <p className="muted">{t('Choose a period.')}</p>
+        ) : (
+          <>
+            <div className="tiles">
+              <div className="tile">
+                <span className="muted">{t('Orders placed')}</span>
+                <strong data-testid="rep-placed">{report.data.totals.placed}</strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Delivered')}</span>
+                <strong data-testid="rep-delivered">{report.data.totals.delivered}</strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Delivery failed')}</span>
+                <strong>{report.data.totals.failed}</strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Cancelled by the customer / by the shop')}</span>
+                <strong>
+                  {report.data.totals.cancelledByCustomer} / {report.data.totals.cancelledByShop}
+                </strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Sales collected')}</span>
+                <strong data-testid="rep-sales">{lbp(report.data.totals.salesLbp)}</strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Average order')}</span>
+                <strong>{lbp(report.data.totals.averageOrderLbp)}</strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Order to delivery')}</span>
+                <strong>
+                  {report.data.totals.averageMinutesToDeliver === null
+                    ? '–'
+                    : t('{n} min', { n: report.data.totals.averageMinutesToDeliver })}
+                </strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Of what was ordered, packed')}</span>
+                <strong>{report.data.totals.fillPercent === null ? '–' : `${report.data.totals.fillPercent}%`}</strong>
+              </div>
+              <div className="tile">
+                <span className="muted">{t('Cash difference at settlement')}</span>
+                <strong>{lbp(report.data.totals.cashVarianceLbp)}</strong>
+              </div>
+            </div>
+            {(
+              [
+                [t('By shop'), report.data.byBranch],
+                [t('By area'), report.data.byZone],
+              ] as const
+            ).map(([title, rows]) =>
+              rows.length === 0 ? null : (
+                <div className="scroll" key={title}>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{title}</th>
+                        <th className="num">{t('Placed')}</th>
+                        <th className="num">{t('Delivered')}</th>
+                        <th className="num">{t('Delivery failed')}</th>
+                        <th className="num">{t('Cancelled')}</th>
+                        <th className="num">{t('Sales collected')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((b) => (
+                        <tr key={b.name}>
+                          <td>{b.name}</td>
+                          <td className="num">{b.placed}</td>
+                          <td className="num">{b.delivered}</td>
+                          <td className="num">{b.failed}</td>
+                          <td className="num">{b.cancelled}</td>
+                          <td className="num">{lbp(b.salesLbp)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ),
+            )}
+            {report.data.byDriver.length > 0 && (
+              <div className="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>{t('Driver')}</th>
+                      <th className="num">{t('Delivered')}</th>
+                      <th className="num">{t('Delivery failed')}</th>
+                      <th className="num">{t('Cash counted')}</th>
+                      <th className="num">{t('Difference')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {report.data.byDriver.map((d) => (
+                      <tr key={d.name}>
+                        <td>{d.name}</td>
+                        <td className="num">{d.delivered}</td>
+                        <td className="num">{d.failed}</td>
+                        <td className="num">{lbp(d.cashCountedLbp)}</td>
+                        <td className="num">{lbp(d.cashVarianceLbp)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </section>
 

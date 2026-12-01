@@ -30,6 +30,7 @@ const app = await buildMarket({
   picturesDir: config.picturesDir,
   pullSeconds: config.pullSeconds,
   trustProxy: config.trustProxy,
+  powBits: config.powBits,
   logger: true,
 });
 if (applied.length) app.log.info({ migrations: applied }, 'online shop database migrated');

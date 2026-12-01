@@ -59,6 +59,8 @@ declare module 'fastify' {
     branchOnly: (req: FastifyRequest) => Promise<void>;
     /** preHandler: the online shop's program (`X-Market-Token`, docs/22). Gives access to the narrow `/market/*` API only. */
     marketOnly: (req: FastifyRequest) => Promise<void>;
+    /** The brakes on online orders (docs/22 §11). */
+    marketLimits: { maxOpenOrders: number };
     /** The folder product pictures are kept in (named by their content, docs/12 §19). */
     uploadsDir: string;
     /** Backups of HQ's database: scheduled, on demand, and reported (docs/07 §3). */
@@ -89,6 +91,8 @@ export type CentralOptions = {
   production?: boolean;
   /** Believe X-Forwarded-For (only behind a proxy). */
   trustProxy?: boolean;
+  /** Live online orders one customer or phone may have at once (default 5). */
+  maxOpenOrders?: number;
   /** Where product pictures are kept (default: `uploads` next to the database). */
   uploadsDir?: string;
   /** The built HQ screen (cloud-hq/web/dist). Without it HQ answers the API only. */
@@ -185,6 +189,7 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
 
   if (options.rateLimit ?? options.production) await app.register(rateLimit, { global: false });
 
+  app.decorate('marketLimits', { maxOpenOrders: options.maxOpenOrders ?? 5 });
   app.decorateRequest('branch', undefined as unknown as Branch);
   app.decorateRequest('staff', undefined as unknown as Staff);
   app.decorate('requireStaff', (min: Capability, opts: { allowReset?: boolean } = {}) => async (req: FastifyRequest) => {

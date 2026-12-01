@@ -240,3 +240,36 @@ describe('US-mk: a run, the driver’s report and the shop’s settlement', () =
     expect(audit).toContain('driver.report');
   });
 });
+
+describe('US-mk: the online shop report (P9d)', () => {
+  it('counts what the shop did in a period by shop, area and driver, with the cash shortage, and carries no customer detail', async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    const rep = (await hq.http.get(`${api}/online/reports?from=${day}&to=${day}`).set(adminAuth)).body;
+    expect(rep.totals).toMatchObject({
+      placed: 5,
+      delivered: 2,
+      failed: 1,
+      cancelled: 2,
+      cancelledByShop: 2,
+      cancelledByCustomer: 0,
+      open: 0,
+      salesLbp: 400000,
+      averageOrderLbp: 200000,
+      cashVarianceLbp: -5000,
+      fillPercent: 100,
+    });
+    expect(rep.totals.averageMinutesToDeliver).toBeGreaterThanOrEqual(0);
+    expect(rep.byBranch).toEqual([
+      expect.objectContaining({ name: 'S1', placed: 5, delivered: 2, failed: 1, cancelled: 2, salesLbp: 400000 }),
+    ]);
+    expect(rep.byZone).toEqual([expect.objectContaining({ name: 'Hamra', placed: 5 })]);
+    expect(rep.byDriver).toEqual([{ name: 'Karim Driver', delivered: 1, failed: 1, cashCountedLbp: 245000, cashVarianceLbp: -5000 }]);
+    expect(JSON.stringify(rep)).not.toMatch(/Rima|Bliss|03 123/);
+    // another period is empty; a bad one is refused; a viewer may read it
+    const old = (await hq.http.get(`${api}/online/reports?from=2020-01-01&to=2020-01-31`).set(adminAuth)).body;
+    expect(old.totals).toMatchObject({ placed: 0, delivered: 0, averageMinutesToDeliver: null, fillPercent: null });
+    expect((await hq.http.get(`${api}/online/reports?from=2026-12-05&to=2026-12-01`).set(adminAuth)).status).toBe(400);
+    expect((await hq.http.get(`${api}/online/reports?from=bad&to=bad`).set(adminAuth)).status).toBe(400);
+    expect((await hq.http.get(`${api}/online/reports?from=${day}&to=${day}`)).status).toBe(401);
+  });
+});

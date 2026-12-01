@@ -97,6 +97,11 @@ export function problemText(e: unknown): string {
     PRODUCT_UNAVAILABLE: tNow('One of the items is no longer sold online.'),
     WHOLE_QUANTITY_ONLY: tNow('This item is sold by the piece: use a whole number.'),
     TOO_MANY_FAILED_DELIVERIES: tNow('We could not deliver your last orders, so please call the shop to place this one.'),
+    CHALLENGE_FAILED: tNow('Please try again: the check that you are not a robot did not pass.'),
+    TOO_MANY_OPEN_ORDERS: tNow(
+      'You already have several orders on their way. Please wait for them before placing another, or call the shop.',
+    ),
+    QUANTITY_TOO_LARGE: tNow('That is more of one item than we can deliver in one order. Please call the shop.'),
     UNREACHABLE: tNow('The shop could not be reached. Check your connection and try again.'),
   };
   if (e.status === 429) return tNow('Too many tries. Please wait a moment and try again.');

@@ -96,5 +96,17 @@ export const AR: Record<string, string> = {
   'This item is sold by the piece: use a whole number.': 'هذا الصنف يُباع بالقطعة: استخدم عدداً صحيحاً.',
   'We could not deliver your last orders, so please call the shop to place this one.':
     'تعذّر علينا توصيل طلباتك الأخيرة، لذا يرجى الاتصال بالمتجر لتقديم هذا الطلب.',
+  'Please try again: the check that you are not a robot did not pass.': 'يرجى المحاولة مرة أخرى: لم ينجح التحقق من أنك لست روبوتاً.',
+  'You already have several orders on their way. Please wait for them before placing another, or call the shop.':
+    'لديك عدة طلبات في الطريق. يرجى الانتظار حتى تصل قبل تقديم طلب آخر، أو الاتصال بالمتجر.',
+  'That is more of one item than we can deliver in one order. Please call the shop.':
+    'هذه كمية من صنف واحد أكبر مما نوصّله في طلب واحد. يرجى الاتصال بالمتجر.',
+  'Checking that you are not a robot…': 'جارٍ التحقق من أنك لست روبوتاً…',
+  'Your password was changed. You were signed out of your other devices.': 'تم تغيير كلمة المرور. تم تسجيل خروجك من أجهزتك الأخرى.',
+  'Change your password': 'تغيير كلمة المرور',
+  'Current password': 'كلمة المرور الحالية',
+  'New password': 'كلمة المرور الجديدة',
+  'Change the password': 'تغيير كلمة المرور',
+  'Tell me when my order changes': 'أخبرني عند تغيّر حالة طلبي',
   'Too many tries. Please wait a moment and try again.': 'محاولات كثيرة. انتظر لحظة ثم حاول مرة أخرى.',
 };
