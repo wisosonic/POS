@@ -39,7 +39,7 @@ A stock branch has no tills: it receives HQ's orders and ships to shops (`docs/1
 
 | | Branch server | HQ |
 |---|---|---|
-| Settings | `BACKUP_DIR`, `BACKUP_COPY_DIR`, `BACKUP_PASSPHRASE`, `BACKUP_AT`, `BACKUP_KEEP` in `C:\POS\service.env` | the same names in `C:\POS-HQ\service.env` |
+| Settings | `BACKUP_DIR`, `BACKUP_COPY_DIR`, `BACKUP_PASSPHRASE`, `BACKUP_AT`, `BACKUP_KEEP` in `C:\POS\service.env` | the same names in `C:\POS-HQ\service.env` (on a host whose launcher cannot be changed, in `hq.env` beside HQ's database, or the file named by `HQ_ENV_FILE`: HQ reads it at start and a setting already in the environment wins) |
 | Schedule | daily from `BACKUP_AT`, catching up after the PC was off | the same |
 | Names | `pos-YYYYMMDD-HHMMSS.db(.enc)` | `hq-YYYYMMDD-HHMMSS.db(.enc)` |
 | Now | Menu → Backups, or `npm run backup --prefix branch-server` | `POST /backups` (admin), or `npm run backup --prefix cloud-hq` |
