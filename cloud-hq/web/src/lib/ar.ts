@@ -92,8 +92,8 @@ export const AR: Record<string, string> = {
   'A new code could not be made.': 'تعذّر إنشاء رمز جديد.',
   'The branch could not be changed.': 'تعذّر تغيير الفرع.',
   'One-time code for {name}': 'الرمز لمرة واحدة للفرع {name}',
-  'Type it at the branch (Settings → Branch server) together with HQ’s address. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.':
-    'اكتبه في الفرع (الإعدادات ← خادم الفرع) مع عنوان المركز الرئيسي. يعمل مرة واحدة فقط، حتى {date}. يحتفظ المركز بنسخة مُشفَّرة فقط، فدوّنه الآن: لا يمكن إظهاره مرة أخرى.',
+  'Type it at the branch (Settings → HQ link, “I have a one-time code from HQ”) together with HQ’s address. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.':
+    'اكتبه في الفرع (الإعدادات ← الربط بالمركز الرئيسي، «لديّ رمز لمرة واحدة من المركز الرئيسي») مع عنوان المركز الرئيسي. يعمل مرة واحدة فقط، حتى {date}. يحتفظ المركز بنسخة مُشفَّرة فقط، فدوّنه الآن: لا يمكن إظهاره مرة أخرى.',
   'I have it': 'دوّنتُه',
   Kind: 'النوع',
   'Stock (warehouse)': 'مخزون (مستودع)',
@@ -879,4 +879,19 @@ export const AR: Record<string, string> = {
   'By area': 'حسب المنطقة',
   'Cash counted': 'النقد المعدود',
   Difference: 'الفرق',
+
+  // ---- branches asking to join (Branches page)
+  'Branches asking to join': 'فروع تطلب الانضمام',
+  'These branches sent a request from their own setup page. Accepting creates the branch and connects it; until then it cannot add tills.':
+    'أرسلت هذه الفروع طلباً من صفحة الإعداد الخاصة بها. القبول ينشئ الفرع ويصله بالمركز الرئيسي؛ وإلى ذلك الحين لا يستطيع إضافة صناديق.',
+  'wants the code': 'يريد الرمز',
+  'Asked {when}': 'طُلب {when}',
+  'Accept…': 'قبول…',
+  'Decline…': 'رفض…',
+  'Accept this branch': 'قبول هذا الفرع',
+  'Decline this request': 'رفض هذا الطلب',
+  'Reason (shown to the branch, optional)': 'السبب (يُعرض للفرع، اختياري)',
+  'The request could not be accepted.': 'تعذّر قبول الطلب.',
+  'The request could not be declined.': 'تعذّر رفض الطلب.',
+  '{n} waiting': '{n} بالانتظار',
 };

@@ -145,6 +145,8 @@ Do this **before** the first shop connects, or just after: a shop's own catalog 
 
 Under **Branches**, press **Add a branch** for each shop: a short **code** (1 to 8 letters or digits, for example `HAM`), a **name**, and the **kind**: **Shop (has tills)** or **Stock (warehouse, no tills)**. Press **Add and make its code**. HQ shows a **one-time code**, **once** and valid for a limited time: copy it for the installer of that shop ([manual 3](03-branch-server-installation.md), Part 5). **New code** makes another if it expires. The kind **cannot be changed** after the branch connects.
 
+A shop can also **ask to join** from its own setup page. Its request then appears under **Branches** in a box **Branches asking to join** (and as a number beside Branches in the menu). Press **Accept…**, confirm or change the **code**, **name** and **kind**, and press **Accept this branch**: the shop is created and connects by itself, with no code to copy. **Decline…** with a reason tells the shop why. Only an admin can decide; a request nobody answers is dropped after 14 days.
+
 ## Part 7 · Backups and the restore drill
 
 HQ holds the whole chain, so this matters more here than anywhere.

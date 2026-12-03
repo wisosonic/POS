@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useCallback, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icon';
 import { ApiError, get, post } from '../../lib/api';
 import { useT } from '../../store/lang';
 import { toast } from '../../store/toast';
+import { JoinChainWizard } from './JoinChainWizard';
 
 /** What `GET /sync/status` says (branch-server `modules/sync/routes.ts`). The branch's token is never part of it. */
 type Control = {
@@ -48,6 +50,14 @@ export function HqLinkPage() {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [verify, setVerify] = useState<Verify | null>(null);
+  // Which way to connect: asking HQ to accept this branch (the wizard) or typing a one-time code HQ made.
+  const [withCode, setWithCode] = useState(false);
+  // The wizard was waiting for HQ and the branch is now connected: show the last step (add the tills).
+  const wasWaiting = useRef(false);
+  const markWaiting = useCallback(() => {
+    wasWaiting.current = true;
+  }, []);
+  const joined = wasWaiting.current && status.data?.linked === true;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['hq-link'] });
   const fail = (e: unknown, fallback: string) => setError(e instanceof ApiError ? e.message : fallback);
@@ -153,7 +163,9 @@ export function HqLinkPage() {
         </div>
       )}
 
-      {s && !s.linked && (
+      {s && !s.linked && !withCode && <JoinChainWizard onHaveCode={() => setWithCode(true)} onWaiting={markWaiting} />}
+
+      {s && !s.linked && withCode && (
         <form onSubmit={submit} className="card" style={{ display: 'grid', gap: 12, padding: 16, maxWidth: 560 }} data-testid="hq-connect">
           <p style={{ margin: 0 }}>
             {t(
@@ -181,9 +193,12 @@ export function HqLinkPage() {
               'After connecting, the products, prices and exchange rate come from HQ, and this branch’s sales go up to it. A branch that already has products of its own cannot be connected: use a fresh install and add the products at HQ.',
             )}
           </p>
-          <div>
+          <div className="toolbar" style={{ margin: 0 }}>
             <button type="submit" className="btn primary big" disabled={connect.isPending}>
               {connect.isPending ? t('Connecting…') : t('Connect to HQ')}
+            </button>
+            <button type="button" className="btn" onClick={() => setWithCode(false)}>
+              {t('Ask HQ to let this branch join instead')}
             </button>
           </div>
         </form>
@@ -191,6 +206,12 @@ export function HqLinkPage() {
 
       {s && s.linked && (
         <>
+          {joined && (
+            <section className="banner ok" style={{ marginBottom: 16 }} data-testid="join-accepted">
+              {t('HQ accepted this branch. It is active now: the next step is to add this shop’s tills.')}{' '}
+              <Link to="/settings/terminals">{t('Add the tills')}</Link>
+            </section>
+          )}
           <section className={`banner ${s.state === 'online' ? 'ok' : 'warn'}`} style={{ marginBottom: 16 }} data-testid="hq-state">
             <span className={`chip ${chip(s.state)}`}>{stateWord[s.state]}</span> {stateText[s.state]}
             {s.lastError && s.state !== 'online' && <div className="muted">{s.lastError}</div>}

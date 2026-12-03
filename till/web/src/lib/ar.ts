@@ -805,4 +805,42 @@ export const AR: Record<string, string> = {
   'Due {due} · counted {counted}': 'المستحق {due} · المعدود {counted}',
   'Driver: delivered, {amount}': 'السائق: سلّم، {amount}',
   'Driver: could not deliver': 'السائق: تعذّر التسليم',
+
+  // ---- asking to join the chain (Settings > HQ link, the setup wizard)
+  'Join the chain': 'الانضمام إلى السلسلة',
+  'This shop is not part of a chain yet. Tell HQ who you are: an HQ admin accepts the request, and then this branch is active and its tills can be added. The products, prices and exchange rate then come from HQ.':
+    'هذا المتجر ليس جزءاً من سلسلة بعد. عرّف المركز الرئيسي بنفسك: يقبل مدير في المركز الرئيسي الطلب، فيصبح هذا الفرع فعّالاً ويمكن إضافة صناديقه. بعدها تأتي المنتجات والأسعار وسعر الصرف من المركز الرئيسي.',
+  'Name of this shop': 'اسم هذا المتجر',
+  'What is it?': 'ما هو؟',
+  'A shop with tills (sells to customers)': 'متجر فيه صناديق (يبيع للزبائن)',
+  'A warehouse (keeps stock, no tills)': 'مستودع (يحفظ المخزون، بلا صناديق)',
+  'Short code you would like (optional)': 'رمز قصير تفضّله (اختياري)',
+  '1 to 8 letters or digits. HQ may change it.': 'من 1 إلى 8 أحرف أو أرقام. قد يغيّره المركز الرئيسي.',
+  'A note for HQ (optional)': 'ملاحظة للمركز الرئيسي (اختياري)',
+  'Send the request to HQ': 'إرسال الطلب إلى المركز الرئيسي',
+  'Sending…': 'جارٍ الإرسال…',
+  'I have a one-time code from HQ': 'لديّ رمز لمرة واحدة من المركز الرئيسي',
+  'Ask HQ to let this branch join instead': 'اطلب من المركز الرئيسي قبول هذا الفرع بدلاً من ذلك',
+  'Type the name of this shop.': 'اكتب اسم هذا المتجر.',
+  'Could not send the request to HQ.': 'تعذّر إرسال الطلب إلى المركز الرئيسي.',
+  'Could not ask HQ.': 'تعذّر سؤال المركز الرئيسي.',
+  'Could not cancel the request.': 'تعذّر إلغاء الطلب.',
+  'Waiting for HQ to accept': 'بانتظار قبول المركز الرئيسي',
+  'The request for “{name}” was sent to HQ. An HQ admin has to accept it (HQ → Branches). This page notices by itself: you do not need to do anything here.':
+    'أُرسل طلب «{name}» إلى المركز الرئيسي. على مدير في المركز الرئيسي أن يقبله (المركز الرئيسي ← الفروع). تلاحظ هذه الصفحة ذلك تلقائياً: لا حاجة لأي إجراء هنا.',
+  'Sent {when}': 'أُرسل {when}',
+  'Last asked {when}': 'آخر سؤال {when}',
+  'Until HQ accepts, tills cannot be added to this branch.': 'إلى أن يقبل المركز الرئيسي، لا يمكن إضافة صناديق إلى هذا الفرع.',
+  'Asking…': 'جارٍ السؤال…',
+  'Check now': 'تحقق الآن',
+  'Cancel the request': 'إلغاء الطلب',
+  'HQ declined the request': 'رفض المركز الرئيسي الطلب',
+  'The request could not be completed': 'تعذّر إكمال الطلب',
+  'HQ says: {reason}': 'يقول المركز الرئيسي: {reason}',
+  'HQ gave no reason.': 'لم يذكر المركز الرئيسي سبباً.',
+  'Tills cannot be added while the request is open. Cancel it to ask again, or to work on your own.':
+    'لا يمكن إضافة صناديق ما دام الطلب مفتوحاً. ألغِه لتطلب من جديد أو لتعمل بمفردك.',
+  'HQ accepted this branch. It is active now: the next step is to add this shop’s tills.':
+    'قبل المركز الرئيسي هذا الفرع. أصبح فعّالاً الآن: الخطوة التالية هي إضافة صناديق هذا المتجر.',
+  'Add the tills': 'إضافة الصناديق',
 };

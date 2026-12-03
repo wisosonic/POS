@@ -17,6 +17,183 @@ type Branch = {
 };
 type Issued = { branchName: string; code: string; expiresAt: string };
 
+type JoinRequest = {
+  id: number;
+  name: string;
+  kind: 'sale' | 'stock';
+  codeWanted: string | null;
+  note: string | null;
+  fromAddress: string | null;
+  status: string;
+  createdAt: string;
+};
+
+/** A short code made from the name, for the admin to confirm or change. */
+const suggestCode = (r: JoinRequest) =>
+  r.codeWanted ??
+  (r.name
+    .replace(/[^A-Za-z0-9]/g, '')
+    .slice(0, 5)
+    .toUpperCase() ||
+    `B${r.id}`);
+
+/**
+ * Branches that asked to join from their own setup wizard (docs/12 §26). An admin accepts (the branch is created and connects by itself) or declines
+ * (with a reason the branch is shown). Anyone who may see HQ sees the list; only an admin decides. Shown only while something is waiting.
+ */
+function JoinRequests({ admin, onChanged }: { admin: boolean; onChanged: () => Promise<unknown> }) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const list = useQuery({
+    queryKey: ['branch-requests'],
+    queryFn: () => get<{ data: JoinRequest[] }>('/branch-requests').then((r) => r.data.filter((x) => x.status === 'pending')),
+    refetchInterval: 15_000,
+    staleTime: 0, // a waiting request must show the moment the page opens (the screen's usual 30 s cache would hide a new one)
+  });
+  const [open, setOpen] = useState<{ id: number; mode: 'accept' | 'decline' } | null>(null);
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<'sale' | 'stock'>('sale');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+
+  const done = async () => {
+    setOpen(null);
+    setError('');
+    await queryClient.invalidateQueries({ queryKey: ['branch-requests'] });
+    await onChanged();
+  };
+  const accept = useMutation({
+    mutationFn: (id: number) => post(`/branch-requests/${id}/accept`, { code: code.trim(), name: name.trim(), kind }),
+    onSuccess: done,
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('The request could not be accepted.')),
+  });
+  const decline = useMutation({
+    mutationFn: (id: number) => post(`/branch-requests/${id}/decline`, reason.trim() ? { reason: reason.trim() } : {}),
+    onSuccess: done,
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('The request could not be declined.')),
+  });
+
+  const rows = list.data ?? [];
+  if (rows.length === 0) return null;
+
+  function start(r: JoinRequest, mode: 'accept' | 'decline') {
+    setOpen({ id: r.id, mode });
+    setCode(suggestCode(r));
+    setName(r.name);
+    setKind(r.kind);
+    setReason('');
+    setError('');
+  }
+
+  return (
+    <section className="card highlight" data-testid="join-requests">
+      <h2>{t('Branches asking to join')}</h2>
+      <p className="muted small">
+        {t(
+          'These branches sent a request from their own setup page. Accepting creates the branch and connects it; until then it cannot add tills.',
+        )}
+      </p>
+      {rows.map((r) => (
+        <div key={r.id} className="stack" data-testid="join-request" style={{ borderTop: '1px solid var(--line, #ddd)', paddingTop: 8 }}>
+          <div>
+            <strong>{r.name}</strong> <span className="pill">{r.kind === 'stock' ? t('Stock (warehouse)') : t('Shop')}</span>
+            {r.codeWanted && (
+              <span className="muted">
+                {' '}
+                {t('wants the code')} {r.codeWanted}
+              </span>
+            )}
+          </div>
+          {r.note && <div className="muted">{r.note}</div>}
+          <div className="muted small">
+            {t('Asked {when}', { when: ago(r.createdAt) })}
+            {r.fromAddress ? ` · ${r.fromAddress}` : ''}
+          </div>
+
+          {admin && open?.id !== r.id && (
+            <div className="actions">
+              <button className="btn primary" onClick={() => start(r, 'accept')} data-testid="join-accept">
+                {t('Accept…')}
+              </button>
+              <button className="btn ghost" onClick={() => start(r, 'decline')} data-testid="join-decline">
+                {t('Decline…')}
+              </button>
+            </div>
+          )}
+
+          {admin && open?.id === r.id && open.mode === 'accept' && (
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                accept.mutate(r.id);
+              }}
+            >
+              <label className="field">
+                {t('Short code (1 to 8 letters or digits)')}
+                <input value={code} onChange={(e) => setCode(e.target.value)} maxLength={8} data-testid="join-code" />
+              </label>
+              <label className="field grow">
+                {t('Name')}
+                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={100} data-testid="join-name" />
+              </label>
+              <label className="field">
+                {t('Kind')}
+                <select value={kind} onChange={(e) => setKind(e.target.value as 'sale' | 'stock')}>
+                  <option value="sale">{t('Shop (has tills)')}</option>
+                  <option value="stock">{t('Stock (warehouse, no tills)')}</option>
+                </select>
+              </label>
+              <div className="actions">
+                <button
+                  className="btn primary"
+                  type="submit"
+                  disabled={accept.isPending || !code.trim() || !name.trim()}
+                  data-testid="join-accept-confirm"
+                >
+                  {t('Accept this branch')}
+                </button>
+                <button className="btn ghost" type="button" onClick={() => setOpen(null)}>
+                  {t('Cancel')}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {admin && open?.id === r.id && open.mode === 'decline' && (
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                decline.mutate(r.id);
+              }}
+            >
+              <label className="field grow">
+                {t('Reason (shown to the branch, optional)')}
+                <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} data-testid="join-reason" />
+              </label>
+              <div className="actions">
+                <button className="btn" type="submit" disabled={decline.isPending} data-testid="join-decline-confirm">
+                  {t('Decline this request')}
+                </button>
+                <button className="btn ghost" type="button" onClick={() => setOpen(null)}>
+                  {t('Cancel')}
+                </button>
+              </div>
+            </form>
+          )}
+          {open?.id === r.id && error && (
+            <div className="banner warn" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** The one-time code lives only in this component's state: it is shown once and gone when the page is left, as HQ keeps only its hash. */
 export function BranchesPage({ me }: { me: Me }) {
   const t = useT();
@@ -78,7 +255,7 @@ export function BranchesPage({ me }: { me: Me }) {
           <p className="code">{issued.code}</p>
           <p>
             {t(
-              'Type it at the branch (Settings → Branch server) together with HQ’s address. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.',
+              'Type it at the branch (Settings → HQ link, “I have a one-time code from HQ”) together with HQ’s address. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.',
               { date: new Date(issued.expiresAt).toLocaleString() },
             )}
           </p>
@@ -87,6 +264,8 @@ export function BranchesPage({ me }: { me: Me }) {
           </button>
         </section>
       )}
+
+      <JoinRequests admin={admin} onChanged={refresh} />
 
       <section className="card">
         {list.isLoading ? (

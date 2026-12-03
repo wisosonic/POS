@@ -63,6 +63,82 @@ export async function enrolAtHq(hqUrl: string, code: string, fetchImpl: Fetch = 
   throw new AppError(502, 'HQ_REFUSED', `HQ did not accept the connection (${res.status}).`);
 }
 
+/** What HQ says about this branch's request to join (docs/12 §26). Nothing in it is secret. */
+export type JoinAnswer =
+  | { status: 'pending' }
+  | { status: 'declined'; reason: string | null }
+  | { status: 'cancelled' | 'expired' }
+  | { status: 'accepted'; branch: HqBranch };
+
+/**
+ * Ask HQ to let this branch join. `secret` is made here and never leaves except to HQ (which keeps only its hash); once an admin accepts, the same
+ * secret is the branch's token. Throws an AppError the screen can show.
+ */
+export async function askToJoinAtHq(
+  hqUrl: string,
+  input: { secret: string; name: string; kind: 'sale' | 'stock'; code?: string; note?: string },
+  fetchImpl: Fetch = fetch,
+): Promise<{ id: number }> {
+  let res: Response;
+  try {
+    res = await fetchImpl(`${hqUrl}/api/v1/sync/requests`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new AppError(502, 'HQ_UNREACHABLE', 'Cannot reach HQ at that address. Check the address and the internet connection.');
+  }
+  const body = (await res.json().catch(() => ({}))) as { id?: number; code?: string; detail?: string };
+  if (res.ok && Number.isInteger(body.id)) return { id: body.id as number };
+  if (res.status === 429)
+    throw new AppError(429, body.code ?? 'REQUESTS_FULL', body.detail ?? 'HQ has too many requests waiting. Try again later.');
+  if (res.status === 404 || res.status === 405)
+    throw new AppError(502, 'HQ_TOO_OLD', 'That HQ does not take join requests yet. Ask HQ for a one-time code and use “I have a code”.');
+  throw new AppError(502, 'HQ_REFUSED', `HQ did not take the request (${res.status}).`);
+}
+
+/** Ask how the request is doing. Never throws: a bad connection is an answer too. `unknown` means HQ has no such request (HQ was reset, or it forgot). */
+export async function joinStatusAtHq(
+  hqUrl: string,
+  id: number,
+  secret: string,
+  signal?: AbortSignal,
+  fetchImpl: Fetch = fetch,
+): Promise<{ ok: true; answer: JoinAnswer } | { ok: false; error: string; unknown?: boolean }> {
+  try {
+    const res = await fetchImpl(`${hqUrl}/api/v1/sync/requests/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ id, secret }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8_000)]) : AbortSignal.timeout(8_000),
+    });
+    if (res.status === 404) return { ok: false, error: 'HQ does not know this request any more.', unknown: true };
+    if (!res.ok) return { ok: false, error: `HQ answered ${res.status}` };
+    const body = (await res.json()) as JoinAnswer;
+    if (body.status === 'accepted')
+      return { ok: true, answer: { status: 'accepted', branch: { ...body.branch, kind: body.branch.kind ?? 'sale' } } };
+    return { ok: true, answer: body };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && e.name === 'TimeoutError' ? 'HQ did not answer in time' : 'Cannot reach HQ' };
+  }
+}
+
+/** Withdraw a request that is still waiting. Best effort: if HQ cannot be reached the request simply goes stale there. */
+export async function cancelJoinAtHq(hqUrl: string, id: number, secret: string, fetchImpl: Fetch = fetch): Promise<void> {
+  try {
+    await fetchImpl(`${hqUrl}/api/v1/sync/requests/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ id, secret }),
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch {
+    /* nothing to do: HQ expires it by itself */
+  }
+}
+
 export type PingResult =
   | {
       ok: true;

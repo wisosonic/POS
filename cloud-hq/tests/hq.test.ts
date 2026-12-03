@@ -179,6 +179,9 @@ describe('protecting HQ itself (it is the first part reachable from the internet
   const OPEN = new Set([
     'GET /api/v1/healthz',
     'POST /api/v1/sync/enrol',
+    'POST /api/v1/sync/requests',
+    'POST /api/v1/sync/requests/status',
+    'POST /api/v1/sync/requests/cancel',
     'POST /api/v1/market/enrol',
     'POST /api/v1/auth/login',
     'GET /api/v1/print/payslips/:token',

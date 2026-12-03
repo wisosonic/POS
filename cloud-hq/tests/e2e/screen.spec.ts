@@ -105,7 +105,9 @@ test('a viewer sees the chain but none of the admin or pay pages, and is stopped
   await expect(vp.getByRole('heading', { name: 'The chain today' })).toBeVisible();
   for (const hidden of ['Staff', 'Backups', 'Payroll', 'Pay setup'])
     await expect(vp.getByRole('link', { name: hidden, exact: true })).toHaveCount(0);
-  for (const shown of ['Branches', 'People', 'Attendance', 'Schedule', 'Exchange rate', 'Online shop'])
+  // (the Branches link may carry the number of branches waiting to join, so it is matched by its start)
+  await expect(vp.getByRole('link', { name: /^Branches\b/ })).toBeVisible();
+  for (const shown of ['People', 'Attendance', 'Schedule', 'Exchange rate', 'Online shop'])
     await expect(vp.getByRole('link', { name: shown, exact: true })).toBeVisible();
   // the rate can be read, but a viewer is offered no way to set it
   await vp.getByRole('link', { name: 'Exchange rate', exact: true }).click();

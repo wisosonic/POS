@@ -325,3 +325,42 @@ A chain is upgraded one server at a time, so for a while the branch and HQ run d
 - **Monitoring** (`GET /monitoring/branches`, §32) shows each branch's `version` and `protocol` and adds `VERSION_BEHIND` (older than HQ's protocol but still accepted: upgrade soon) and `VERSION_TOO_OLD` (HQ no longer accepts it). A branch that never reported a version is not accused of anything.
 - **Order of an upgrade:** HQ first, then the branches. A new HQ still accepts the previous protocol, so branches keep working until each is upgraded; a new branch needs an HQ that already speaks its protocol. Details for the person doing it: `docs/07` §5.
 - **Not covered:** the tills' own software (`till/`) talks to its branch server, not to HQ; a till and its branch server are one install from one source folder, so they are upgraded together.
+
+## 35. A branch asks to join the chain (2026-12-03, owner's decision on how a branch becomes active)
+
+**Decided 2026-12-03:** a branch does not have to be created at HQ first and handed a code. Its own setup wizard (Settings → HQ link, "Join the chain") sends HQ a **request**; an HQ admin **accepts** it on the Branches page; only then is the branch **active** and able to register tills. The one-time-code way (§6) still works and is the quick path when HQ's owner is standing next to the branch.
+
+### The flow
+
+```
+branch wizard                         HQ                                  HQ admin
+ 1 address, shop name, kind  ──────►  branch_requests: pending
+   (+ optional code, note)            (hash of the branch's secret)
+ 2 waits; asks every 10 s    ◄──────  "pending"                  ──────►  Branches page: Accept / Decline
+   (no tills can be added)
+ 3                           ◄──────  "accepted" + who the branch is ◄──  Accept (code, name, kind confirmed)
+   connects with its own secret, then pulls and pushes as any branch
+   tills can now be added
+```
+
+- **The secret is the branch's, not HQ's.** The branch makes a 256-bit secret and sends it with the request; HQ keeps only its hash. When an admin accepts, HQ creates the branch with that hash as its **token hash**, so the secret the branch already holds is its sync token (`X-Branch-Token`). Nothing secret travels from HQ to the branch, a lost answer costs nothing (asking again returns the same answer), and the secret opens nothing before acceptance.
+- **The admin has the last word on what the branch is called:** the code, the name and the kind (shop or stock) are confirmed at acceptance, prefilled from what the branch asked for. A taken code is refused (`BRANCH_CODE_TAKEN`) and the request stays waiting.
+- **At the branch** (`hq_request`, migration 0033, at most one row): no row means no request (a shop on its own, or one already connected); `pending` (HQ has not answered); `declined` (with HQ's reason); `failed` (HQ said yes but this branch could not connect, or HQ forgot the request: the screen says why). The sync loop asks every 10 s while there is no link, and "Check now" asks at once. Accepted means `saveLink` with the branch's own secret, in the same transaction that removes the request, so the loop and the screen asking together connect once.
+- **Checked before asking,** so a branch that could never be connected finds out first: a catalog of its own (`CATALOG_NOT_EMPTY`, §17) and, for a warehouse, any sale or register already made (`BRANCH_HAS_SALES`, docs/15 §3).
+
+### Not active means no tills
+
+While a request is waiting, declined or failed, the branch refuses to **add a till, make an enrolment code or enrol a till** (`409 BRANCH_NOT_ACTIVE`). A branch with **no request** (a shop that works alone, or one that is connected) is not held back, so a small shop that never joins a chain is unaffected. Cancelling the request ("Cancel the request") puts the branch back on its own. Selling in the legacy single-till mode (a till with no device token) is not stopped by this: the rule is about registering tills, as decided.
+
+### What HQ stores and exposes
+
+- `branch_requests` (HQ migration 0027, not synced): id, secret hash, the name, kind and code asked for, a note, the sender's address, status (`pending`, `accepted`, `declined`, `cancelled`, `expired`), who decided and when, the reason, the branch it became.
+- **Three new open doors** (`POST /sync/requests`, `/sync/requests/status`, `/sync/requests/cancel`), because HQ is on the internet and the branch has no credential yet. They are bounded: the 128-bit-or-more secret is the credential for status and cancel, a wrong id and a wrong secret get the **same** answer (nobody can learn which requests exist), bodies are 4 KB and 1 KB, the usual per-address rate limit applies (status: 30 a minute), at most **20 requests wait in all and 3 per sender address** (`REQUESTS_FULL`), and a request nobody answers **expires after 14 days**.
+- **Staff routes:** `GET /branch-requests` (any staff), `POST /branch-requests/:id/accept` and `/decline` (admin). Everything is audited through `staffTx`, without any secret.
+- **The HQ screen:** a "Branches asking to join" panel on the Branches page (name, kind, the code it wants, the note, when, from which address) with **Accept…** and **Decline…**, and a number beside Branches in the menu while something waits. A request is shown as plain text.
+
+### Not done
+
+- Notifying the owner when a request arrives (a number in the menu only; see QUESTIONS #33).
+- The very first admin of a branch server is still made with the command line (`create-admin`), and the first till still enrols through the till's own `/setup` page; the join wizard starts after the admin can sign in.
+- Who creates a branch's staff (cashiers, managers) is not decided by this (QUESTIONS #21): they are still made at the branch.

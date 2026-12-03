@@ -51,6 +51,10 @@ export type SyncAgentOptions = {
   refusedRetryMs?: number;
   /** How long to wait before looking again when there is no link. */
   idleMs?: number;
+  /** Ask HQ how this branch's request to join is doing (modules/sync/join.ts). Never throws. Only called while there is no link. */
+  checkRequest?: (signal: AbortSignal) => Promise<unknown>;
+  /** How often to ask about the request (default 10 s). */
+  requestEveryMs?: number;
   fetchImpl?: typeof fetch;
 };
 
@@ -65,6 +69,7 @@ export class SyncAgent {
   private lastPull = 0;
   private lastControl = 0;
   private lastStatus = 0;
+  private lastRequestCheck = 0;
   private statusResult: { at: string; outcome: StatusOutcome } | null = null;
   private control: { at: string; outcome: ControlOutcome } | null = null;
 
@@ -201,6 +206,11 @@ export class SyncAgent {
         if (!link) {
           this.set('unlinked');
           delay = minDelay;
+          // A request to join may be waiting for HQ's answer (docs/12 §26): ask now and then. It connects the branch by itself when HQ accepts.
+          if (this.opts.checkRequest && Date.now() - this.lastRequestCheck >= (this.opts.requestEveryMs ?? 10_000)) {
+            this.lastRequestCheck = Date.now();
+            await this.opts.checkRequest(this.abort.signal);
+          }
           await this.sleep(this.opts.idleMs ?? 2_000);
           continue;
         }

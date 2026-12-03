@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { MAX_BATCH_ROWS, MAX_CHANGES_PAGE, MIN_BRANCH_PROTOCOL, SYNC_PROTOCOL, type Fact } from '@pos/core/sync';
 import { APP_VERSION } from '../../version';
+import { cancelRequest, createRequest, requestStatus } from '../branches/requests';
 import { enrolBranch } from '../branches/service';
 import { mimeOfStored, STORED_NAME } from '../catalog/images';
 import { reconcile } from '../facts/control';
@@ -28,6 +29,40 @@ export default async function syncRoutes(app: FastifyInstance) {
     const { code } = parse(z.object({ code: z.string().trim().min(6).max(24) }), req.body);
     const done = await db.tx((tx) => enrolBranch(tx, code));
     return { token: done.token, branch: done.branch };
+  });
+
+  // A branch asks to join (docs/12 §26): three more open doors, all bounded. The request carries a secret the BRANCH made (HQ keeps its hash); when an
+  // admin accepts, that secret becomes the branch's token. The same answer for a wrong id and a wrong secret; small bodies; per-address limits.
+  const secret = z.string().regex(/^[A-Za-z0-9_-]{32,80}$/, 'Not a valid secret');
+  const requestId = z.number().int().positive();
+  app.post('/sync/requests', { config: { rateLimit: LIMIT }, bodyLimit: 4 * 1024 }, async (req) => {
+    const b = parse(
+      z.object({
+        secret,
+        name: z.string().trim().min(1).max(100),
+        kind: z.enum(['sale', 'stock']).default('sale'),
+        code: z
+          .string()
+          .trim()
+          .regex(/^[A-Za-z0-9]{1,8}$/)
+          .optional(),
+        note: z.string().trim().max(300).optional(),
+      }),
+      req.body,
+    );
+    const made = await db.tx((tx) =>
+      createRequest(tx, { secret: b.secret, name: b.name, kind: b.kind, codeWanted: b.code, note: b.note, fromAddress: req.ip }),
+    );
+    return { id: made.id };
+  });
+  app.post('/sync/requests/status', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } }, bodyLimit: 1024 }, async (req) => {
+    const b = parse(z.object({ id: requestId, secret }), req.body);
+    return db.tx((tx) => requestStatus(tx, b.id, b.secret));
+  });
+  app.post('/sync/requests/cancel', { config: { rateLimit: LIMIT }, bodyLimit: 1024 }, async (req, reply) => {
+    const b = parse(z.object({ id: requestId, secret }), req.body);
+    await db.tx((tx) => cancelRequest(tx, b.id, b.secret));
+    return reply.status(204).send();
   });
 
   // A batch of what the branch recorded (docs/12-sync-and-hq.md §3). Stored with upserts in ONE transaction, so sending it again after a lost

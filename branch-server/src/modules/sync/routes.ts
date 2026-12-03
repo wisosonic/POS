@@ -4,10 +4,22 @@ import { parse } from '../../util/validate';
 import { AppError, E } from '../../errors';
 import { enrolAtHq, normaliseHqUrl } from './hqClient';
 import { writeAuditQ } from '../audit/service';
+import { cancelJoin, checkRequest, joinView, requestJoin } from './join';
 import { assertCatalogCanConnect, clearLink, getLink, restartSnapshot, saveLink, syncProgress } from './service';
 import { verifyWithHq } from './up';
 
 const connectBody = z.object({ url: z.string().trim().min(1).max(300), code: z.string().trim().min(6).max(24) });
+const requestBody = z.object({
+  url: z.string().trim().min(1).max(300),
+  name: z.string().trim().min(1).max(100),
+  kind: z.enum(['sale', 'stock']).default('sale'),
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9]{1,8}$/, 'Use 1 to 8 letters or digits')
+    .optional(),
+  note: z.string().trim().max(300).optional(),
+});
 
 /**
  * Connecting this branch to HQ (Settings > HQ, admin only). The branch token HQ hands back is stored but NEVER returned, logged or
@@ -57,6 +69,24 @@ export default async function syncRoutes(app: FastifyInstance) {
     await db.tx((tx) => saveLink(tx, req.auth.id, hqUrl, done.token, done.branch));
     app.sync.nudge();
     return statusJson();
+  });
+
+  // The setup wizard (docs/12 §26): this branch ASKS to join, HQ's admin accepts, and the branch connects by itself. Until then it is not active
+  // (no tills). The secret made for the request is never returned: the view says only where the request stands.
+  app.get('/sync/request', admin, async () => joinView(db));
+  app.post('/sync/request', admin, async (req, reply) => {
+    const b = parse(requestBody, req.body);
+    const view = await requestJoin(db, req.auth.id, b, { catalogGate: app.catalogGate });
+    app.sync.nudge();
+    return reply.status(201).send(view);
+  });
+  // "Check now": the loop asks every few seconds anyway.
+  app.post('/sync/request/check', admin, async () =>
+    checkRequest(db, { catalogGate: app.catalogGate, onConnected: () => app.sync.nudge() }),
+  );
+  app.post('/sync/request/cancel', admin, async (req, reply) => {
+    await cancelJoin(db, req.auth.id);
+    return reply.status(204).send();
   });
 
   // HQ found a difference (or the admin wants to be sure): send everything again. HQ stores rows with upserts, so this is safe to repeat.

@@ -38,6 +38,7 @@ import { TopicVersions } from './events/versions';
 import pingRoutes from './modules/ping/routes';
 import { ReportRunner } from './modules/reports/runner';
 import { SyncAgent } from './modules/sync/agent';
+import { checkRequest } from './modules/sync/join';
 import { assertSaleBranch } from './modules/branch/kind';
 import deliveryRoutes from './modules/deliveries/routes';
 import attendanceRoutes from './modules/attendance/routes';
@@ -227,6 +228,13 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
         },
       ),
     fetchImages: (link, signal) => fetchMissingImages(app.database, link, app.uploadsDir, { fetchImpl: options.sync?.fetchImpl, signal }),
+    checkRequest: (signal) =>
+      checkRequest(app.database, {
+        catalogGate: options.sync?.catalogGate !== false,
+        fetchImpl: options.sync?.fetchImpl,
+        signal,
+        onConnected: () => sync.nudge(),
+      }),
     onPulled: (tables) => {
       if (tables.includes('exchange_rates')) events.publish('rate.changed');
       if (

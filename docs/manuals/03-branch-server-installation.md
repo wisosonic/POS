@@ -13,7 +13,7 @@
 - The server PC from [manual 1](01-machine-specifications.md): an SSD, a **cable** to the shop's switch, on a **UPS**.
 - The folder `branch-server`, packed with `npm run pack:project -- branch-server D:\transfer` (see the [index](README.md), section 4), on a USB stick. **That is the only folder this PC needs.**
 - A **backup drive** (a USB disk, for example `E:`).
-- **If the shop is part of a chain:** HQ's address (for example `https://hq.yourshop.com`), and the **one-time code** for this shop, which the owner makes at HQ under **Branches → Add a branch** ([manual 2](02-hq-installation.md), Part 6). The code is shown once; ask for **New code** if it was lost or has expired.
+- **If the shop is part of a chain:** HQ's address (for example `https://hq.yourshop.com`), and either the owner's promise to **accept this shop's request** at HQ (the normal way: Part 5, Way 1) or the **one-time code** for this shop, which the owner makes at HQ under **Branches → Add a branch** ([manual 2](02-hq-installation.md), Part 6). The code is shown once; ask for **New code** if it was lost or has expired.
 - **If the shop is alone** (no HQ), you need neither; see Part 5, "A shop without HQ".
 - Paper and a pen, for the backup passphrase.
 
@@ -132,10 +132,21 @@ npm run create-admin -- admin "a long password"
 
 **Do this before anyone adds a product at this shop.** A shop connects with an **empty catalog**, because HQ owns the products and sends them down; a shop that already has its own products is refused (`CATALOG_NOT_EMPTY`).
 
-**You do this from a till screen**, signed in as this shop's admin, so do it **after the first till is set up** ([manual 4](04-till-installation.md), Parts 3 and 4) and **before anyone adds a product**. You need HQ's address and this shop's **one-time code**.
+**You do this from a screen where this shop's admin is signed in** (the server PC's own browser works: the first till needs no enrolling), and **before anyone adds a product**. There are two ways in. The first is the normal one: the shop **asks**, and HQ's owner says yes.
+
+**Way 1: ask HQ to accept this shop (recommended).**
+
+1. At the shop: sign in as the admin → **Settings → HQ link**. The page offers **Join the chain** (step 1 of 3).
+2. Type **HQ's address** (for example `https://hq.yourshop.com`), the **name of this shop**, and what it is (**a shop with tills** or **a warehouse**). A short code you would like and a note for HQ are optional. Press **Send the request to HQ**.
+3. The page says **Waiting for HQ to accept** (step 2 of 3). **Tell HQ's owner:** at HQ, **Branches** shows a box **Branches asking to join** (and a number beside Branches in the menu). They press **Accept…**, check the code, name and kind, and confirm ([manual 8](08-hq-owner-guide.md)). You do nothing on this page: it notices by itself within about ten seconds. If HQ says no, the page shows the reason.
+4. Step 3: a green box says **HQ accepted this branch**, the shop connects, and the link **Add the tills** opens **Settings → Tills**.
+
+**Until HQ accepts, this shop is not active: it refuses to add a till or an enrolment code** (`BRANCH_NOT_ACTIVE`). That is on purpose. **Cancel the request** (on the waiting page) puts the shop back on its own, for a shop that will not join a chain after all. The request must come from a shop whose catalog is still empty, and a warehouse must be a fresh install: the page says so before it asks HQ.
+
+**Way 2: with a one-time code (when HQ's owner is next to you).**
 
 1. **At HQ:** **Branches** → add this shop (or **New code** for one that exists) and copy the one-time code. It is shown once.
-2. **At the shop's till screen:** sign in as the admin → **Settings → HQ link**.
+2. **At the shop:** sign in as the admin → **Settings → HQ link** → **I have a one-time code from HQ**.
 3. Type HQ's address (for example `https://hq.yourshop.com`) and the code, and press **Connect to HQ**.
 
 **You should see:** a green box saying **online · Connected, and in step with HQ**, then the shop's name and code as HQ knows them. The first connection downloads the catalog, prices and the exchange rate, and sends HQ what this shop already holds; with a large catalog and pictures it can take several minutes, and the box may say something other than online for the first seconds. The page refreshes by itself. **Compare with HQ** checks that both sides hold the same figures.

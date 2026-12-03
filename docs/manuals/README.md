@@ -51,7 +51,7 @@ A **small shop with one till** puts the branch server and the till program on th
 | Step | Read | Why in this order |
 |---|---|---|
 | 1 | [01 Machine specifications](01-machine-specifications.md) | Decide and buy what each machine needs before anyone travels |
-| 2 | [02 HQ installation](02-hq-installation.md) | A branch is connected to HQ with a one-time code that HQ makes, and a branch must connect while its catalog is still empty. So HQ comes first |
+| 2 | [02 HQ installation](02-hq-installation.md) | A branch joins by asking HQ (HQ's admin accepts) or by a one-time code that HQ makes, and a branch must connect while its catalog is still empty. So HQ comes first |
 | 3 | [03 Branch server installation](03-branch-server-installation.md) | One shop at a time. Connect it to HQ **before** anyone adds products at the shop |
 | 4 | [04 Till installation](04-till-installation.md) | Each till PC, with its printer, drawer and scanner |
 | 5 | [05 Opening-day checklist](05-opening-day-checklist.md) | One sheet to prove the shop is ready, to print and tick |

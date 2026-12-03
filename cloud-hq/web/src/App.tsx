@@ -1,8 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { LanguageSwitch } from './components/LanguageSwitch';
-import { post } from './lib/api';
+import { get, post } from './lib/api';
 import { roleWord } from './lib/format';
 import { useT } from './lib/lang';
 import { canPayroll, clearSession, getMe, isAdmin, setSession, type Me } from './lib/session';
@@ -25,6 +25,29 @@ import { RatesPage } from './pages/RatesPage';
 import { RestockPage } from './pages/RestockPage';
 import { SchedulePage } from './pages/SchedulePage';
 import { StaffPage } from './pages/StaffPage';
+
+/** The Branches link, with how many branches are waiting for HQ to accept them (docs/12 §26), so an admin notices without looking. */
+function BranchesLink() {
+  const t = useT();
+  // The same query as the panel on the Branches page, so deciding a request (or just opening the page) updates the number at once.
+  const waiting = useQuery({
+    queryKey: ['branch-requests'],
+    queryFn: () => get<{ data: { status: string }[] }>('/branch-requests').then((r) => r.data.filter((x) => x.status === 'pending')),
+    refetchInterval: 15_000,
+    staleTime: 0,
+  });
+  const n = waiting.data?.length ?? 0;
+  return (
+    <NavLink to="/branches">
+      {t('Branches')}
+      {n > 0 && (
+        <span className="pill warn" style={{ marginInlineStart: 6 }} data-testid="requests-badge" aria-label={t('{n} waiting', { n })}>
+          {n}
+        </span>
+      )}
+    </NavLink>
+  );
+}
 
 export function App() {
   const t = useT();
@@ -79,7 +102,7 @@ export function App() {
           {t('Overview')}
         </NavLink>
         <NavLink to="/activity">{t('Branch activity')}</NavLink>
-        <NavLink to="/branches">{t('Branches')}</NavLink>
+        <BranchesLink />
         <NavLink to="/catalog">{t('Catalog')}</NavLink>
         <NavLink to="/rates">{t('Exchange rate')}</NavLink>
         <NavLink to="/customers">{t('Customers')}</NavLink>

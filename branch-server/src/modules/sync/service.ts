@@ -66,7 +66,7 @@ export async function assertCatalogCanConnect(q: Queryable, hqUrl: string): Prom
 }
 
 /** Connect (or connect again, replacing the old link). The local branch takes HQ's code and name, which receipts will print. */
-export async function saveLink(q: Queryable, actorId: number, hqUrl: string, token: string, branch: HqBranch): Promise<void> {
+export async function saveLink(q: Queryable, actorId: number | null, hqUrl: string, token: string, branch: HqBranch): Promise<void> {
   // HQ says what kind of branch this is. A warehouse can only be connected from a fresh install (docs/15 §3).
   const kind = branch.kind === 'stock' ? 'stock' : 'sale'; // an HQ that does not say means a sale branch
   if (kind === 'stock') await assertCanBecomeStock(q);
@@ -81,6 +81,7 @@ export async function saveLink(q: Queryable, actorId: number, hqUrl: string, tok
     [hqUrl, token, branch.id, branch.code, branch.name, now, now],
   );
   await q.run('UPDATE branches SET code = ?, name = ?, kind = ? WHERE id = 1', [branch.code, branch.name, kind]);
+  await q.run('DELETE FROM hq_request WHERE id = 1'); // connected by a code (or accepted): no request is waiting any more (docs/12 §26)
   await startCapture(q);
   await writeAuditQ(q, {
     userId: actorId,

@@ -5,7 +5,9 @@
 //   2. At the branch, Settings > HQ link: a wrong code is refused in words, the right one connects, the state says online, Compare with HQ agrees.
 //   3. On HQ's Exchange rate page a rate is set: whole lira only, and it shows as the rate in force.
 //   4. The branch receives that rate by itself, and its own Exchange rate page says the rate is set at HQ and offers no form.
-//   5. Disconnect (after "are you sure") returns the branch to the connect form.
+//   5. Disconnect (after "are you sure") returns the branch to the setup wizard.
+//   6. The wizard end to end: the branch asks to join, is not active (no tills) while it waits, HQ's admin accepts on the Branches page, the branch connects
+//      by itself and a till can be added.
 // The browser tests in till/ and cloud-hq/ mock the other side; this is the one that does not. It needs the Playwright browser the till's tests use
 // (npm run setup, then `npx playwright install chromium` in till/). About a minute. Not part of CI (CI has no browser installed for it).
 import { spawn, spawnSync } from "node:child_process";
@@ -203,8 +205,12 @@ async function main() {
       await br.getByTestId("checkout").waitFor();
     }
     await br.goto(`${BR}/settings/hq`);
+    await br.getByTestId("join-form").waitFor(); // the setup wizard is the first way in
+    await br
+      .getByRole("button", { name: "I have a one-time code from HQ" })
+      .click();
     await br.getByTestId("hq-connect").waitFor();
-    ok("the branch shows the connect form");
+    ok("the branch shows the wizard, and the connect form for a one-time code");
 
     await br.getByLabel("HQ address").fill(HQ);
     await br.getByLabel("One-time code").fill("WRONG-CODE-123");
@@ -310,8 +316,72 @@ async function main() {
     );
     br.once("dialog", (d) => void d.accept());
     await br.getByRole("button", { name: "Disconnect from HQ" }).click();
-    await br.getByTestId("hq-connect").waitFor();
-    ok("disconnecting returns the branch to the connect form");
+    await br.getByTestId("join-form").waitFor();
+    ok("disconnecting returns the branch to the setup wizard");
+
+    // 6. the wizard end to end: the branch ASKS to join, HQ's admin accepts on the Branches page, and the branch connects by itself and can add tills
+    const branchLogin = await (
+      await fetch(`${BR}/api/v1/auth/login`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: BRANCH_PASSWORD }),
+      })
+    ).json();
+    const addTill = (name) =>
+      fetch(`${BR}/api/v1/terminals`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${branchLogin.accessToken}`,
+        },
+        body: JSON.stringify({ name }),
+      });
+    await br.getByTestId("join-url").fill(HQ);
+    await br.getByTestId("join-name").fill("Hamra");
+    await br.getByTestId("join-send").click();
+    await br.getByTestId("join-waiting").waitFor();
+    must(
+      (await br.getByTestId("join-waiting").innerText()).includes(
+        "Waiting for HQ to accept",
+      ),
+      "the branch says it is waiting for HQ to accept",
+    );
+    const refused = await addTill("Till 2");
+    const refusedBody = await refused.json();
+    must(
+      refused.status === 409 && refusedBody.code === "BRANCH_NOT_ACTIVE",
+      "while it waits the branch is not active: a till cannot be added",
+    );
+
+    await hq.getByRole("link", { name: /^Branches/ }).click();
+    const request = hq
+      .getByTestId("join-request")
+      .filter({ hasText: "Hamra" });
+    await request.waitFor();
+    must(
+      await hq.getByTestId("requests-badge").isVisible(),
+      "HQ shows the request on the Branches page and a number in its menu",
+    );
+    await request.getByTestId("join-accept").click();
+    await request.getByTestId("join-accept-confirm").click();
+    await request.waitFor({ state: "detached" });
+    ok("HQ's admin accepted it on the Branches page");
+
+    await br.getByTestId("join-accepted").waitFor({ timeout: 60000 });
+    must(
+      (await br.getByTestId("hq-state").innerText()).includes("online") ||
+        (await br.getByTestId("hq-state").innerText()).includes("Connected"),
+      "the branch connected by itself, with no code typed",
+    );
+    must(
+      (await br.getByText("Hamra (HAMRA)").count()) > 0,
+      "the branch carries the name and code HQ's admin confirmed",
+    );
+    const allowed = await addTill("Till 2");
+    must(
+      allowed.status === 201,
+      "now it is active: a till can be added",
+    );
 
     must(
       problems.length === 0,

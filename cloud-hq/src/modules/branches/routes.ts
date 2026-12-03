@@ -1,6 +1,7 @@
 import { parse } from '@pos/core/validate';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { acceptRequest, declineRequest, listRequests } from './requests';
 import { createBranch, listBranches, newEnrolCodeFor, revokeBranch, updateBranch } from './service';
 
 const createBody = z.object({
@@ -17,6 +18,16 @@ const patchBody = z.object({
   active: z.boolean().optional(),
   kind: z.enum(['sale', 'stock']).optional(),
 });
+
+const acceptBody = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9]{1,8}$/, 'Use 1 to 8 letters or digits'),
+  name: z.string().trim().min(1).max(100),
+  kind: z.enum(['sale', 'stock']),
+});
+const declineBody = z.object({ reason: z.string().trim().max(200).optional() });
 
 /** Managing branches: HQ staff only (interim: the HQ admin token; HQ users come with P3). */
 export default async function branchRoutes(app: FastifyInstance) {
@@ -43,6 +54,19 @@ export default async function branchRoutes(app: FastifyInstance) {
   app.post('/branches/:id/enrol-code', admin, async (req) => {
     const issued = await app.staffTx(req, (tx) => newEnrolCodeFor(tx, idOf(req)));
     return { enrolCode: issued.code, expiresAt: issued.expiresAt };
+  });
+
+  // Branches that asked to join from their own setup wizard (docs/12 §26). An admin decides; accepting creates the branch and connects it.
+  app.get('/branch-requests', view, async () => ({ data: await listRequests(db) }));
+  app.post('/branch-requests/:id/accept', admin, async (req, reply) => {
+    const b = parse(acceptBody, req.body);
+    const branch = await app.staffTx(req, (tx) => acceptRequest(tx, idOf(req), b));
+    return reply.status(201).send({ branch });
+  });
+  app.post('/branch-requests/:id/decline', admin, async (req, reply) => {
+    const b = parse(declineBody, req.body ?? {});
+    await app.staffTx(req, (tx) => declineRequest(tx, idOf(req), b.reason ?? null));
+    return reply.status(204).send();
   });
 
   // The branch's token stops working at once; it has to connect again with a new code.

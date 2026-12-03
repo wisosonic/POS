@@ -23,9 +23,13 @@ Context (P3d, 2026-11-27): HQ now has its own staff accounts (name, password, ro
 
 **Recommended:** **A until P6 (HR).** HR needs an `employees` list at HQ anyway (not every employee signs in), and linking an employee to a sign-in is the natural moment to decide B. Nothing built so far makes A harder to leave.
 
-Answer:
+Answer: **Still open.** On 2026-12-03 the owner answered this question with the way a branch joins the chain (see #34 below: the branch asks from its setup wizard, HQ accepts, then the branch is active and can register tills). That does not say who creates the branch's staff, so nothing changed here: cashiers and managers are still made at each branch (option A, the recommendation) until the owner says otherwise.
 
 ## Answered
+
+### 34. How does a branch join the chain? (answered 2026-12-03, given under #21)
+
+**A branch asks, HQ accepts.** At the branch, a **setup wizard page** (Settings → HQ link → Join the chain) sends HQ a **request** (HQ's address, the shop's name, shop or warehouse). The **HQ server must accept it** (an admin, on the Branches page). **Once accepted, the branch is active and able to register tills**; until then it is not, and adding or enrolling a till is refused. Built 2026-12-03: `docs/12` §35. The earlier way (HQ adds the branch and gives a one-time code) still works. Not decided: a message to the owner when a request arrives (only a number in the menu, see #33).
 
 ### Branch kinds and requests (P5; owner's idea, answered 2026-11-27)
 

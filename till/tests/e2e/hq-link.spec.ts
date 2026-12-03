@@ -35,6 +35,8 @@ test.describe('Settings → HQ link (US-HQ-link)', () => {
   test('not connected: it asks for HQ’s address and the code, and a refusal is shown in the server’s own words', async ({ page }) => {
     await adminAt(page, '/settings/hq');
     await expect(page.getByRole('heading', { name: 'HQ link' })).toBeVisible();
+    await expect(page.getByTestId('join-form')).toBeVisible(); // the wizard is the first way in
+    await page.getByRole('button', { name: 'I have a one-time code from HQ' }).click();
     await expect(page.getByTestId('hq-connect')).toContainText('not connected to HQ');
 
     await page.getByRole('button', { name: 'Connect to HQ' }).click();
@@ -82,7 +84,99 @@ test.describe('Settings → HQ link (US-HQ-link)', () => {
 
     page.once('dialog', (d) => void d.accept());
     await page.getByRole('button', { name: 'Disconnect from HQ' }).click();
-    await expect(page.getByTestId('hq-connect')).toBeVisible();
+    await expect(page.getByTestId('join-form')).toBeVisible(); // not connected again: the wizard is offered
+  });
+
+  test.describe('the setup wizard: ask HQ to let this branch join', () => {
+    const unlinked = { ...linked, linked: false, hqUrl: null, branch: null, connectedAt: null, state: 'unlinked', control: null };
+    const pending = {
+      state: 'pending',
+      hqUrl: 'https://hq.example.com',
+      name: 'Hamra shop',
+      kind: 'sale',
+      codeWanted: 'HAM',
+      note: null,
+      requestedAt: '2026-12-03T08:00:00.000Z',
+      checkedAt: '2026-12-03T08:00:10.000Z',
+      declineReason: null,
+      error: null,
+    };
+
+    test('step 1 asks who you are; a missing address or name is said at once, and HQ’s refusal in the server’s words', async ({ page }) => {
+      await adminAt(page, '/settings/hq');
+      await expect(page.getByTestId('join-step')).toContainText('Step 1 of 3');
+      await page.getByTestId('join-send').click();
+      await expect(page.getByRole('alert')).toContainText('HQ’s address');
+      await page.getByTestId('join-url').fill('https://hq.example.com');
+      await page.getByTestId('join-send').click();
+      await expect(page.getByRole('alert')).toContainText('name of this shop');
+
+      // This test branch has products of its own, so the server refuses BEFORE asking HQ (nothing is sent, nothing is waiting).
+      await page.getByTestId('join-name').fill('Hamra shop');
+      await page.getByTestId('join-send').click();
+      await expect(page.getByRole('alert')).toContainText('already has products');
+      await expect(page.getByTestId('join-form')).toBeVisible();
+
+      // the other way in is one click away, and back again
+      await page.getByRole('button', { name: 'I have a one-time code from HQ' }).click();
+      await expect(page.getByTestId('hq-connect')).toBeVisible();
+      await page.getByRole('button', { name: 'Ask HQ to let this branch join instead' }).click();
+      await expect(page.getByTestId('join-form')).toBeVisible();
+    });
+
+    test('step 2: waiting for HQ says tills cannot be added yet, can check now and can be cancelled', async ({ page }) => {
+      let cancelled = false;
+      let checks = 0;
+      await page.route('**/api/v1/sync/status', (route) => route.fulfill({ json: unlinked }));
+      await page.route('**/api/v1/sync/request', (route) => route.fulfill({ json: cancelled ? { state: 'none' } : pending }));
+      await page.route('**/api/v1/sync/request/check', (route) => {
+        checks++;
+        return route.fulfill({ json: pending });
+      });
+      await page.route('**/api/v1/sync/request/cancel', (route) => {
+        cancelled = true;
+        return route.fulfill({ status: 204, body: '' });
+      });
+      await adminAt(page, '/settings/hq');
+      const waiting = page.getByTestId('join-waiting');
+      await expect(waiting).toContainText('Step 2 of 3');
+      await expect(waiting).toContainText('Waiting for HQ to accept');
+      await expect(waiting).toContainText('Hamra shop');
+      await expect(waiting).toContainText('tills cannot be added');
+      await page.getByRole('button', { name: 'Check now' }).click();
+      await expect.poll(() => checks).toBe(1);
+      await page.getByTestId('join-cancel').click();
+      await expect(page.getByTestId('join-form')).toBeVisible(); // back to asking
+    });
+
+    test('declined: HQ’s reason is shown and cancelling clears it', async ({ page }) => {
+      let cleared = false;
+      await page.route('**/api/v1/sync/status', (route) => route.fulfill({ json: unlinked }));
+      await page.route('**/api/v1/sync/request', (route) =>
+        route.fulfill({ json: cleared ? { state: 'none' } : { ...pending, state: 'declined', declineReason: 'We do not know this shop' } }),
+      );
+      await page.route('**/api/v1/sync/request/cancel', (route) => {
+        cleared = true;
+        return route.fulfill({ status: 204, body: '' });
+      });
+      await adminAt(page, '/settings/hq');
+      await expect(page.getByTestId('join-ended')).toContainText('HQ declined the request');
+      await expect(page.getByTestId('join-ended')).toContainText('We do not know this shop');
+      await page.getByTestId('join-clear').click();
+      await expect(page.getByTestId('join-form')).toBeVisible();
+    });
+
+    test('step 3: when HQ accepts, the branch shows connected and points to adding the tills', async ({ page }) => {
+      let accepted = false;
+      await page.route('**/api/v1/sync/status', (route) => route.fulfill({ json: accepted ? linked : unlinked }));
+      await page.route('**/api/v1/sync/request', (route) => route.fulfill({ json: accepted ? { state: 'none' } : pending }));
+      await adminAt(page, '/settings/hq');
+      await expect(page.getByTestId('join-waiting')).toBeVisible();
+      accepted = true; // HQ's admin accepted: the branch connected by itself
+      await expect(page.getByTestId('join-accepted')).toContainText('HQ accepted this branch', { timeout: 15_000 });
+      await expect(page.getByRole('link', { name: 'Add the tills' })).toHaveAttribute('href', '/settings/terminals');
+      await expect(page.getByTestId('hq-state')).toContainText('Connected');
+    });
   });
 
   test('a branch connected to HQ is told the rate is set at HQ and is not offered the form', async ({ page }) => {

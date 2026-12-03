@@ -36,6 +36,7 @@ A new account is stopped at **Choose your own password** (at least 12 characters
 | Problem shown | Usually means | What to do |
 |---|---|---|
 | Never connected | A branch was added but its manager has not typed the code yet | Give them the one-time code (Branches → New code) |
+| A number beside Branches in the menu | A shop asked to join and nobody has answered | Open Branches, check the request, **Accept…** or **Decline…** |
 | Silent | HQ has not heard from the branch for a while | Phone the shop: server off, internet down, or the program stopped |
 | Not pulling | The branch is online but not receiving HQ's changes | Ask the shop to check Settings → HQ link |
 | Disagrees with HQ | The daily control found different totals | At the shop: Settings → HQ link → **Send everything again**; HQ never fixes a difference by itself |
@@ -46,6 +47,8 @@ A new account is stopped at **Choose your own password** (at least 12 characters
 ## 4. Branches: opening a new shop
 
 **Branches** (admin changes; any staff reads).
+
+**Two ways to bring a shop in.** A shop can **ask to join** from its own setup page: a box **Branches asking to join** appears on this page (and a number beside Branches in the menu). Check who it is, press **Accept…**, confirm the code, name and kind, and press **Accept this branch**; the shop connects by itself and may then add its tills. **Decline…** with a reason tells the shop why. Or you can add the branch yourself and give its installer a one-time code:
 
 1. **Add a branch:** its code, its name and its **kind**:
    - **Shop** (sales branch): has tills and sells.

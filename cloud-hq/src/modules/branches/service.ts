@@ -89,21 +89,34 @@ async function issueCode(q: Queryable, id: number): Promise<{ code: string; expi
   return { code, expiresAt };
 }
 
+/**
+ * Add a branch row and tell every branch about it. With `tokenHash` the branch is connected at once (a branch that asked to join brought its own
+ * secret: docs/12 §26); without it the branch waits for a one-time code.
+ */
+export async function insertBranch(
+  q: Queryable,
+  input: { code: string; name: string; kind: BranchKind; tokenHash?: string },
+): Promise<Branch> {
+  const code = input.code.trim().toUpperCase();
+  if (await q.one('SELECT 1 FROM branches WHERE code = ?', [code]))
+    throw E.conflict('BRANCH_CODE_TAKEN', `A branch with the code "${code}" already exists`);
+  const now = nowIso();
+  const created = await q.one<{ id: number }>(
+    'INSERT INTO branches (code, name, kind, created_at, token_hash, enrolled_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+    [code, input.name, input.kind, now, input.tokenHash ?? null, input.tokenHash ? now : null, input.tokenHash ? now : null],
+  );
+  await syncDirectory(q, created!.id);
+  return { id: created!.id, code, name: input.name, kind: input.kind };
+}
+
 export async function createBranch(
   q: Queryable,
   input: { code: string; name: string; kind?: BranchKind },
 ): Promise<{ branch: Branch; enrolCode: string; expiresAt: string }> {
   const kind = input.kind ?? 'sale';
-  const code = input.code.trim().toUpperCase();
-  if (await q.one('SELECT 1 FROM branches WHERE code = ?', [code]))
-    throw E.conflict('BRANCH_CODE_TAKEN', `A branch with the code "${code}" already exists`);
-  const created = await q.one<{ id: number }>('INSERT INTO branches (code, name, kind, created_at) VALUES (?, ?, ?, ?) RETURNING id', [
-    code,
-    input.name,
-    kind,
-    nowIso(),
-  ]);
-  await syncDirectory(q, created!.id);
+  const branch = await insertBranch(q, { code: input.code, name: input.name, kind });
+  const code = branch.code;
+  const created = { id: branch.id };
   const issued = await issueCode(q, created!.id);
   await hqAudit(q, 'branch.create', 'branch', created!.id, { code, name: input.name, kind });
   return { branch: { id: created!.id, code, name: input.name, kind }, enrolCode: issued.code, expiresAt: issued.expiresAt };
