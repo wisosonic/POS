@@ -843,4 +843,69 @@ export const AR: Record<string, string> = {
   'HQ accepted this branch. It is active now: the next step is to add this shop’s tills.':
     'قبل المركز الرئيسي هذا الفرع. أصبح فعّالاً الآن: الخطوة التالية هي إضافة صناديق هذا المتجر.',
   'Add the tills': 'إضافة الصناديق',
+
+  // ---- first run of a new server (docs/23)
+  'Set up this server': 'إعداد هذا الخادم',
+  'Open this page on the server PC': 'افتح هذه الصفحة على حاسوب الخادم',
+  'This server has no accounts yet. The first admin can only be made on the server PC itself, so open this page there (http://localhost:3000/first-run).':
+    'ليس لهذا الخادم حسابات بعد. لا يمكن إنشاء أول مدير إلا على حاسوب الخادم نفسه، فافتح هذه الصفحة هناك (http://localhost:3000/first-run).',
+  'Make the first admin': 'إنشاء أول مدير',
+  'The admin looks after the shop’s settings, users and tills. Keep the password somewhere safe: it can only be reset on the server PC.':
+    'المدير يتولى إعدادات المتجر والمستخدمين والصناديق. احتفظ بكلمة المرور في مكان آمن: لا يمكن إعادة تعيينها إلا على حاسوب الخادم.',
+  'Your name': 'اسمك',
+  'Letters, digits, dot, dash or underscore (3 to 32).': 'أحرف أو أرقام أو نقطة أو شرطة أو شرطة سفلية (من 3 إلى 32).',
+  'At least 10 characters.': '10 أحرف على الأقل.',
+  'Password again': 'كلمة المرور مرة أخرى',
+  'Making…': 'جارٍ الإنشاء…',
+  'Make the admin': 'إنشاء المدير',
+  'Type your name.': 'اكتب اسمك.',
+  'Use a password of at least 10 characters. A long sentence is best.': 'استخدم كلمة مرور من 10 أحرف على الأقل. الجملة الطويلة هي الأفضل.',
+  'The two passwords are not the same.': 'كلمتا المرور غير متطابقتين.',
+  'The admin could not be made. Try again.': 'تعذّر إنشاء المدير. حاول مرة أخرى.',
+  'Your shop': 'متجرك',
+  'These are printed at the top of every receipt. You can change them later in Settings → Shop and receipts.':
+    'تُطبع هذه في أعلى كل إيصال. يمكنك تغييرها لاحقاً من الإعدادات ← المتجر والإيصالات.',
+  'Name of the shop': 'اسم المتجر',
+  'Address (optional)': 'العنوان (اختياري)',
+  'Receipt paper': 'ورق الإيصال',
+  '80 mm (the usual one)': '80 ملم (المعتاد)',
+  '58 mm (narrow)': '58 ملم (ضيّق)',
+  'Saving…': 'جارٍ الحفظ…',
+  'Type the name of the shop. It is printed on every receipt.': 'اكتب اسم المتجر. يُطبع على كل إيصال.',
+  'The shop details could not be saved.': 'تعذّر حفظ بيانات المتجر.',
+  'Is this shop part of a chain?': 'هل هذا المتجر جزء من سلسلة؟',
+  'In a chain the products, prices and the exchange rate come from the head office (HQ). A shop on its own sets them here.':
+    'في السلسلة تأتي المنتجات والأسعار وسعر الصرف من المركز الرئيسي. أما المتجر المستقل فيضبطها هنا.',
+  'Yes, ask HQ to let it join': 'نعم، اطلب من المركز الرئيسي قبوله',
+  'No, it works on its own': 'لا، يعمل بمفرده',
+  'Continue (HQ can answer later)': 'متابعة (يمكن للمركز الرئيسي الرد لاحقاً)',
+  'Today’s exchange rate': 'سعر الصرف اليوم',
+  'How many Lebanese pounds one dollar is worth today. Products priced in dollars are sold at this rate, and it is kept with every sale.':
+    'كم ليرة لبنانية يساوي الدولار الواحد اليوم. تُباع المنتجات المسعّرة بالدولار بهذا السعر، ويُحفظ مع كل عملية بيع.',
+  'Pounds for one dollar': 'الليرات لكل دولار',
+  'Save and continue': 'حفظ ومتابعة',
+  'Type the rate in whole Lebanese pounds for one dollar, for example 89,500.':
+    'اكتب السعر بالليرات اللبنانية الصحيحة لكل دولار، مثل 89,500.',
+  'The exchange rate could not be saved.': 'تعذّر حفظ سعر الصرف.',
+  'This server is ready': 'الخادم جاهز',
+  'Part of the chain as {name}.': 'جزء من السلسلة باسم {name}.',
+  'Waiting for HQ to accept this shop. Tills can be added as soon as it does (Settings → HQ link shows where it stands).':
+    'بانتظار قبول المركز الرئيسي لهذا المتجر. تُضاف الصناديق فور قبوله (الإعدادات ← الربط بالمركز الرئيسي تُظهر الوضع).',
+  'This shop works on its own.': 'هذا المتجر يعمل بمفرده.',
+  'Other PCs in the shop': 'الحواسيب الأخرى في المتجر',
+  'Right now this server answers only this PC. That is fine for a shop with one PC. To let the tills on other PCs reach it, the installer sets HOST=0.0.0.0 and ALLOWED_HOSTS=<this PC’s address> in service.env and restarts the service (manual 3, Part 4).':
+    'هذا الخادم يرد حالياً على هذا الحاسوب فقط، وهذا مناسب لمتجر بحاسوب واحد. ليصل إليه صندوق على حاسوب آخر، يضبط المثبّت HOST=0.0.0.0 و ALLOWED_HOSTS=<عنوان هذا الحاسوب> في service.env ثم يعيد تشغيل الخدمة (الدليل 3، الجزء 4).',
+  'This PC’s address on the shop network:': 'عنوان هذا الحاسوب على شبكة المتجر:',
+  'No shop network address was found on this PC. Check that it is connected by cable and has a fixed address.':
+    'لم يُعثر على عنوان شبكة المتجر في هذا الحاسوب. تأكد أنه موصول بكابل وله عنوان ثابت.',
+  'On each till PC, type this as the address of the branch server:': 'على كل حاسوب صندوق، اكتب هذا العنوان كعنوان لخادم الفرع:',
+  allowed: 'مسموح',
+  'add {address} to ALLOWED_HOSTS': 'أضف {address} إلى ALLOWED_HOSTS',
+  '(possible once HQ accepts this shop)': '(ممكن بعد أن يقبل المركز الرئيسي هذا المتجر)',
+  '(one row for each till PC)': '(صف لكل حاسوب صندوق)',
+  'Add the managers and cashiers': 'إضافة المديرين والكاشيرين',
+  'Check the backups': 'مراجعة النسخ الاحتياطية',
+  'Go to the till': 'الذهاب إلى الصندوق',
+  'This server has no accounts yet. Open the first-run page on the server PC to set it up.':
+    'ليس لهذا الخادم حسابات بعد. افتح صفحة الإعداد الأول على حاسوب الخادم لإعداده.',
 };

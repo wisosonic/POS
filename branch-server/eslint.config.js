@@ -74,6 +74,7 @@ export default tseslint.config(
       'src/modules/inventory/**/*.ts',
       'src/modules/terminals/**/*.ts',
       'src/modules/onlineOrders/**/*.ts',
+      'src/modules/setup/**/*.ts',
       'src/auth/approvals.ts',
     ],
     rules: {

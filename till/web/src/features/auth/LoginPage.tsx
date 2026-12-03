@@ -1,6 +1,7 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { ApiError } from '../../lib/api';
+import { ApiError, get } from '../../lib/api';
 import { Icon } from '../../components/Icon';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { tNow, useT } from '../../store/lang';
@@ -17,7 +18,16 @@ export function LoginPage() {
   const [unreachable, setUnreachable] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  // A server with no accounts yet is set up first (docs/23): by itself on the server PC, with a pointer anywhere else. Any answer but "needs setup" changes nothing.
+  const setup = useQuery({
+    queryKey: ['setup-state'],
+    queryFn: () => get<{ needsSetup: boolean; fromThisPc: boolean }>('/setup/state'),
+    staleTime: 0,
+    retry: false,
+  });
+
   if (status === 'authenticated') return <Navigate to="/" replace />;
+  if (setup.data?.needsSetup && setup.data.fromThisPc) return <Navigate to="/first-run" replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -47,6 +57,11 @@ export function LoginPage() {
           <Icon name="till" size={30} />
         </div>
         <h1>{t('Sign in')}</h1>
+        {setup.data?.needsSetup && (
+          <div className="warning" role="status" data-testid="needs-setup">
+            {t('This server has no accounts yet. Open the first-run page on the server PC to set it up.')}
+          </div>
+        )}
         <label className="field">
           {t('Username')}
           <input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />

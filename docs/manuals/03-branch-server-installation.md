@@ -116,9 +116,20 @@ By default the server listens on **this PC only**. Skip this part for a one-PC s
 
 ## Part 5 · The first admin, and connecting to HQ
 
-### The first admin
+### The first admin: the first-run page
 
-In a normal PowerShell. The password needs **at least 8 characters**; choose a long one:
+**On the server PC itself**, open a browser at `http://localhost:3000/` (or the till at `http://localhost:8080/` if the till program is on this PC). A server with no accounts sends you to the **first-run page** by itself ("Set up this server", four steps):
+
+1. **Make the first admin:** your name, a username (`admin` is suggested) and a password of **at least 10 characters**, typed twice. A long sentence is best, and nobody else should know it. You are signed in at once.
+2. **Your shop:** the **name** (printed on every receipt), the address and phone (optional) and the **receipt paper** (80 mm or 58 mm). **Do not skip this:** a new server starts with the name of the shop it was first built for.
+3. **Is this shop part of a chain?**
+   - **Yes:** the join wizard of Way 1 below (HQ's address, the shop's name; HQ's owner accepts). The exchange rate then comes from HQ. You can press **Continue** while HQ decides.
+   - **No:** type **today's exchange rate** (whole pounds for one dollar). Products priced in dollars are sold at it.
+4. **This server is ready:** it shows the address to type on the other PCs (or says plainly that the server answers only this PC, which is right for a one-PC shop; Part 4 explains how to open it to the others), whether the shop is in a chain, and links to **Add the tills**, **Add the managers and cashiers** and **Check the backups**. **Go to the till** ends the page.
+
+**The first admin can only be made on the server PC itself.** From any other PC the page says so and offers nothing to fill in, and the server refuses the request. It also closes for good once there is any account: a second visitor gets "already has accounts". Nothing is lost if the page is left half-way: a signed-in admin who opens `/first-run` again carries on at step 2, and everything in it can also be done later in Settings.
+
+*The command, for the way back:* if the admin's password is forgotten, or the page cannot be used, the same admin can be made or reset in a normal PowerShell, on the server PC. The password needs **at least 8 characters**:
 
 ```
 $env:DATABASE_PATH = 'C:\POS\pos.db'
@@ -126,13 +137,13 @@ cd C:\POS-app\branch-server
 npm run create-admin -- admin "a long password"
 ```
 
-**You should see:** `Admin "admin" is ready.` It is safe to run while the server is running. Running it again with the same name **resets that admin's password** (the way back if it is forgotten). Every other person (managers, cashiers) is made by the admin later, from a till screen (Part 6).
+**You should see:** `Admin "admin" is ready.` It is safe to run while the server is running. Running it again with the same name **resets that admin's password**. Every other person (managers, cashiers) is made by the admin later, from a till screen (Part 6).
 
 ### A shop in a chain: connect it to HQ (about five minutes)
 
 **Do this before anyone adds a product at this shop.** A shop connects with an **empty catalog**, because HQ owns the products and sends them down; a shop that already has its own products is refused (`CATALOG_NOT_EMPTY`).
 
-**You do this from a screen where this shop's admin is signed in** (the server PC's own browser works: the first till needs no enrolling), and **before anyone adds a product**. There are two ways in. The first is the normal one: the shop **asks**, and HQ's owner says yes.
+**The first-run page (above) does this as its step 3.** To do it later, or from another screen, sign in as this shop's admin (the server PC's own browser works: the first till needs no enrolling), and do it **before anyone adds a product**. There are two ways in. The first is the normal one: the shop **asks**, and HQ's owner says yes.
 
 **Way 1: ask HQ to accept this shop (recommended).**
 
@@ -180,7 +191,7 @@ If it fails:
 
 ### A shop without HQ
 
-Skip the connection. After manual 4, the admin sets the exchange rate at **Settings → Exchange rate**, and adds the products at **Menu → Products** (one at a time, or from a CSV file with the same columns as HQ's template, [manual 2](02-hq-installation.md), Part 6). **A shop that is alone can still be connected to an HQ later, but only while its catalog is empty.**
+Skip the connection: choose **No, it works on its own** in the first-run page, which asks for today's exchange rate (it can be changed later at **Settings → Exchange rate**). After manual 4, the admin adds the products at **Menu → Products** (one at a time, or from a CSV file with the same columns as HQ's template, [manual 2](02-hq-installation.md), Part 6). **A shop that is alone can still be connected to an HQ later, but only while its catalog is empty.**
 
 ## Part 6 · The shop's settings (from a till screen, signed in as the admin)
 

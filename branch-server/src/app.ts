@@ -30,6 +30,7 @@ import walletRoutes from './modules/wallets/routes';
 import reportRoutes from './modules/reports/routes';
 import saleRoutes from './modules/sales/routes';
 import rateRoutes from './modules/settings/rates';
+import setupRoutes from './modules/setup/routes';
 import terminalRoutes from './modules/terminals/routes';
 import { TillWatch } from './modules/terminals/watch';
 import agentRoutes from './modules/printing/agentRoutes';
@@ -333,6 +334,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
       await api.register(rateRoutes);
       await api.register(customerRoutes);
       await api.register(terminalRoutes);
+      await api.register(setupRoutes); // first run: the first admin, from the server PC only (docs/23)
       await api.register(agentRoutes);
       await api.register(syncRoutes);
       await api.register(pingRoutes);

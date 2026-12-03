@@ -39,7 +39,7 @@ Shop: ________________  Date: ____________  Installer: ________________  Owner /
 |---|---|---|
 | ☐ | The shop's **admin** has a long password that only the admin knows | [03](03-branch-server-installation.md) Part 5 |
 | ☐ | Each manager and each cashier has an account (Settings → Users); each chose their own password at first sign-in; each cashier has a PIN if wanted. **Managers and admins use a password, never a PIN** | [03](03-branch-server-installation.md) Part 6 |
-| ☐ | The shop's name, the receipt header and the **receipt width** (42 for 80 mm, 32 for 58 mm) are right (Settings → Shop and receipts) | [03](03-branch-server-installation.md) Part 6 |
+| ☐ | The shop's name, the receipt header and the **receipt width** (42 for 80 mm, 32 for 58 mm) are right (Settings → Shop and receipts; the first-run page asked for them, and a new server starts with another shop's name, so **read a test receipt**) | [03](03-branch-server-installation.md) Part 6 |
 
 ## D · Each till (one block per till; copy this block)
 

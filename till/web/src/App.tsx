@@ -22,6 +22,7 @@ const ConnectionPage = page(() => import('./features/settings/ConnectionPage'), 
 const HqLinkPage = page(() => import('./features/settings/HqLinkPage'), 'HqLinkPage');
 const HardwarePage = page(() => import('./features/settings/HardwarePage'), 'HardwarePage');
 const SetupPage = page(() => import('./features/settings/SetupPage'), 'SetupPage');
+const FirstRunPage = page(() => import('./features/setup/FirstRunPage'), 'FirstRunPage');
 const RatePage = page(() => import('./features/settings/RatePage'), 'RatePage');
 const SettingsLayout = page(() => import('./features/settings/SettingsLayout'), 'SettingsLayout');
 const LanguagePage = page(() => import('./features/settings/LanguagePage'), 'LanguagePage');
@@ -84,6 +85,8 @@ export function App() {
           <Route path="/connection" element={<ConnectionPage />} />
           {/* Setting up a new till in one flow: the address, an admin's sign-in with the one-time code, done (docs/14 §7). */}
           <Route path="/setup" element={<SetupPage />} />
+          {/* First run of a NEW branch server: the first admin, the shop, a chain or alone (docs/23). The server only makes the admin on its own PC. */}
+          <Route path="/first-run" element={<FirstRunPage />} />
           <Route element={<Protected />}>
             <Route path="/" element={<CheckoutPage />} />
             <Route path="/sales" element={<SalesPage />} />
