@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { LanguageSwitch } from './components/LanguageSwitch';
 import { get, post } from './lib/api';
 import { roleWord } from './lib/format';
@@ -11,6 +11,7 @@ import { BackupsPage } from './pages/BackupsPage';
 import { BranchesPage } from './pages/BranchesPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { ChoosePasswordPage } from './pages/ChoosePasswordPage';
+import { FirstRunPage } from './pages/FirstRunPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyPayPage } from './pages/MyPayPage';
@@ -54,6 +55,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(() => getMe());
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
 
   // HQ stopped accepting the sign-in (it expired, or the account changed): back to the sign-in page, with nothing of the last person left on screen.
   useEffect(() => {
@@ -86,11 +88,15 @@ export function App() {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage onSignedIn={signedIn} />} />
+        {/* First run of a new HQ: the owner's account, made on the HQ machine only (docs/23 §7). */}
+        <Route path="/first-run" element={<FirstRunPage me={null} onSignedIn={signedIn} />} />
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     );
   // An account that must choose its own password sees nothing else until it has (the server refuses everything else too).
   if (me.mustResetPassword) return <ChoosePasswordPage me={me} onDone={signedIn} onCancel={signOut} />;
+  // The first-run page has no menu around it: an admin who is part-way through it (or has just made the owner's account) carries on here.
+  if (pathname === '/first-run' && isAdmin(me)) return <FirstRunPage me={me} onSignedIn={signedIn} />;
   // An employee account sees only its own attendance and paid payslips.
   if (me.role === 'employee') return <MyPayPage name={me.name} onSignOut={() => void signOut()} />;
 

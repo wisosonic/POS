@@ -2,7 +2,7 @@
 
 **Status:** built and tested, 2026-12-03 (`npm run test:first-run`). Written for whoever installs a shop or changes the install experience. Read `docs/manuals/03-branch-server-installation.md` (what the installer does today) and `docs/12-sync-and-hq.md` §35 (how a branch joins a chain) first.
 
-## 1. The problem
+## 1. The problem (the branch server; HQ is §7)
 
 A fresh branch server has no accounts. Today the installer must run a command (`npm run create-admin`), then open the screens, then find Settings pages one by one: the shop's name (the server starts with **Darwish Market's** name, address and phone as defaults), the exchange rate, whether to join a chain, the tills, and the address the other PCs must use. Each step is documented but separate, and the order matters (a shop must join a chain **before** it has products, a till cannot be added until a chain accepts the branch).
 
@@ -49,3 +49,19 @@ Recovery stays as it was: a lost admin password is reset with the command (`crea
 - Branch integration (`tests/integration/setup.test.ts`): the state on a fresh and a used server; the admin is made once, with the shop's own audit row and no secret; a second caller gets `409 ALREADY_SET_UP`; a request from another address or with a forwarded header is refused; bad input refused; the new admin signs in; the open doors are exactly the two listed in the security test; the network answer needs an admin.
 - Till browser test with answers mocked (`till/tests/e2e/first-run.spec.ts`): each step, the redirects, the warning when the server answers only locally.
 - A real run (`npm run test:first-run`, `scripts/first-run-screens.mjs`): a fresh branch server as a program, a real browser walks the whole page (admin, shop, alone, rate, ready), the shop's name replaces the Darwish default on the till, and a second visit is refused.
+
+## 7. HQ's first run (2026-12-03)
+
+HQ had the same gap: its first admin was made with a command (`npm run create-admin --prefix cloud-hq`), then the rate and the first branches by hand. It gets the same kind of page, `/first-run` in the HQ screen, with the differences that HQ is **on the internet**.
+
+**Three steps:**
+
+1. **The owner's account:** name, sign-in name (3 to 40 letters, digits, dot, dash or underscore, made lower case like every HQ name) and a password of **at least 12 characters** (HQ's rule for every account) typed twice. The owner is an admin who does **not** have to choose another password, and is signed in at once.
+2. **The chain's exchange rate** (whole lira; the same rule as the Exchange rate page). It can be left for **Later**: HQ works without it, but shops show no dollar prices and the online shop shows no prices until one exists.
+3. **Ready:** whether HQ is making backups, said plainly (not configured, not encrypted, no second copy, or fine), then links to bring the shops in (Branches: a shop asks to join and an admin accepts, `docs/12` §35), load the products (Import) and add the other people (Staff). It reminds the installer that shops use HQ's **public** address, not the one used on this page.
+
+**The guard (same shape as §3, stricter in one way that matters).** `GET /setup/state` and `POST /setup/admin` are two open doors that work only while `hq_users` is **empty** (any row, even a switched-off one, closes the door for good; checked again in the transaction) and only for a **loopback connection with no `X-Forwarded-For`, `Forwarded` or `X-Real-IP` header**, judged from the socket and never from `req.ip` (HQ can trust a proxy, which would make `req.ip` the forwarded address). A TLS proxy in front of HQ adds those headers, so **the public address is refused by design** (`403 SETUP_FROM_HQ_MACHINE_ONLY`): the first account is made on the HQ machine at `http://127.0.0.1:4000/first-run`, or through an SSH tunnel to that port (the tunnel's far end connects from the machine itself, with nothing forwarded), or with the command. Rate limited (5 a minute), 4 KB body, the password hashed before the transaction, and the audit row's actor is `first-run` with no secret in it. A lost password is still reset with the command, on the machine.
+
+**Not done:** it does not configure backups (it only says whether they are), install HQ, or edit its settings file; and the screen cannot make the first account from a browser on another computer: that is the point.
+
+**Tests:** `cloud-hq/tests/setup.test.ts` (the state; another machine and each forwarded header refused; bad input; made once, signs in, hash only, audited as `first-run`; a second attempt refused even when the only account is switched off; four simultaneous callers make one), the open-door allow-list in `cloud-hq/tests/hq.test.ts`, browser `cloud-hq/tests/e2e/first-run.spec.ts` (the server's answers mocked), and `npm run test:first-run-hq` (`scripts/first-run-hq-screens.mjs`: a real fresh HQ and a real browser, including a request with a proxy header refused by the real server).

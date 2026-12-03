@@ -101,7 +101,14 @@ HQ speaks plain HTTP. **Before anything outside the building can reach it, put a
 
 ## Part 5 · The first admin, and signing in
 
-1. In a normal PowerShell, create the first HQ admin. The password must be **at least 12 characters**:
+1. **On the HQ machine itself**, open a browser at `http://127.0.0.1:4000/` (a different port if you changed `PORT`). An HQ with no accounts sends you to the **first-run page** by itself ("Set up HQ", three steps):
+   1. **Make the owner's account:** your name, a sign-in name (`owner` is suggested) and a password of **at least 12 characters**, typed twice. A long sentence is best. You are signed in at once and do not have to choose another password.
+   2. **The chain's exchange rate:** today's rate in whole lira for one dollar (for example `90,000`). You can press **Later**, but shops show no dollar prices, and the online shop none at all, until a rate exists.
+   3. **HQ is ready:** it says plainly whether HQ is making backups (see Part 7: do it **before** real data arrives), and links to **Bring the shops in**, **Load the products** and **Add the other people**.
+
+   **The first account can only be made on the HQ machine itself, never through the public address** (`https://hq.yourshop.com`): HQ refuses it there, because that address reaches HQ through the proxy. If the HQ machine has no screen, open an **SSH tunnel** from your own computer (`ssh -L 4000:127.0.0.1:4000 <the machine>`) and use `http://127.0.0.1:4000/` in your own browser: the tunnel arrives on the machine itself, so it works. The page also closes for good once there is any account.
+
+   *The command, for the way back:* if the owner's password is forgotten, or the page cannot be used, the same account can be made or reset in a normal PowerShell, on the HQ machine. The password must be **at least 12 characters**:
 
    ```
    $env:DATABASE_PATH = 'C:\POS-HQ\hq.db'
@@ -109,8 +116,8 @@ HQ speaks plain HTTP. **Before anything outside the building can reach it, put a
    npm run create-admin -- owner "a long password of twelve or more characters"
    ```
 
-   **You should see:** `HQ admin "owner" is ready.` You can run it again with the same name to **reset that admin's password** (this is also the way back if the password is forgotten). Do not leave `HQ_ADMIN_TOKEN` set in the settings file: it is a break-glass key and should not exist once real accounts do.
-2. Open `https://hq.yourshop.com` (or `http://localhost:4000` on the HQ machine) and sign in as `owner`.
+   **You should see:** `HQ admin "owner" is ready.` Running it again with the same name **resets that admin's password**. Do not leave `HQ_ADMIN_TOKEN` set in the settings file: it is a break-glass key and should not exist once real accounts do.
+2. Sign in at `https://hq.yourshop.com` (or `http://localhost:4000` on the HQ machine) as the owner. Use this address for everything except the first account.
 3. **Make the other accounts** under **Staff**: one for each person who should use HQ (the owner's own account, a catalog manager, the accountant). Give each a temporary password of at least 12 characters; **each person is made to choose their own at first sign-in**. The roles, from least to most: **viewer** (reads reports), **catalog** (products, prices, the exchange rate), **hr** (people, attendance, schedules), **payroll** (pay), **admin** (everything), and **employee** (a person's own attendance and payslips only).
 
 ## Part 6 · The first settings
@@ -119,7 +126,7 @@ HQ speaks plain HTTP. **Before anything outside the building can reach it, put a
 
 The rate is LBP per US dollar. **At HQ it is set for the whole chain, and every shop receives it.** A connected shop cannot set its own.
 
-In HQ open **Exchange rate** (needs the **catalog** or **admin** role; every other role can read it). It shows the rate in force and the earlier ones.
+In HQ open **Exchange rate** (needs the **catalog** or **admin** role; every other role can read it). It shows the rate in force and the earlier ones. (The first-run page, Part 5, already asked for the first rate: skip this if you gave it.)
 
 1. Type today's rate in **New rate (L.L. for one dollar)**, in whole numbers, for example `90,000`.
 2. To start it later, tick **Start it later** and choose the time.

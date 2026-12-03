@@ -24,7 +24,7 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\install-service.ps1 -Ba
 
 `-DryRun` shows every step and changes nothing. It makes `C:\POS-HQ\service.env` (only administrators can read it), asks for the **backup passphrase** (write it down and keep it away from this machine: without it no backup can be restored), registers the scheduled task **Chain HQ** (starts at boot, restarts after 5 seconds if it stops) and waits for `GET /api/v1/healthz`. Logs: `C:\POS-HQ\logs\hq.log`, `hq.err.log`, `launcher.log`.
 
-HQ then serves its screen at its own address (`https://<its name>/`). Make the first admin: `npm run create-admin --prefix cloud-hq -- <name> <a long password>`. Leave `HQ_ADMIN_TOKEN` unset. Sign in with `POST /auth/login`, set the exchange rate (`POST /exchange-rates`) and make the staff accounts: an admin, the **payroll** and **hr** people if there are any, and viewers (`POST /users`; each must choose their own password at first sign-in).
+HQ then serves its screen at its own address (`https://<its name>/`). Make the first admin on the HQ machine: open `http://127.0.0.1:4000/` there (the first-run page, `docs/23` §7; through an SSH tunnel if the machine has no screen), or use the command `npm run create-admin --prefix cloud-hq -- <name> <a long password>`. Leave `HQ_ADMIN_TOKEN` unset. Sign in with `POST /auth/login`, set the exchange rate (`POST /exchange-rates`) and make the staff accounts: an admin, the **payroll** and **hr** people if there are any, and viewers (`POST /users`; each must choose their own password at first sign-in).
 
 ## 3. Adding a branch
 

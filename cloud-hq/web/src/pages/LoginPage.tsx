@@ -1,4 +1,6 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
+import { Navigate } from 'react-router-dom';
 import { LanguageSwitch } from '../components/LanguageSwitch';
 import { ApiError, api } from '../lib/api';
 import { useT } from '../lib/lang';
@@ -12,6 +14,14 @@ export function LoginPage({ onSignedIn }: { onSignedIn: (token: string, me: Me) 
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // An HQ with no accounts yet is set up first (docs/23 §7): by itself on the HQ machine, with a pointer anywhere else. Any other answer changes nothing.
+  const setup = useQuery({
+    queryKey: ['setup-state'],
+    queryFn: () => api<{ needsSetup: boolean; fromThisMachine: boolean }>('GET', '/setup/state', undefined, { auth: false }),
+    staleTime: 0,
+    retry: false,
+  });
+  if (setup.data?.needsSetup && setup.data.fromThisMachine) return <Navigate to="/first-run" replace />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -38,6 +48,11 @@ export function LoginPage({ onSignedIn }: { onSignedIn: (token: string, me: Me) 
     <main className="center">
       <form className="card narrow" onSubmit={(e) => void submit(e)}>
         <h1>{t('HQ sign in')}</h1>
+        {setup.data?.needsSetup && (
+          <div className="banner warn" role="status" data-testid="needs-setup">
+            {t('This HQ has no accounts yet. Open the first-run page on the HQ machine to set it up.')}
+          </div>
+        )}
         <label className="field">
           {t('Name')}
           <input value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" autoFocus />

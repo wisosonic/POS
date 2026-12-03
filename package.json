@@ -38,6 +38,7 @@
     "test:sandbox": "node scripts/sandbox-chain.mjs",
     "test:chain-screens": "node scripts/chain-screens.mjs",
     "test:first-run": "node scripts/first-run-screens.mjs",
+    "test:first-run-hq": "node scripts/first-run-hq-screens.mjs",
     "test:market": "npm --prefix marketplace run test",
     "test:market-chain": "node scripts/market-chain.mjs",
     "test:market-load": "node scripts/market-load.mjs"

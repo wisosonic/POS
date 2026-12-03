@@ -9,7 +9,8 @@ import { migrateCentral } from './db/migrate';
 // HQ staff sign in with their own accounts (`npm run create-admin`); HQ_ADMIN_TOKEN is an optional break-glass credential. See docs/12-sync-and-hq.md.
 // Settings may also live in a file named hq.env beside the database (KEY=value lines), or in HQ_ENV_FILE. A setting already in the environment wins.
 // This lets a host whose launcher cannot be changed (a supervisor that only restarts the program) still be configured. Nothing is printed from it.
-const envFile = process.env.HQ_ENV_FILE ?? (process.env.DATABASE_PATH ? join(dirname(resolve(process.env.DATABASE_PATH)), 'hq.env') : undefined);
+const envFile =
+  process.env.HQ_ENV_FILE ?? (process.env.DATABASE_PATH ? join(dirname(resolve(process.env.DATABASE_PATH)), 'hq.env') : undefined);
 if (envFile && existsSync(envFile)) process.loadEnvFile(envFile);
 const config = loadCentralConfig();
 // The HQ screen is built into cloud-hq/web/dist; HQ serves it from there unless WEB_DIST says otherwise.

@@ -182,6 +182,9 @@ describe('protecting HQ itself (it is the first part reachable from the internet
     'POST /api/v1/sync/requests',
     'POST /api/v1/sync/requests/status',
     'POST /api/v1/sync/requests/cancel',
+    // First run (docs/23 §7): whether HQ still needs its first admin, and making that admin. No accounts yet, from the HQ machine only.
+    'GET /api/v1/setup/state',
+    'POST /api/v1/setup/admin',
     'POST /api/v1/market/enrol',
     'POST /api/v1/auth/login',
     'GET /api/v1/print/payslips/:token',

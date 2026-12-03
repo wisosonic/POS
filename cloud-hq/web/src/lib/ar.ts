@@ -894,4 +894,54 @@ export const AR: Record<string, string> = {
   'The request could not be accepted.': 'تعذّر قبول الطلب.',
   'The request could not be declined.': 'تعذّر رفض الطلب.',
   '{n} waiting': '{n} بالانتظار',
+
+  // ---- first run of a new HQ (docs/23 §7)
+  'Set up HQ': 'إعداد المركز الرئيسي',
+  'Step {n} of {total}': 'الخطوة {n} من {total}',
+  'Open this page on the HQ machine': 'افتح هذه الصفحة على جهاز المركز الرئيسي',
+  'This HQ has no accounts yet. The first admin can only be made on the HQ machine itself, never through the public address: open http://127.0.0.1:4000/first-run there (or through an SSH tunnel to it).':
+    'ليس لهذا المركز الرئيسي حسابات بعد. لا يمكن إنشاء أول مدير إلا على جهاز المركز الرئيسي نفسه، وليس عبر العنوان العام أبداً: افتح http://127.0.0.1:4000/first-run هناك (أو عبر نفق SSH إليه).',
+  'Back to sign in': 'العودة إلى تسجيل الدخول',
+  'Make the owner’s account': 'إنشاء حساب المالك',
+  'This account can do everything at HQ. Keep its password somewhere safe: it can only be reset on the HQ machine. Everyone else gets their own account later (Staff), never a shared one.':
+    'هذا الحساب يستطيع فعل كل شيء في المركز الرئيسي. احتفظ بكلمة مروره في مكان آمن: لا يمكن إعادة تعيينها إلا على جهاز المركز الرئيسي. وكل شخص آخر يحصل لاحقاً على حسابه الخاص (الموظفون)، وليس حساباً مشتركاً.',
+  'Your name': 'اسمك',
+  'Sign-in name': 'اسم الدخول',
+  '3 to 40 letters, digits, dot, dash or underscore.': 'من 3 إلى 40 حرفاً أو رقماً أو نقطة أو شرطة أو شرطة سفلية.',
+  'At least 12 characters.': '12 حرفاً على الأقل.',
+  'Password again': 'كلمة المرور مرة أخرى',
+  'Making…': 'جارٍ الإنشاء…',
+  'Make the account': 'إنشاء الحساب',
+  'Type your name.': 'اكتب اسمك.',
+  'Use a password of at least 12 characters. A long sentence is best.': 'استخدم كلمة مرور من 12 حرفاً على الأقل. الجملة الطويلة هي الأفضل.',
+  'The two passwords are not the same.': 'كلمتا المرور غير متطابقتين.',
+  'The owner’s account could not be made. Try again.': 'تعذّر إنشاء حساب المالك. حاول مرة أخرى.',
+  'The chain’s exchange rate': 'سعر صرف السلسلة',
+  'How many lira one dollar is worth today. Every shop sells dollar-priced products at this rate, and the online shop cannot show prices without one. You change it later on the Exchange rate page.':
+    'كم ليرة يساوي الدولار الواحد اليوم. تبيع كل المتاجر المنتجات المسعّرة بالدولار بهذا السعر، ولا يستطيع المتجر الإلكتروني عرض الأسعار بدونه. وتغيّره لاحقاً من صفحة سعر الصرف.',
+  'Lira for one dollar': 'الليرات لكل دولار',
+  'Save and continue': 'حفظ ومتابعة',
+  Later: 'لاحقاً',
+  'HQ is ready': 'المركز الرئيسي جاهز',
+  'The backup state could not be read. Open the Backups page.': 'تعذّرت قراءة حالة النسخ الاحتياطي. افتح صفحة النسخ الاحتياطية.',
+  'HQ is not making backups yet. It holds the whole chain, so set BACKUP_DIR (and a passphrase) before real data arrives: manual 2, Part 7.':
+    'المركز الرئيسي لا يأخذ نسخاً احتياطية بعد. وهو يحمل السلسلة كلها، فاضبط BACKUP_DIR (وعبارة سر) قبل وصول البيانات الحقيقية: الدليل 2، الجزء 7.',
+  'HQ makes backups, but {problem}. Check the Backups page.':
+    'المركز الرئيسي يأخذ نسخاً احتياطية، لكن {problem}. راجع صفحة النسخ الاحتياطية.',
+  'they are not encrypted': 'النسخ غير مشفّرة',
+  'there is no second copy in another place': 'لا توجد نسخة ثانية في مكان آخر',
+  'HQ makes encrypted backups, with a second copy.': 'المركز الرئيسي يأخذ نسخاً احتياطية مشفّرة مع نسخة ثانية.',
+  Next: 'التالي',
+  'Bring the shops in': 'إدخال المتاجر',
+  '(a shop asks to join from its own setup page and you accept it here, or you add it and give its installer a code)':
+    '(يطلب المتجر الانضمام من صفحة إعداده وتقبله أنت هنا، أو تضيفه وتعطي مثبّته رمزاً)',
+  'Load the products': 'تحميل المنتجات',
+  '(Import: a spreadsheet, checked before anything is saved)': '(الاستيراد: جدول بيانات يُفحص قبل حفظ أي شيء)',
+  'Add the other people': 'إضافة بقية الأشخاص',
+  '(one account each)': '(حساب لكل شخص)',
+  'Installers type HQ’s public address (for example https://hq.yourshop.com) at each shop, not the one used on this page.':
+    'يكتب المثبّتون العنوان العام للمركز الرئيسي (مثل https://hq.yourshop.com) في كل متجر، وليس العنوان المستخدم في هذه الصفحة.',
+  'Go to the overview': 'الذهاب إلى النظرة العامة',
+  'This HQ has no accounts yet. Open the first-run page on the HQ machine to set it up.':
+    'ليس لهذا المركز الرئيسي حسابات بعد. افتح صفحة الإعداد الأول على جهاز المركز الرئيسي لإعداده.',
 };

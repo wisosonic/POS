@@ -39,6 +39,7 @@ import supplyRoutes from './modules/supply/routes';
 import marketRoutes from './modules/market/routes';
 import { resolveMarket } from './modules/market/service';
 import { asStaff, hasRole, type Capability, type Staff } from './modules/staff/context';
+import setupRoutes from './modules/setup/routes';
 import staffRoutes from './modules/staff/routes';
 import { staffOfToken } from './modules/staff/users';
 
@@ -238,6 +239,7 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
       await api.register(productRoutes);
       await api.register(priceRoutes);
       await api.register(staffRoutes);
+      await api.register(setupRoutes); // first run: the first admin, from the HQ machine only (docs/23 §7)
       await api.register(reportRoutes);
       await api.register(supplyRoutes);
       await api.register(marketRoutes);
