@@ -1,6 +1,6 @@
 # 11 · Multi-branch, HR and online marketplace
 
-Status: **design, approved 2026-11-23. Nothing here is built yet.** The rest of `docs/` and `CLAUDE.md` still describe the one-till system that exists today; they change phase by phase as each part ships (rule 16 and the "one till" statements are replaced in P1).
+Status: **design, approved 2026-11-23, now built phase by phase (updated 2026-12-03).** Several tills per branch (P1), the HQ server and sync (P2 to P4), shared customers, transfers and central buying (P5), HR and payroll (P6), the stress lab, the till backend and the online shop with drivers (P9a to P9d) are built and tested; what is not built or not run on real machines is in `docs/PLAN-MULTI-BRANCH.md` (Progress) and `docs/17-chain-rollout.md`. `CLAUDE.md` rule 16 and `docs/04`, `docs/06`, `docs/07` describe the system as it is now. **This page is the original design and is kept as the record of why; where something was later decided differently it carries a dated note** (for example the sales queue and the live stream, below). Details of what was built are in `docs/12` to `docs/22`.
 
 ## 1. Goal
 
@@ -10,7 +10,7 @@ Grow from one till on one PC to a chain: 8,000+ products, 5-10 branches (about 5
 
 | Topic | Decision |
 |---|---|
-| Topology | **Hybrid:** one server per branch (sells fully offline) + one cloud HQ server. Both run on the dev machine first (different ports and data folders), moved to real machines later. |
+| Topology | **Hybrid:** one server per branch (a branch sells while HQ is away; its tills do not sell while their own branch server is away, see docs/14) + one cloud HQ server. Both run on the dev machine first (different ports and data folders), moved to real machines later. |
 | Sync | Automatic, both directions, **the moment the connection is restored**; resumes where it stopped. |
 | Catalog | Central. Per-branch stock and price overrides. Transfers between branches. |
 | Customer credit | One shared balance across branches. |
@@ -63,13 +63,13 @@ Facts are **never edited by sync**, only inserted once (dedupe key). Rule 4 (app
 - **Reconnect:** while offline the agent probes `GET /sync/ping` (every few seconds, backing off to ~30 s). The first success starts a full catch-up: push the backlog oldest first, then pull everything since the cursor. Sync uses its own short transactions and never blocks a sale.
 - **Enrolment:** a one-time code from HQ is exchanged for a revocable branch credential (stored hashed). HQ refuses facts for another branch.
 - **Health:** each branch reports lag and last sync; HQ flags a silent branch.
-- A branch holds replicated users, so cashiers sign in offline; manager approvals stay local (rule 20).
+- A branch holds replicated users, so cashiers sign in offline; manager approvals stay local (rule 20). *Note 2026-12-03: sign-in is a JWT issued by the branch server and the till does not sell while that server is away (docs/14); "offline" here means offline from HQ.*
 
 ### 3.4 Several cashiers in one branch
 - `terminals` table; a terminal's identity comes from enrolment, not from a client-sent `'T1'`.
 - One open register session per terminal (the index exists already). Remove the "one till" logic in `registers/service.ts` and `registers/routes.ts`.
 - `defaultWarehouseId()` becomes "the terminal's branch warehouse".
-- SSE pushes price, stock, rate and low-stock changes to every till.
+- SSE pushes price, stock, rate and low-stock changes to every till. *Superseded 2026-11-27: the stream was removed; tills ask `GET /ping` (docs/14).*
 - **Printing:** each till PC runs a small **print agent** (localhost, ESC/POS to the spooler and drawer). The reprint/DUPLICATE/drawer rules stay on the server (rule 7 and the pitfall list).
 - Heavy reports run on a read-only connection or worker, so they never delay sales.
 
@@ -133,7 +133,7 @@ One repository, five things that are installed or hosted separately. They share 
 
 | # | Project | Runs on | Has | Talks to |
 |---|---|---|---|---|
-| 1 | **Till** (`till/web` screens, `till/agent`) | each till PC | The cashier's screens. A **thin local agent**: printer, cash drawer, scale, and a queue of sales waiting for the branch server. | Branch server only, over the local network (plain HTTP) |
+| 1 | **Till** (`till/web` screens, `till/agent`) | each till PC | The cashier's screens. A **thin local agent**: printer, cash drawer, scale, and a queue of sales waiting for the branch server. *(Superseded 2026-11-27: there is no sales queue; the agent keeps only the one sale in doubt and a read-only copy of the items, and the till stops selling while the branch server is away, docs/14.)* | Branch server only, over the local network (plain HTTP) |
 | 2 | **Branch server** (`branch-server/`, with the branch dashboard to come) | a server in the branch's server room | The one authority for the branch: totals, registers, approvals, stock, customers' balances here. Manager screens and monitoring. | The tills (LAN) and HQ (HTTPS, branch-initiated) |
 | 3 | **Cloud HQ** (`cloud-hq/`, with its monitoring screens to come) | cloud | Collects every branch's data, owns the catalog, prices, users, rates; monitoring of all branches; hands online orders to the right branch. | The branch servers and the marketplace server |
 | 4 | **Marketplace** (`marketplace/`) | cloud, separate from HQ | The public site and its API: browse a published catalog, sign up, order. Nothing else of HQ is reachable from the internet. | HQ only, over a narrow API |
@@ -222,7 +222,7 @@ The till will stop selling while the branch server is unreachable, learn of chan
 
 It then drives the shop the way people would, through the till's address only where a till is involved: the till is given its branch server's address through its own settings; both branches connect to HQ with one-time codes; a rate set at HQ reaches both branches and the till; the admin signs in through the till, adds a till and enrols the device, adds a cashier and a product; the cashier opens the register and sells, and the same sale sent twice is one sale; HQ ends up holding exactly what the branch holds (the `/sync/verify` fingerprint of every synced table); branch B sells too and has a sale with the same id as branch A's, which HQ keeps apart; HQ is stopped, the till keeps selling, HQ comes back and both branches catch up with nothing lost or doubled; the branch server is stopped, the till answers with its own marked 502 and says it was refused, and sells again when the branch server is back; the till serves its screens and a sale shows in the ping that reaches a screen through it.
 
-**Result, first run: 14 of 14 steps passed (97 s).** It had already shown one thing: it failed first on my own harness, not on a project. **What it does not cover:** only one till (branch B sells without one, in the single-till mode); no browser (the screens are served and the calls made over HTTP, not clicked); no printer; no HTTPS; no sales queue (it is still in the browser); everything is on one machine and one network, so a slow or lossy link, a firewall or a changed address is not tried. `--keep` leaves the sandboxes and their logs for a look; the old `cross-project` tests (`cloud-hq/tests/system`, `till/agent/tests/system`) still import the branch server's code and are not yet replaced by this.
+**Result, first run: 14 of 14 steps passed (97 s).** It had already shown one thing: it failed first on my own harness, not on a project. **What it does not cover:** only one till (branch B sells without one, in the single-till mode; later runs and the stress lab, docs/20, cover many tills); no browser (the screens are served and the calls made over HTTP, not clicked); no printer; no HTTPS; no sales queue (the sale in doubt is kept by the till program, docs/14); everything is on one machine and one network, so a slow or lossy link, a firewall or a changed address is not tried. `--keep` leaves the sandboxes and their logs for a look; the old `cross-project` tests (`cloud-hq/tests/system`, `till/agent/tests/system`) still import the branch server's code and are not yet replaced by this.
 
 ## 9. Risks
 

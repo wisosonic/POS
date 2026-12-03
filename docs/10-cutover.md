@@ -1,5 +1,7 @@
 # 10 · Cut-over: moving the shop from the old app to the new one
 
+*Note 2026-12-03: this runbook is for the Darwish Market cut-over from the legacy app only. A fresh customer has no legacy data to move; they follow `docs/manuals/` and `docs/17-chain-rollout.md` instead and start from a product CSV.*
+
 Written for the owner and whoever sets up the till PC. Plain steps, in order. Nothing here needs programming knowledge, but a few steps are typed commands: they are given exactly.
 
 The idea in one line: **practise on a copy until it passes, then do the same thing for real on a quiet evening, and keep the old app untouched so there is a way back.**

@@ -2,17 +2,19 @@
 
 Estimates assume one developer working with Claude Code. They are rough. Re-estimate after M1.
 
+**Status note, 2026-12-03:** this file is the plan of the first, single-shop build (milestones M0 to M7, Darwish Market, one till on one PC). Those milestones are done as marked below. The system has since grown into a chain system (several tills per branch, branch servers, a cloud HQ, sync, HR, payroll, the online shop and drivers). **That work is planned and tracked in `docs/PLAN-MULTI-BRANCH.md`, not here**, and the system as built is described in `CLAUDE.md` and `docs/04-architecture.md`. The decisions table below is the record of what the owner decided in October 2026; where a later decision replaced one, the row carries a dated note. M6 (cut-over) is the Darwish legacy migration only: a fresh customer starts from a product CSV (`docs/PLAN-MULTI-BRANCH.md`).
+
 ## Decisions from the owner (resolved questions)
 
 | # | Topic | Decision | Effect |
 |---|---|---|---|
 | Q1 | Catalog currency | **Currency per product** (USD or LBP) | `products.currency`. Cart converts to LBP at the current rate. |
 | Q2 | Printer | **USB, English/ASCII only** | Server prints raw ESC/POS via the Windows spooler. Receipts use a per-product English `receipt_name`. Browser print is the fallback. |
-| Q3 | Hardware | **1 till, server on the same PC** | Windows service owning a local SQLite file. No LAN/TLS setup. Offline outbox is a safety net (Should). One open register session per till. |
-| DB | Database | **SQLite** instead of PostgreSQL (owner agreed, 2026-10-19) | One till makes a server database unnecessary. Simpler install, backup and tests. See docs/02 A2. |
+| Q3 | Hardware | **1 till, server on the same PC** | Windows service owning a local SQLite file. No LAN/TLS setup. Offline outbox is a safety net (Should). One open register session per till. *Superseded 2026-12-03: a branch now has one or more tills, each with its own register, and may belong to a chain with a cloud HQ (CLAUDE.md rule 16, docs/04 §1, docs/11). One till on one PC is still a valid setup for a shop alone. The offline outbox became the sale in doubt on the till's disk, and a till stops selling while the branch server is away (docs/14).* |
+| DB | Database | **SQLite** instead of PostgreSQL (owner agreed, 2026-10-19) | One till makes a server database unnecessary. *(Several tills and HQ were later built on SQLite too: docs/02 A2 note.)* Simpler install, backup and tests. See docs/02 A2. |
 | Q4 / R3 | Credit | **Real.** Partial payment or pay later, **registered customers only**. **No credit limit** | Statuses `paid / partial / unpaid`. Customer balance, account payments, receivables report. Walk-In blocked. |
 | Q5 | Tax | **Prices are tax-inclusive** | No tax code, column or receipt line. |
-| Q6 / R1 | Payment methods | **Cash, Whish Money, OMT**, no third-party integration. Wallets are tracked in **both USD and LBP** (confirmed) | Payments recorded per method × currency. Opening balances set by the cashier at open. Closing shows expected vs counted for all six balances. |
+| Q6 / R1 | Payment methods | **Cash, Whish Money, OMT**, no third-party integration. Wallets are tracked in **both USD and LBP** (confirmed) | Payments recorded per method × currency. Opening balances set by the cashier at open. Closing shows expected vs counted for all six balances. *Superseded 2026-11-25 (docs/13, CLAUDE.md rule 14): cash belongs to each till (two buckets at open and close); Whish and OMT belong to the branch, kept as a ledger and counted by a manager on the Wallets page.* |
 | R5 | Arabic on receipts | **Transliterate** automatically to Latin, editable by hand | `receipt_name` generated on save and by the ETL. A manual edit is never overwritten. |
 | Q7 | Duplicate barcodes | **Leave for the end** | Imported as-is, non-unique index, picker handles duplicates. Clean-up and unique index in M7. |
 | Q8 | Register columns | `D*` = Dollar, `L*` = Lebanese pound | Confirmed mapping in the ETL. |
@@ -71,7 +73,7 @@ No other questions block work.
 - [x] Open/close register screens with all balances (the close screen shows expected vs counted per bucket)
 - [x] Customer accounts screen (every customer, add / edit / delete) and Debts screen (who owes: balance, receive payment)
 - [x] Receipt printing: spooler → USB printer (ASCII), browser fallback (drawer pulse not yet wired: needs the printer model, R4)
-- [x] Product cache + outbox (Should): offline sales queue and sync exactly once
+- [x] Product cache + outbox (Should): offline sales queue and sync exactly once. *Superseded 2026-11-27 (docs/14): no offline queue; the till stops selling while the branch server is away, and the one sale in doubt is kept on the till PC's disk.*
 - [x] Low-stock list from the menu and the header badge
 - **Exit:** `till/tests/e2e/checkout.spec.ts` green (13 tests, 1366×768). **Still open:** hardware checklist on the real scanner and printer.
 - **Done after M5:** the interface refresh (`docs/05-ui-mockups.md` §0): new header (Menu, status chips, settings gear for everyone (a Settings page with a side menu: Appearance for all, shop / rate / users / backups for the admin), account menu with change password / switch cashier / sign out), grouped icon menu in a drawer, shared tokens and self-hosted IBM Plex fonts, icons on the main actions and page titles, phone / tablet / wide layouts checked on screenshots, and the screens other than the till loaded on demand (first download 443 kB to 340 kB).
@@ -97,7 +99,7 @@ No other questions block work.
 ### M5 · Reporting and hardening (≈ 1.5 weeks)
 - [x] Dashboard (Menu → Dashboard: net of returns, profit, by the hour, best sellers, what is owed each way) and Reports (Menu → Reports: sales by day / cashier / category, products with margin, customers who owe, owed to suppliers, closed registers with each Z-report), each with a spreadsheet download
 - [x] Load test (`npm run test:load`, `docs/09-load-test.md`): a sale takes about 25 ms (p95) at 10 a second against a 150 ms target; no failure in any scenario; 400 duplicate submissions record exactly 40 sales; 9 money invariants hold after 5,000 sales; a heavy report delays a sale by at most ~0.1 s. Indexes tuned (migration 0004: three listings that scanned a whole table) with a query-plan test. **Run on a fast dev machine, not the shop PC: run it on the real till PC before the first real day**
-- [ ] Heavy reports on a worker thread: only if the all-history product report ever takes more than ~0.5 s (`docs/09-load-test.md` §6)
+- [x] Heavy reports on a worker thread (built later, `docs/09-load-test.md` §6; originally: only if the all-history product report ever takes more than ~0.5 s)
 - [x] Backups: daily online copy, verified, optionally encrypted (AES-256-GCM), written to a main folder and a second place, newest 30 kept, catches up after a missed night; Backups page (admin), "Backup overdue" chip for managers, `npm run backup`, `npm run restore`. Restore drill run as separate command-line processes (`branch-server/tests/db/backup-cli.test.ts`); steps in `docs/07-operations.md`
 - [x] The API serves the built web app (`WEB_DIST`), checked in a real production-mode start; `npm run build`
 - [x] Windows install script (`branch-server/scripts/windows/install-service.ps1`: startup task as SYSTEM, restarts on failure, `-DryRun`, `-Uninstall`). **Dry run and parsing tested only; the install itself has not been run on a real till PC**
@@ -123,12 +125,12 @@ No other questions block work.
 
 | Risk | Mitigation |
 |---|---|
-| Single PC (till = server) fails | UPS, nightly backups to two places, tested restore, spare PC |
+| Single PC (till = server) fails, or a branch's server PC | UPS, nightly backups to two places, tested restore, spare PC |
 | Legacy stock numbers are wrong, so the first low-stock list is noisy | Thresholds start empty (no alerts) and the owner opts products in. Selling is never blocked |
 | Wallet balances drift (manual bookkeeping) | Variance at every close. Cashier counts each balance |
 | Machine transliteration reads oddly for some names | Editable `receipt_name`, review report from the ETL |
 | Dirty legacy data | The ETL reports and never silently fixes. Owner reviews the report |
-| Scope creep (loyalty, e-commerce, multi-store, wallet APIs) | Not in M1–M7. Capture in a backlog |
+| Scope creep (loyalty, e-commerce, multi-store, wallet APIs) | Not in M1–M7. Capture in a backlog. *Multi-store and e-commerce were later taken on as their own plan, `docs/PLAN-MULTI-BRANCH.md`; loyalty and wallet APIs are still out.* |
 
 ## Definition of done (per feature)
 

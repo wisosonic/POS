@@ -2,7 +2,9 @@
 
 A review of the whole system as it stands at the end of M5, done by reading the code, running probes against the running server, and turning every check that can be automated into a test so it cannot quietly stop being true. It is a review by the people who built it. **It is not a penetration test by an outside party**, and section 4 lists what it did not cover.
 
-The threat model is a single shop PC: the server listens on this PC only, one browser uses it, the people who can reach it are the shop's staff, and the data worth protecting is sales, customer balances, and staff passwords.
+*Note 2026-12-03: this review was written at M5, for one shop PC, and its probes are still tests. The system is now a chain (several tills per branch, branch servers, an internet-facing HQ and an online shop), which has its own checks: `branch-server/tests/integration/security.test.ts` (every route needs a sign-in), `cloud-hq/tests/hq.test.ts` (HQ's open doors and tokens), `marketplace/tests/security.test.ts` (the shop's seven open doors), the till program's Host and Origin checks, and the sign-up puzzle. They are in `CLAUDE.md` and `docs/12`, `docs/17`, `docs/22`; they have not had an outside review either.*
+
+The threat model of the original review is a single shop PC: the server listens on this PC only, one browser uses it, the people who can reach it are the shop's staff, and the data worth protecting is sales, customer balances, and staff passwords.
 
 ## 1. What was found and fixed
 

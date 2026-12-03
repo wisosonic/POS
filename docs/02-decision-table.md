@@ -3,6 +3,8 @@
 Two parts: **A** technology decisions (weighted matrix), **B** checkout business rules (condition → action table).
 Weights: 1 (nice) → 5 (critical). Scores: 1 (poor) → 5 (excellent). Scores are judgment calls. Change them if your context differs.
 
+**Status note, 2026-12-03:** this table records what was decided when the system was one till on one PC (Darwish Market, 2026-10). The system has since become a chain system: several tills per branch, a branch server per branch, a cloud HQ and sync (`docs/11-multi-branch.md`, `docs/12-sync-and-hq.md`). A decision that is now superseded carries a dated note; the decision itself is left as it was made. SQLite still stands: one file per branch server and one for HQ.
+
 ## A. Technology decisions
 
 ### A1. Backend framework (weight in brackets)
@@ -28,7 +30,7 @@ Weights: 1 (nice) → 5 (critical). Scores: 1 (poor) → 5 (excellent). Scores a
 | Cost and install effort on one shop PC [4] | 3 | 2 (Express: 10 GB cap) | 5 |
 | Node tooling [3] | 5 | 3 | 5 |
 | Migration effort from the current dump [3] | 3 | 5 | 3 |
-| Concurrent multi-terminal [2] (one till) | 5 | 5 | 2 |
+| Concurrent multi-terminal [2] (one till at the time) | 5 | 5 | 2 |
 | Backup and restore simplicity [3] | 3 | 3 | 5 |
 | **Weighted total** | 80 | 76 | **88** |
 
@@ -41,6 +43,8 @@ How SQLite is used safely:
 - "Never edit history" is enforced by triggers, so the database refuses edits even if application code has a bug.
 
 Trade-off accepted: a second till or cloud sync later means moving to PostgreSQL.
+
+*Superseded 2026-12-03: several tills per branch and sync to HQ were built on SQLite after all. A branch server has one writer (its own process) and the tills are clients of it; HQ is a second server with its own SQLite file and branches sync to it over HTTP (docs/11, docs/12). The database layer is an adapter (`branch-server/core`, docs/11 §4) so PostgreSQL stays possible later.*
 
 ### A3. Architecture style
 
@@ -55,13 +59,13 @@ Trade-off accepted: a second till or cloud sync later means moving to PostgreSQL
 | Concern | Decision | Why / alternative rejected |
 |---|---|---|
 | Front end | React 19 + Vite + TypeScript, TanStack Query, Zustand, Tailwind | Required React. Vite is faster than CRA, which the legacy app used. |
-| Realtime | **Server-Sent Events** for dashboard pushes | One-way is all that's needed. Low priority: one till, so it mainly serves a manager's phone or second screen on the LAN. |
+| Realtime | **Server-Sent Events** for dashboard pushes | One-way is all that's needed. Low priority: one till, so it mainly serves a manager's phone or second screen on the LAN. *Superseded 2026-11-27: there is no live stream any more; tills ask `GET /ping` every few seconds (docs/14, docs/04 §4.3).* |
 | Barcode input | **Keyboard-wedge (HID) scanners** via a global key-buffer, no driver | 99% of retail scanners. Camera scanning (BarcodeDetector/ZXing) as a phone fallback. |
-| Receipt printing | **USB ESC/POS printer, English/ASCII only.** The API server runs on the till PC, so it sends raw ESC/POS bytes to the printer through the Windows print spooler (printer installed with its driver, shared as a local queue). Fallback: 80 mm browser print (`window.print`). | Decided with the owner (Q2): USB printer, no Arabic code page. Avoids WebUSB and a separate print agent. Non-ASCII characters print as `?`, so products get a `receipt_name` (English) used on receipts. |
+| Receipt printing | **USB ESC/POS printer, English/ASCII only.** The API server runs on the till PC, so it sends raw ESC/POS bytes to the printer through the Windows print spooler (printer installed with its driver, shared as a local queue). Fallback: 80 mm browser print (`window.print`). | Decided with the owner (Q2): USB printer, no Arabic code page. Avoids WebUSB and a separate print agent. *Superseded 2026-12-03 for a till whose printer is on another PC than the server: that till runs a print agent (`till/agent`, docs/06 "Print agent", docs/19). The server-prints-to-its-own-USB-printer path stays for the till next to it.* Non-ASCII characters print as `?`, so products get a `receipt_name` (English) used on receipts. |
 | Offline | **A till stops selling while the branch server is unreachable** (decided 2026-11-27, `docs/14`): the till's own server pings the branch server every 3 s; two misses in a row stop selling (banner, PAY, F9 and Complete off, the cart kept) and the first good answer starts it again by itself. **A sale that was already in flight when the link dropped** is written to a journal on the till PC's disk before it is sent and sent again with the same key until the server answers (docs/14 §4.3, built); no new sale is taken meanwhile. There is no offline queue. (US-10). A service worker keeps a copy of the app (files named by content) and of viewed product pictures, so the app opens with the server down; it never answers `/api`, and signing in still needs the server. |
 | Auth | Argon2id, JWT access (15 min) + rotating refresh cookie, PIN quick-switch per user | Fixes plaintext passwords. |
 | Cache/queue | **None** | Not needed at this scale. |
-| Hosting | **One Windows PC at the till** runs the API (as a Windows service) with its SQLite file and serves the web app on `localhost`. Nightly backup of the database file to an external drive plus an offsite copy | Decided with the owner (Q3): 1 till, server on the same PC. No database server to install. A UPS is strongly advised, because there is a single point of failure. |
+| Hosting | **One Windows PC at the till** runs the API (as a Windows service) with its SQLite file and serves the web app on `localhost`. Nightly backup of the database file to an external drive plus an offsite copy | Decided with the owner (Q3): 1 till, server on the same PC. No database server to install. A UPS is strongly advised, because there is a single point of failure. *Superseded 2026-12-03 for a chain: each branch has a Windows PC running its branch server, tills are browsers on that PC or others (each with its own till program), and a cloud HQ sits above the branches (docs/04 §1). One till on one PC is still a valid setup for a shop alone.* |
 | Payment methods | **Cash, Whish Money, OMT.** Recorded only, with **no third-party integration** (Q6). Each (method × currency) is a balance "bucket" tracked per register session | A `payment_methods` table keeps the list configurable. Wallet buckets are bookkeeping: opening balance set by the cashier at open, expected balance computed, counted balance entered at close. |
 | Tax / VAT | **None calculated.** Selling prices are tax-inclusive (Q5) | No tax column, tax setting or receipt line. |
 | Credit | Registered customers only. Balance per customer. See rules in part B | Q4. |

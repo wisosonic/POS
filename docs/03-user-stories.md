@@ -1,9 +1,11 @@
 # 03 · User Stories
 
-Decisions applied: one till and one PC (Q3), USB English-only printer (Q2), tax-inclusive prices (Q5), credit for registered customers (Q4), Cash/Whish/OMT recorded without integration (Q6).
+Decisions applied: one till and one PC (Q3, the first setup; superseded 2026-12-03: a branch now has one or more tills, one register each, and can belong to a chain, see `docs/04-architecture.md` §1; one till on one PC is still a valid setup for a single shop), USB English-only printer (Q2), tax-inclusive prices (Q5), credit for registered customers (Q4), Cash/Whish/OMT recorded without integration (Q6).
 
 Personas: **Cashier** (Sales role), **Manager/Owner** (Admin role), **Stock clerk** (Admin or a scoped role), **Customer** (indirect).
 Priority: **M** must-have for go-live, **S** should, **C** could. IDs are referenced by tests (`tests/` use `US-xx` in test names).
+
+The stories below are the till and the branch server. The chain parts have their own design docs and test names instead of `US-xx` lines: HQ, sync and shared catalog (`docs/11`, `docs/12`), stock transfers and customers across branches (`docs/15`), HR, attendance and payroll (`docs/16`), the HQ screen (`docs/18`), the online shop and drivers (`docs/22`). A story that says "the till" means any till of the branch.
 
 ## Epic 1 · Checkout
 

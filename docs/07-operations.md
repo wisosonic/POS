@@ -1,20 +1,20 @@
-# 07 · Running the shop PC
+# 07 · Running a branch: the server PC and the tills
 
-> **To install, use the step-by-step manuals in [`docs/manuals/`](manuals/README.md)** (HQ, branch server, till, machine specifications, opening-day checklist). They are newer than this page: the commands below that say `apps\api` come from before the project folders were split (`cd branch-server` today), and the install of a branch server no longer needs the till folder next to it. This page stays as the reference for how things work.
+> **To install, use the step-by-step manuals in [`docs/manuals/`](manuals/README.md)** (HQ, branch server, till, machine specifications, opening-day checklist). They are newer than this page (the commands below use the project folders as they are today, `cd branch-server`), and the install of a branch server no longer needs the till folder next to it. This page stays as the reference for how things work.
 
-How the POS is installed, started, backed up and restored on the till PC. Written for the person who looks after the PC, not for a developer. Everything here was run for real in tests except the Windows install itself (see "What has not been run on a real till PC").
+How a branch is installed, started, backed up and restored: the branch server PC, each till PC, and (briefly) the link to HQ. It was first written for one till on one PC, which is still a valid setup for a shop that is not in a chain; the sections say what changes with more tills. Written for the person who looks after the PC, not for a developer. Everything here was run for real in tests except the Windows install itself (see "What has not been run on a real till PC").
 
 ## 1. What runs where
 
-In the simplest shop one Windows PC at the till runs everything:
+A **branch** is one branch server and one or more tills (docs/04 §1). Three kinds of machine can be involved, and in a small shop one PC is the first two:
 
-- the **server** (one program) owns the database file and also serves the web app,
-- the **browser** on the same PC opens `http://localhost:3000`,
-- the **USB receipt printer** is installed in Windows as an ordinary local printer.
+- the **branch server PC** (Windows): runs the server, one program that owns the database file and the pictures, and does the nightly backup. Only this program writes the file. If the branch is connected, it also sends the branch's facts to HQ and takes HQ's catalog, prices and rate (docs/12). It listens on `127.0.0.1` only until you set `HOST` and `ALLOWED_HOSTS` (see "A tablet or second PC").
+- each **till PC**: runs the **till program** (`till/`, port 8080), which serves the till screens to the browser and passes the calls to the branch server. It keeps the one sale in doubt and a copy of the items on its own disk, and it stops selling while the branch server is away (docs/14). The **browser** opens `http://localhost:8080` here. The **USB receipt printer**, cash drawer and scanner are plugged into this PC and set on its Settings > Hardware page.
+- the **HQ server** (in the cloud): not on any shop PC. Whoever installs the chain looks after it (docs/17, `docs/manuals/02-hq-installation.md`).
 
-Nothing is reachable from outside the PC (the server listens on `127.0.0.1` only).
+**The simplest shop (one till, not part of a chain):** one Windows PC runs the branch server and the till program, with the browser and the printer on the same PC. This is how the first shop ran and it still works; "First install" below describes it (the browser can open the server directly on `http://localhost:3000`).
 
-With **more than one till** the server stays on one PC and the other tills are browsers on other PCs or tablets: see "A tablet or second PC" (HTTPS is needed), then add each till under Menu > Settings > Tills so that it has its own register. A till whose printer is on a different PC than the server needs a **print agent** (below).
+With **more than one till** the branch server stays on one PC and the other tills are browsers on other PCs or tablets, each with its own till program: see "The till's own server" and "A tablet or second PC" (HTTPS is needed), then add each till under Menu > Settings > Tills so that it has its own register. A till whose printer is on a different PC than the server needs a **print agent** (below). To join the branch to a chain, an admin uses **Settings > HQ link** with a one-time code from HQ (docs/17, `docs/manuals/03-branch-server-installation.md`).
 
 ## 2. First install
 
@@ -34,7 +34,7 @@ Needs: Windows 10 or 11, **Node.js 22 or newer installed for all users**, and th
    Add `-DryRun` first to see what it will do without changing anything.
 4. Create the first admin account:
    ```
-   cd apps\api
+   cd branch-server
    set DATABASE_PATH=C:\POS\pos.db
    npm run create-admin -- admin "a-long-password"
    ```
@@ -43,7 +43,7 @@ Needs: Windows 10 or 11, **Node.js 22 or newer installed for all users**, and th
    `"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --kiosk http://localhost:3000 --edge-kiosk-type=fullscreen`
    in the Startup folder (`Win+R`, `shell:startup`).
 
-The install makes a Windows scheduled task called **Darwish POS**. It starts when Windows starts (before anyone signs in) and a small launcher starts the server again, a few seconds later, whenever it stops. Settings live in `C:\POS\service.env` (readable only by administrators: it holds the login secret and the backup passphrase). To change a setting, edit that file and restart the PC (or `Stop-ScheduledTask` then `Start-ScheduledTask` on `Darwish POS`). Logs are in `C:\POS\logs\`.
+The install makes a Windows scheduled task called **Darwish POS** (the name the script uses, whichever customer it is installed for). It starts when Windows starts (before anyone signs in) and a small launcher starts the server again, a few seconds later, whenever it stops. Settings live in `C:\POS\service.env` (readable only by administrators: it holds the login secret and the backup passphrase). To change a setting, edit that file and restart the PC (or `Stop-ScheduledTask` then `Start-ScheduledTask` on `Darwish POS`). Logs are in `C:\POS\logs\`.
 
 To remove it: `install-service.ps1 -Uninstall`. Your data and backups are left alone.
 
@@ -129,7 +129,9 @@ Every sale uses the rate in force when it is made, and old sales keep theirs for
 
 ### The first day
 
-Bring the old data over with the importer (`docs/01-data-analysis.md`; the whole procedure, with a rehearsal that must pass first, is `docs/10-cutover.md`), set passwords for the imported users (**Menu → Users**, admin only: add people, give a first password that they must replace on first sign-in, set or remove a cashier's PIN, switch someone off), set the printer and the exchange rate (above), and close the imported open register before the first real day. See the owner-review list in `docs/plan.md`.
+A fresh customer (no legacy data) skips the importer: import the product CSV at HQ (or at the branch if it is not connected), then add the users and open the register with the opening cash. The paragraph below is the Darwish cut-over.
+
+**Darwish Market only:** bring the old data over with the importer (`docs/01-data-analysis.md`; the whole procedure, with a rehearsal that must pass first, is `docs/10-cutover.md`), set passwords for the imported users (**Menu → Users**, admin only: add people, give a first password that they must replace on first sign-in, set or remove a cashier's PIN, switch someone off), set the printer and the exchange rate (above), and close the imported open register before the first real day. See the owner-review list in `docs/plan.md`.
 
 ### Product pictures
 
@@ -174,7 +176,7 @@ If the second copy cannot be written (drive missing), the backup in the main fol
 
 **Make one by hand** (safe while the shop is open):
 ```
-cd apps\api
+cd branch-server
 npm run backup -- --to E:\POS-backups
 ```
 
@@ -187,7 +189,7 @@ On a second PC (or the same one, into a different file) with the project install
 1. Copy a backup file (`pos-YYYYMMDD-HHMMSS.db.enc`) to that PC.
 2. Set the passphrase and restore into a **new** file:
    ```
-   cd apps\api
+   cd branch-server
    set BACKUP_PASSPHRASE=the passphrase from the paper
    npm run restore -- --from D:\copy\pos-20261020-020000.db.enc --db D:\drill\pos.db
    ```
@@ -197,7 +199,7 @@ The restore also puts back the product pictures: it takes the `uploads` folder t
 
 **From the screen:** Settings → Backups lists the backups; **Restore** on a file (after a confirmation) checks it, backs up the data as it is now, stops the server, and the launcher (the Darwish POS task, `scripts\runner.bat` or `npm run dev`) starts it again with the backup in place. The old database file is kept as `pos.db.before-restore-<time>`. Without `BACKUP_DIR`, a test run (not production) keeps its backups in the `backups` folder of the project.
 
-**A real disaster** (the till PC died): install on the new PC as in section 2, **stop the Darwish POS task**, then restore into `C:\POS\pos.db` with `--force`, start the task again, and check a recent sale before opening the shop.
+**A real disaster** (the branch server PC died): install on the new PC as in section 2, **stop the Darwish POS task**, then restore into `C:\POS\pos.db` with `--force`, start the task again, and check a recent sale before opening the shop.
 
 What restore guarantees:
 

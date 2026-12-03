@@ -21,9 +21,9 @@ The mockups below were the starting point. This section says what the interface 
 
 **Deleting a sale for good.** On a receipt (Sales → Open), a sale that is cancelled, or that has had items taken back, has a **Delete for good…** button (an ordinary sale does not: cancel it or take items back first). The window says what will change, asks **Why?** and wants the word **DELETE** typed. For a cashier it then asks for a manager's name and password (the same approval used to cancel a sale, for this one sale); a manager or admin is not asked. The sale disappears from the list and from every report, the stock goes back, and the register's figures are recomputed; the audit log keeps a note.
 
-**The Settings page** (`/settings`, from the gear). A side menu on the left (a row of links on a phone) and the chosen section on the right. **Appearance** is for everyone: colours (like this computer / light / dark) and the size of the letters (small, normal, large, extra large) with a preview and "Back to the usual look". The choice is saved in this browser (`localStorage`, `pos.appearance`) and applied before the first screen is drawn, so nothing flashes. **Shop and receipts, Exchange rate, Users, Backups** are admin only. **Backups** shows when the last backup was made and how big it is, a **Back up now** button, and the list of backup files with a **Restore** button on each. Restore opens a confirmation (what will be lost, a tick box "I understand"); after it the page says "Restoring…", waits for the server to come back and reloads (others are sent to Appearance). The old addresses `/rate`, `/users`, `/backups` still lead to the new ones. To add a section, add it to `SETTINGS_NAV` in `lib/nav.ts` and a route under `/settings` in `App.tsx`; colours come from the tokens in `styles.css` and sizes are in rem, so both follow the choice.
+**The Settings page** (`/settings`, from the gear). A side menu on the left (a row of links on a phone) and the chosen section on the right. **Appearance** is for everyone: colours (like this computer / light / dark) and the size of the letters (small, normal, large, extra large) with a preview and "Back to the usual look". The choice is saved in this browser (`localStorage`, `pos.appearance`) and applied before the first screen is drawn, so nothing flashes. **Shop and receipts, Exchange rate, Users, Tills, Branch server, HQ link, Hardware, Backups** are admin only (Tills enrols each till of the branch; Branch server is the address of the branch server a till PC talks to; HQ link connects the branch to HQ; Hardware sets this PC's printer, drawer and scanner; docs/14, docs/19, docs/12). At a branch connected to HQ, the pages whose data HQ owns (the lists, products, rate) say "Managed at HQ" instead of offering buttons. **Backups** shows when the last backup was made and how big it is, a **Back up now** button, and the list of backup files with a **Restore** button on each. Restore opens a confirmation (what will be lost, a tick box "I understand"); after it the page says "Restoring…", waits for the server to come back and reloads (others are sent to Appearance). The old addresses `/rate`, `/users`, `/backups` still lead to the new ones. To add a section, add it to `SETTINGS_NAV` in `lib/nav.ts` and a route under `/settings` in `App.tsx`; colours come from the tokens in `styles.css` and sizes are in rem, so both follow the choice.
 
-**The menu** is a panel that slides in from the left, on every screen size (a native `<dialog>`, so focus stays inside and Escape closes it). It is grouped Till / Shop / Money, every place has an icon, the current page is highlighted, and a person sees only what their role allows (`till/web/src/lib/nav.ts`, tested in `till/web/tests/nav.test.ts`). Cashier: Checkout, Sales, Returns, Customer accounts, Debts, Low stock, Close register. Manager adds Dashboard, Products, Lists, Duplicate barcodes, Purchases, Stocktake, Reports, Expenses, Services, Cash in and out.
+**The menu** is a panel that slides in from the left, on every screen size (a native `<dialog>`, so focus stays inside and Escape closes it). It is grouped Till / Shop / Money, every place has an icon, the current page is highlighted, and a person sees only what their role allows (`till/web/src/lib/nav.ts`, tested in `till/web/tests/nav.test.ts`). Cashier: Checkout, Sales, Returns, Customer accounts, Debts, Low stock, Attendance, Close register. Manager adds Dashboard, Tills activity, Products, Lists, Duplicate barcodes, Purchases, Transfers, Online orders, Stocktake, Reports, Expenses, Services, Cash in and out, Wallets. (Purchases are HQ's at a connected branch; Transfers and Online orders are for a branch that is connected to HQ.)
 
 **Look:** warm paper background, white cards with soft corners, teal for the one main action on a screen, IBM Plex Sans (with Arabic) served by the app itself, tabular figures for money, tokens for colour, spacing (4, 8, 12, 16, 24, 32 px), small corner radii (6 px for buttons, fields and chips, 8 px for cards and dialogs) and type in `till/web/src/styles.css`; dark mode redefines the colour tokens. Icons are one small set drawn in `components/Icon.tsx` (nothing is downloaded); an icon always sits next to a word, or the button has an `aria-label`.
 
@@ -137,20 +137,18 @@ Account balance                   35,000
 ## 5. Register open / close
 
 ```
-OPEN REGISTER  (one till)                CLOSE REGISTER
- Opening balances        USD     LBP      Balance        Expected     Counted    Variance
+OPEN REGISTER  (this till)               CLOSE REGISTER  (this till)
+ Opening cash            USD     LBP      Cash           Expected     Counted    Variance
  Cash                  [  70] [3,225,000] Cash USD          182.50   [ 182.50 ]      0.00
- Whish Money           [  10] [  500,000] Cash LBP     4,870,000 [4,860,000 ]  −10,000 ⚠
- OMT                   [  20] [1,000,000] Whish USD          10.00   [  10.00 ]      0.00
- (pre-filled from last close)             Whish LBP       575,000   [ 575,000 ]      0
- [ Open ]                                 OMT USD            20.00   [  20.00 ]      0.00
-                                          OMT LBP       1,200,000 [1,200,000 ]      0
-                                          Sales 80 · Customer payments 3 · Refunds 1
-                                          Movements: cash → OMT 200,000
-                                          [ Print Z-report ]   [ Close ]
+ (pre-filled from what this till            Cash LBP     4,870,000 [4,860,000 ]  −10,000 ⚠
+  counted at its last close)               Sales 80 · Customer payments 3 · Refunds 1
+ [ Open ]                                  Movements: cash out 200,000
+                                           [ Print Z-report ]   [ Close ]
+ Whish Money and OMT are not on this screen: they belong to the branch and are counted by a
+ manager on the Wallets page (Money menu). A cashier sees no "Expected" while the shop counts blind.
 ```
 
-Opening and closing are per method **and** currency, because wallets and cash each hold USD and LBP. Whish and OMT balances are bookkeeping. Nothing is read from those services.
+Each till has its own register: opening and closing are the till's **cash**, in USD and LBP (`docs/13-branch-wallets.md`). Whish and OMT belong to the branch, kept as a ledger and counted by a manager on the Wallets page; they are bookkeeping and nothing is read from those services. The sketch above is of the original one-till screen, redrawn 2026-12-03 for the per-till cash rule.
 
 ## 6. Manager screens
 

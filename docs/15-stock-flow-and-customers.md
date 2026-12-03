@@ -1,6 +1,6 @@
 # Stock flow, central buying and shared customers (P5)
 
-Design written 2026-11-27, before any code of P5. The owner's decisions are in `docs/QUESTIONS.md` #22 to #32; the phase in `docs/PLAN-MULTI-BRANCH.md`; the sync machinery it builds on in `docs/12-sync-and-hq.md`. **Read this before touching stock transfers, purchasing or customers at a connected branch, and update it when something here changes.**
+Design written 2026-11-27, before any code of P5; **P5 is built and tested since (2026-11-28, `docs/PLAN-MULTI-BRANCH.md`): branch kinds, shipments and receipts, requests and routing, central purchasing, customers by phone, paying across branches, the central stock view.** The owner's decisions are in `docs/QUESTIONS.md` #22 to #32; the phase in `docs/PLAN-MULTI-BRANCH.md`; the sync machinery it builds on in `docs/12-sync-and-hq.md`. **Read this before touching stock transfers, purchasing or customers at a connected branch, and update it when something here changes.**
 
 ## 1. What the chain looks like
 
