@@ -944,4 +944,20 @@ export const AR: Record<string, string> = {
   'Go to the overview': 'الذهاب إلى النظرة العامة',
   'This HQ has no accounts yet. Open the first-run page on the HQ machine to set it up.':
     'ليس لهذا المركز الرئيسي حسابات بعد. افتح صفحة الإعداد الأول على جهاز المركز الرئيسي لإعداده.',
+
+  // ---- replacing a lost branch server (docs/24)
+  'Replace server…': 'استبدال الخادم…',
+  'The server could not be replaced.': 'تعذّر استبدال الخادم.',
+  'Replacement code for {name}': 'رمز الاستبدال لـ {name}',
+  'Replace the server of {name}? Its old server stops working at once. The new server must be a fresh install: it connects with the code you are about to see and gets this branch’s sales, stock and registers back from HQ. The shop’s accounts, tills and settings are not at HQ and have to be set up again there.':
+    'استبدال خادم {name}؟ يتوقف خادمه القديم فوراً. يجب أن يكون الخادم الجديد تثبيتاً جديداً: يتصل بالرمز الذي ستراه الآن ويستعيد من المركز الرئيسي مبيعات هذا الفرع ومخزونه وصناديقه. أما حسابات المتجر وصناديقه وإعداداته فليست في المركز الرئيسي ويجب إعدادها من جديد هناك.',
+  'Type it on the NEW server (Settings → HQ link, “I have a one-time code from HQ”). The new server must be a fresh install: it takes this branch’s history back from HQ and records nothing until that has finished. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.':
+    'اكتبه على الخادم الجديد (الإعدادات ← الربط بالمركز الرئيسي، «لديّ رمز لمرة واحدة من المركز الرئيسي»). يجب أن يكون الخادم الجديد تثبيتاً جديداً: يستعيد تاريخ هذا الفرع من المركز الرئيسي ولا يسجّل شيئاً إلى أن ينتهي ذلك. يعمل مرة واحدة فقط، حتى {date}. يحتفظ المركز بنسخة مُشفَّرة فقط، فدوّنه الآن: لا يمكن إظهاره مرة أخرى.',
+  'refused: not the server HQ knows': 'مرفوض: ليس الخادم الذي يعرفه المركز',
+  'waiting for the new server': 'بانتظار الخادم الجديد',
+  'restoring its history…': 'جارٍ استعادة تاريخه…',
+  'HQ does not recognise this branch’s server as the one it used before, so it takes nothing from it (that would overwrite the branch’s history). On the Branches page, replace its server, then install a fresh one.':
+    'لا يتعرّف المركز الرئيسي على خادم هذا الفرع بوصفه الخادم الذي استخدمه من قبل، فلا يأخذ منه شيئاً (فذلك سيمحو تاريخ الفرع). في صفحة الفروع استبدل خادمه ثم ثبّت خادماً جديداً.',
+  'This branch’s history is being put back from HQ onto a new server. Nothing is taken from it until that has finished.':
+    'يجري إرجاع تاريخ هذا الفرع من المركز الرئيسي إلى خادم جديد. لا يؤخذ منه شيء إلى أن ينتهي ذلك.',
 };

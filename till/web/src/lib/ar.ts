@@ -908,4 +908,21 @@ export const AR: Record<string, string> = {
   'Go to the till': 'الذهاب إلى الصندوق',
   'This server has no accounts yet. Open the first-run page on the server PC to set it up.':
     'ليس لهذا الخادم حسابات بعد. افتح صفحة الإعداد الأول على حاسوب الخادم لإعداده.',
+
+  // ---- replacing a lost branch server (docs/24)
+  'HQ does not recognise this server': 'المركز الرئيسي لا يتعرّف على هذا الخادم',
+  'The restore did not finish': 'لم تكتمل الاستعادة',
+  'Restoring this branch’s history from HQ': 'جارٍ استعادة تاريخ هذا الفرع من المركز الرئيسي',
+  'HQ does not recognise this server as the one this branch used before (a different server connected, or an older backup was restored). Nothing is sent to HQ and nothing can be recorded here. An HQ admin has to replace this branch’s server (HQ → Branches → Replace server); a fresh server then gets the history back from HQ.':
+    'لا يتعرّف المركز الرئيسي على هذا الخادم بوصفه الخادم الذي استخدمه هذا الفرع من قبل (اتصل خادم مختلف، أو استُعيدت نسخة احتياطية أقدم). لا يُرسل شيء إلى المركز الرئيسي ولا يمكن تسجيل شيء هنا. على مدير في المركز الرئيسي أن يستبدل خادم هذا الفرع (المركز الرئيسي ← الفروع ← استبدال الخادم)، ثم يستعيد خادم جديد التاريخ من المركز الرئيسي.',
+  'Table {n} of {total}.': 'الجدول {n} من {total}.',
+  'Nothing can be recorded on this server until it has finished. It carries on by itself after a stop.':
+    'لا يمكن تسجيل شيء على هذا الخادم إلى أن تنتهي الاستعادة. وتتابع من تلقاء نفسها بعد أي توقف.',
+  'This server cannot be used for the branch: install a fresh server and ask HQ to replace this branch’s server again.':
+    'لا يمكن استخدام هذا الخادم للفرع: ثبّت خادماً جديداً واطلب من المركز الرئيسي استبدال خادم هذا الفرع من جديد.',
+  'Replacing a lost server? HQ → Branches → Replace server gives the code to type here, on a fresh install: the branch’s history comes back from HQ.':
+    'تستبدل خادماً ضائعاً؟ يعطيك المركز الرئيسي ← الفروع ← استبدال الخادم الرمز الذي تكتبه هنا، على تثبيت جديد: يعود تاريخ الفرع من المركز الرئيسي.',
+  'Nothing can be recorded on this server right now.': 'لا يمكن تسجيل شيء على هذا الخادم الآن.',
+  'Its history is being restored from HQ, or HQ does not recognise this server. Ask the admin to look at Settings → HQ link.':
+    'يجري استعادة تاريخه من المركز الرئيسي، أو أن المركز لا يتعرّف على هذا الخادم. اطلب من المدير النظر في الإعدادات ← الربط بالمركز الرئيسي.',
 };

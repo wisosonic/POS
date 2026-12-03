@@ -256,6 +256,8 @@ As Administrator, in `C:\POS-app\branch-server`: `powershell -ExecutionPolicy By
 | A till says "does not accept this address" | Add the exact address or name that till uses to `ALLOWED_HOSTS` (Part 4, step 1) and restart the task |
 | The shop's tills all stopped | The server PC lost power or is off: switch it on; the task starts it by itself. Nothing already sold is lost |
 | **Backup overdue** | Settings → Backups; is the USB drive plugged in? is the disk full? `api.err.log` |
+| The shop's PC died and this shop is in a chain | **Replace the server from HQ:** install a fresh server (this manual, Parts 1 to 5, the first-run page), then ask HQ's owner to press **Replace server** on this branch (HQ → Branches) and type the code they show at **Settings → HQ link → I have a one-time code from HQ**. The sales, stock, customers and registers come back from HQ; the shop's accounts, tills and settings do not, so add them again. [Manual 8](08-hq-owner-guide.md) has HQ's side |
+| This server says "HQ does not recognise this server" | A different server connected, or an older backup was restored over this branch. It records nothing, on purpose. Ask HQ's owner to replace this branch's server and install a fresh one (the row above) |
 | The admin forgot the password | `npm run create-admin -- admin "a new long password"` (Part 5) |
 | Receipts do not print from the server but do from the browser | The server runs as the SYSTEM account, which can use only printers installed **for all users**: reinstall the printer for all users ([manual 4](04-till-installation.md), Part 5) |
 | HQ shows this shop **silent** | The shop's internet is down or the PC is off. Its tills **keep selling**, and it catches up by itself |

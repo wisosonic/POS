@@ -13,9 +13,11 @@ type Branch = {
   active: boolean;
   connected: boolean;
   enrolPending: boolean;
+  /** null normally; 'needed': HQ refuses a different server; 'pending' and 'running': the history is being put back (docs/24). */
+  restoreState: 'needed' | 'pending' | 'running' | null;
   lastSeenAt: string | null;
 };
-type Issued = { branchName: string; code: string; expiresAt: string };
+type Issued = { branchName: string; code: string; expiresAt: string; replacement?: boolean };
 
 type JoinRequest = {
   id: number;
@@ -229,6 +231,16 @@ export function BranchesPage({ me }: { me: Me }) {
     },
     onError: (e) => setError(e instanceof ApiError ? e.message : t('A new code could not be made.')),
   });
+  // Replacing a branch's server (docs/24): the old server stops at once and the NEW, fresh server gets the branch's history back from HQ with this code.
+  const replace = useMutation({
+    mutationFn: (b: Branch) => post<{ enrolCode: string; expiresAt: string }>(`/branches/${b.id}/replace`).then((r) => ({ b, r })),
+    onSuccess: async ({ b, r }) => {
+      setIssued({ branchName: b.name, code: r.enrolCode, expiresAt: r.expiresAt, replacement: true });
+      setError('');
+      await refresh();
+    },
+    onError: (e) => setError(e instanceof ApiError ? e.message : t('The server could not be replaced.')),
+  });
   const toggle = useMutation({
     mutationFn: (b: Branch) => patch(`/branches/${b.id}`, { active: !b.active }),
     onSuccess: () => refresh(),
@@ -251,13 +263,22 @@ export function BranchesPage({ me }: { me: Me }) {
 
       {issued && (
         <section className="card highlight" data-testid="enrol-code">
-          <h2>{t('One-time code for {name}', { name: issued.branchName })}</h2>
+          <h2>
+            {issued.replacement
+              ? t('Replacement code for {name}', { name: issued.branchName })
+              : t('One-time code for {name}', { name: issued.branchName })}
+          </h2>
           <p className="code">{issued.code}</p>
           <p>
-            {t(
-              'Type it at the branch (Settings → HQ link, “I have a one-time code from HQ”) together with HQ’s address. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.',
-              { date: new Date(issued.expiresAt).toLocaleString() },
-            )}
+            {issued.replacement
+              ? t(
+                  'Type it on the NEW server (Settings → HQ link, “I have a one-time code from HQ”). The new server must be a fresh install: it takes this branch’s history back from HQ and records nothing until that has finished. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.',
+                  { date: new Date(issued.expiresAt).toLocaleString() },
+                )
+              : t(
+                  'Type it at the branch (Settings → HQ link, “I have a one-time code from HQ”) together with HQ’s address. It works once, until {date}. HQ keeps only a scrambled copy, so write it down now: it cannot be shown again.',
+                  { date: new Date(issued.expiresAt).toLocaleString() },
+                )}
           </p>
           <button className="btn" onClick={() => setIssued(null)}>
             {t('I have it')}
@@ -292,6 +313,18 @@ export function BranchesPage({ me }: { me: Me }) {
                     <td>
                       {!b.active ? (
                         <span className="pill bad">{t('closed')}</span>
+                      ) : b.restoreState === 'needed' ? (
+                        <span className="pill bad" data-testid="restore-state">
+                          {t('refused: not the server HQ knows')}
+                        </span>
+                      ) : b.restoreState === 'pending' ? (
+                        <span className="pill warn" data-testid="restore-state">
+                          {t('waiting for the new server')}
+                        </span>
+                      ) : b.restoreState === 'running' ? (
+                        <span className="pill warn" data-testid="restore-state">
+                          {t('restoring its history…')}
+                        </span>
                       ) : b.connected ? (
                         <span className="pill ok">{t('connected')}</span>
                       ) : b.enrolPending ? (
@@ -303,9 +336,29 @@ export function BranchesPage({ me }: { me: Me }) {
                     <td>{b.connected ? ago(b.lastSeenAt) : '—'}</td>
                     {admin && (
                       <td className="actions">
-                        {!b.connected && b.active && (
+                        {!b.connected && b.active && !b.restoreState && (
                           <button className="btn" onClick={() => newCode.mutate(b)} disabled={newCode.isPending}>
                             {t('New code')}
+                          </button>
+                        )}
+                        {b.active && (b.connected || b.restoreState) && (
+                          <button
+                            className="btn ghost"
+                            data-testid="replace-server"
+                            disabled={replace.isPending}
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  t(
+                                    'Replace the server of {name}? Its old server stops working at once. The new server must be a fresh install: it connects with the code you are about to see and gets this branch’s sales, stock and registers back from HQ. The shop’s accounts, tills and settings are not at HQ and have to be set up again there.',
+                                    { name: b.name },
+                                  ),
+                                )
+                              )
+                                replace.mutate(b);
+                            }}
+                          >
+                            {t('Replace server…')}
                           </button>
                         )}
                         <button className="btn ghost" onClick={() => toggle.mutate(b)} disabled={toggle.isPending}>

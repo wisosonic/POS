@@ -168,6 +168,40 @@ describe('encryption', () => {
   });
 });
 
+describe('a database put back from a backup is a new identity (docs/24 §3)', () => {
+  const instanceOf = (path: string) => {
+    const c = new Database(path, { readonly: true });
+    try {
+      return (c.prepare('SELECT instance_id AS id FROM sync_control WHERE id = 1').get() as { id: string | null }).id;
+    } finally {
+      c.close();
+    }
+  };
+
+  it('forgets its identity, so HQ notices it is not the database it knew (the server makes a new id at its next start)', async () => {
+    db.prepare("UPDATE sync_control SET instance_id = 'the-id-of-the-lost-pc-aaaaaaaa' WHERE id = 1").run();
+    const dir = fresh('identity');
+    const made = await createBackup(db, { dir });
+    expect(instanceOf(join(dir, made.file))).toBe('the-id-of-the-lost-pc-aaaaaaaa'); // the backup is a faithful copy
+    const target = join(fresh('identity-target'), 'pos.db');
+    await restoreBackup({ from: join(dir, made.file), to: target });
+    expect(instanceOf(target)).toBeNull();
+    expect(count(target, 'products')).toBe(count(dbPath, 'products')); // and nothing else about it changed
+    db.prepare('UPDATE sync_control SET instance_id = NULL WHERE id = 1').run();
+  });
+
+  it('a backup from before the identity existed restores as it always did', async () => {
+    const old = join(fresh('old-schema'), 'old.db');
+    migrate(old);
+    const raw = new Database(old);
+    raw.exec('ALTER TABLE sync_control DROP COLUMN instance_id'); // an older schema has no such column
+    raw.close();
+    const target = join(fresh('old-target'), 'pos.db');
+    await restoreBackup({ from: old, to: target });
+    expect(existsSync(target)).toBe(true);
+  });
+});
+
 describe('restoring', () => {
   it('will not replace an existing database without being told to', async () => {
     const r = await createBackup(db, { dir: fresh('r1') });

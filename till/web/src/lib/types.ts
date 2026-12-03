@@ -299,6 +299,8 @@ export type PublicSettings = {
   hqOwnsPurchasing?: boolean;
   /** A stock branch is a warehouse with no tills (docs/15 §3). */
   branchKind?: 'sale' | 'stock';
+  /** This branch's history is being restored from HQ, or HQ does not recognise this server: nothing can be recorded (docs/24). */
+  restoring?: boolean;
 };
 
 export type HoldSummary = {

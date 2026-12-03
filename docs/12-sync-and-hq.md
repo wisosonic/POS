@@ -364,3 +364,7 @@ While a request is waiting, declined or failed, the branch refuses to **add a ti
 - Notifying the owner when a request arrives (a number in the menu only; see QUESTIONS #33).
 - The very first admin of a branch server is still made with the command line (`create-admin`), and the first till still enrols through the till's own `/setup` page; the join wizard starts after the admin can sign in.
 - Who creates a branch's staff (cashiers, managers) is not decided by this (QUESTIONS #21): they are still made at the branch.
+
+## 36. Which database is this? Replacing a lost branch (2026-12-03)
+
+HQ stores what a branch sends with an upsert by `(branch_id, id)`, so a database that is not the one HQ has been talking to (a fresh install that took the branch's place, or an older backup put back) would **silently replace** HQ's copy of the old rows as soon as it reused an id. Every branch database therefore has an **instance id** (`sync_control.instance_id`, sent as `X-Branch-Instance` with every call), HQ keeps the first one it hears for a branch, and **refuses the facts, control and status** of a different one that has history to lose (`409 BRANCH_RESTORE_REQUIRED`) until an admin replaces the server; a replaced branch's history is then restored from HQ's mirror, and HQ takes its facts again only when the fingerprints agree. The whole design, what comes back and what cannot, and the limits are in `docs/24-restore-from-hq.md`. The protocol number is unchanged: a branch with older software sends no identity and is not compared.

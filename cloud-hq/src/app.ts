@@ -7,6 +7,7 @@ import type { Queryable } from '@pos/core/adapter';
 import { AppError, errorHandler, notFoundHandler, problem } from '@pos/core/errors';
 import { openDatabase } from '@pos/core/open';
 import {
+  INSTANCE_HEADER,
   MIN_BRANCH_PROTOCOL,
   PROTOCOL_HEADER,
   PROTOCOL_PROBLEM_TEXT,
@@ -19,7 +20,7 @@ import { createSqliteDatabase } from '@pos/core/sqlite';
 import { dirname, join, resolve } from 'node:path';
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import branchRoutes from './modules/branches/routes';
-import { resolveBranch, type Branch } from './modules/branches/service';
+import { resolveBranch, type ResolvedBranch } from './modules/branches/service';
 import syncRoutes from './modules/sync/routes';
 import rateRoutes from './modules/rates/routes';
 import catalogListRoutes from './modules/catalog/routes';
@@ -68,7 +69,7 @@ declare module 'fastify' {
     backups: BackupService;
   }
   interface FastifyRequest {
-    branch: Branch;
+    branch: ResolvedBranch;
     staff: Staff;
   }
 }
@@ -191,7 +192,7 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
   if (options.rateLimit ?? options.production) await app.register(rateLimit, { global: false });
 
   app.decorate('marketLimits', { maxOpenOrders: options.maxOpenOrders ?? 5 });
-  app.decorateRequest('branch', undefined as unknown as Branch);
+  app.decorateRequest('branch', undefined as unknown as ResolvedBranch);
   app.decorateRequest('staff', undefined as unknown as Staff);
   app.decorate('requireStaff', (min: Capability, opts: { allowReset?: boolean } = {}) => async (req: FastifyRequest) => {
     const header = req.headers.authorization;
@@ -214,11 +215,17 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
     const raw = req.headers[BRANCH_HEADER];
     const protocol = readProtocol(req.headers[PROTOCOL_HEADER]);
     const version = req.headers[VERSION_HEADER];
+    const instance = req.headers[INSTANCE_HEADER];
     // Who it is first (an unknown caller learns nothing about versions), then whether we still understand each other (docs/07 §5).
-    req.branch = await resolveBranch(app.database, typeof raw === 'string' && raw ? raw : undefined, {
-      protocol,
-      version: typeof version === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(version) ? version : undefined,
-    });
+    req.branch = await resolveBranch(
+      app.database,
+      typeof raw === 'string' && raw ? raw : undefined,
+      {
+        protocol,
+        version: typeof version === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(version) ? version : undefined,
+      },
+      typeof instance === 'string' ? instance : undefined, // which database this is (docs/24): a different one is refused its facts until an admin replaces the server
+    );
     // A branch that does not say (older software) speaks protocol 1.
     const problem = protocolProblem(protocol ?? 1, { protocol: SYNC_PROTOCOL, min: MIN_BRANCH_PROTOCOL });
     if (problem) throw new AppError(426, problem, PROTOCOL_PROBLEM_TEXT[problem]);

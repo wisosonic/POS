@@ -86,4 +86,4 @@ HQ first, then the branches, one at a time, in a quiet hour: stop the service (`
 
 ## 9. Not built
 
-a push alert (the screen exists: `docs/18`); backups of HQ to a cloud store (copy the folder with the tool the customer already uses); rebuilding a lost branch PC from HQ's copy of its history (HQ holds a mirror of everything a branch recorded, but a tool that puts it back is not built); a script that provisions a branch end to end (today the steps in §3 are done by hand); PostgreSQL (P8).
+a push alert (the screen exists: `docs/18`); backups of HQ to a cloud store (copy the folder with the tool the customer already uses); catching up a branch restored from an OLDER backup (replacing a lost branch server from HQ is built: `docs/24`; the merge of an old backup with HQ's newer days is not); a script that provisions a branch end to end (today the steps in §3 are done by hand); PostgreSQL (P8).

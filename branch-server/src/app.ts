@@ -11,7 +11,7 @@ import authRoutes, { meRoute } from './auth/routes';
 import { loadConfig } from './config';
 import { createSqliteDatabase } from './db/drivers/sqlite';
 import { openDatabase } from './db/open';
-import { errorHandler, notFoundHandler, problem } from './errors';
+import { AppError, errorHandler, notFoundHandler, problem } from './errors';
 import { windowsSpoolerPrinter, type ReceiptPrinter } from './modules/printing/driver';
 import auditRoutes from './modules/audit/routes';
 import { STORED_NAME, mimeOfStored } from './modules/catalog/images';
@@ -40,6 +40,8 @@ import pingRoutes from './modules/ping/routes';
 import { ReportRunner } from './modules/reports/runner';
 import { SyncAgent } from './modules/sync/agent';
 import { checkRequest } from './modules/sync/join';
+import { restoreFromHq } from './modules/sync/restore';
+import { ensureInstanceId } from './modules/sync/service';
 import { assertSaleBranch } from './modules/branch/kind';
 import deliveryRoutes from './modules/deliveries/routes';
 import attendanceRoutes from './modules/attendance/routes';
@@ -201,6 +203,38 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   await app.register(authPlugin, { db, jwtSecret: config.jwtSecret });
   app.decorate('dbPath', resolve(options.databasePath));
   app.decorate('database', createSqliteDatabase(db));
+  // Which database this is (docs/24 §3): made the first time it runs, sent to HQ with every call. A restore tool clears it, so a database put back from a backup
+  // is a NEW identity and HQ will not take its facts until an admin replaces the server.
+  await ensureInstanceId(app.database);
+  // While this branch's history is being restored from HQ (or HQ does not recognise this database) it records NOTHING: a sale made now would take an id HQ
+  // already holds. Only what is listed here still works; every other route that changes something is refused, so a route added later is refused until someone
+  // decides it may stay open (an allow-list, never a deny-list).
+  const RESTORE_OPEN = [
+    '/api/v1/auth',
+    '/api/v1/sync',
+    '/api/v1/setup',
+    '/api/v1/settings',
+    '/api/v1/users',
+    '/api/v1/terminals',
+    '/api/v1/backups',
+    '/api/v1/agent',
+  ];
+  app.addHook('onRequest', async (req) => {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    const path = req.url.split('?')[0]!;
+    if (!path.startsWith('/api/v1/') || RESTORE_OPEN.some((p) => path === p || path.startsWith(p + '/'))) return;
+    const row = await app.database.one<{ s: string | null }>('SELECT restore_state AS s FROM sync_control WHERE id = 1');
+    if (row?.s)
+      throw new AppError(
+        409,
+        'RESTORE_IN_PROGRESS',
+        row.s === 'blocked'
+          ? 'HQ does not recognise this server as the one this branch used before, so it cannot record anything. An HQ admin has to replace this branch’s server (Settings > HQ link says more).'
+          : row.s === 'failed'
+            ? 'The restore of this branch’s history from HQ failed, so this server cannot be used. Install a fresh server and replace this branch again (Settings > HQ link says why).'
+            : 'This branch’s history is being restored from HQ. Nothing can be recorded until that has finished (Settings > HQ link shows how far it is).',
+      );
+  });
   // What changed (docs/14 §3): when a request that changed something succeeds, an event is published; the ping's counters and the sync loop read them.
   // This happens after the answer has gone, so it can never delay or fail a sale.
   const events = new EventBus();
@@ -229,6 +263,11 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
         },
       ),
     fetchImages: (link, signal) => fetchMissingImages(app.database, link, app.uploadsDir, { fetchImpl: options.sync?.fetchImpl, signal }),
+    restore: (link, signal) => restoreFromHq(app.database, link, { fetchImpl: options.sync?.fetchImpl, signal }),
+    markBlocked: async () => {
+      await app.database.run("UPDATE sync_control SET restore_state = 'blocked' WHERE id = 1 AND restore_state IS NULL");
+      events.publish('sync.changed');
+    },
     checkRequest: (signal) =>
       checkRequest(app.database, {
         catalogGate: options.sync?.catalogGate !== false,

@@ -142,7 +142,7 @@ export async function sendStatus(
   try {
     const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/status`, {
       method: 'POST',
-      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }),
+      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }, link.instanceId),
       body: JSON.stringify(report),
       signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(15_000)]),
     });

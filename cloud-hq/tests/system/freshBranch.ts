@@ -26,7 +26,7 @@ export const PASSWORD = 'correct-horse-battery';
 export const api = '/api/v1';
 export const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
-export async function startFreshBranch(): Promise<FreshBranch> {
+export async function startFreshBranch(options: { fetchImpl?: typeof fetch } = {}): Promise<FreshBranch> {
   const dir = mkdtempSync(join(tmpdir(), 'pos-fresh-'));
   const databasePath = join(dir, 'pos.db');
   migrate(databasePath);
@@ -39,7 +39,13 @@ export async function startFreshBranch(): Promise<FreshBranch> {
   const app = await buildApp({
     databasePath,
     reports: { worker: false },
-    sync: { intervalMs: 60, safetyPullMs: 400, backoffMs: [60, 200] as [number, number], idleMs: 40 },
+    sync: {
+      intervalMs: 60,
+      safetyPullMs: 400,
+      backoffMs: [60, 200] as [number, number],
+      idleMs: 40,
+      ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    },
   });
   await app.ready();
   await app.listen({ host: '127.0.0.1', port: 0 });

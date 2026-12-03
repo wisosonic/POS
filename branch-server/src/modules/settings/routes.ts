@@ -86,6 +86,9 @@ export default async function settingsRoutes(app: FastifyInstance) {
       hqOwnsPurchasing: hqOwnsCatalog(db),
       // A stock branch is a warehouse with no tills (docs/15 §3): its screens show stock work, not the till.
       branchKind: await getBranchKind(app.database),
+      // This branch's history is being restored from HQ, or HQ does not recognise this server (docs/24): nothing can be recorded, and the till says so.
+      restoring:
+        ((await app.database.one<{ s: string | null }>('SELECT restore_state AS s FROM sync_control WHERE id = 1'))?.s ?? null) !== null,
     };
   });
 

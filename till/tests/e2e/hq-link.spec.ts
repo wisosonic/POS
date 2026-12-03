@@ -187,6 +187,78 @@ test.describe('Settings → HQ link (US-HQ-link)', () => {
     await expect(page.getByTestId('current-rate')).toBeVisible(); // the rate it is using is still shown
   });
 
+  test.describe('replacing a lost server (docs/24)', () => {
+    const unlinked = { ...linked, linked: false, hqUrl: null, branch: null, connectedAt: null, state: 'unlinked', control: null };
+    const withRestore = (restore: unknown, over: Record<string, unknown> = {}) => ({ ...linked, ...over, restore });
+
+    test('a server HQ does not recognise says so, plainly, and what the admin has to do', async ({ page }) => {
+      await page.route('**/api/v1/sync/status', (route) =>
+        route.fulfill({ json: withRestore({ state: 'blocked', error: null, table: 0, tables: 34 }) }),
+      );
+      await adminAt(page, '/settings/hq');
+      const card = page.getByTestId('restore-card');
+      await expect(card).toContainText('HQ does not recognise this server');
+      await expect(card).toContainText('Replace server');
+      await expect(card).toContainText('Nothing is sent to HQ and nothing can be recorded here');
+    });
+
+    test('a restore under way shows how far it is, and says nothing can be recorded meanwhile', async ({ page }) => {
+      await page.route('**/api/v1/sync/status', (route) =>
+        route.fulfill({ json: withRestore({ state: 'running', error: null, table: 11, tables: 34 }, { state: 'online' }) }),
+      );
+      await adminAt(page, '/settings/hq');
+      await expect(page.getByTestId('restore-card')).toContainText('Restoring this branch’s history from HQ');
+      await expect(page.getByTestId('restore-progress')).toContainText('Table 12 of 34');
+      await expect(page.getByTestId('restore-progress')).toContainText('Nothing can be recorded');
+    });
+
+    test('a restore that failed says why and that this server cannot be used', async ({ page }) => {
+      await page.route('**/api/v1/sync/status', (route) =>
+        route.fulfill({
+          json: withRestore(
+            {
+              state: 'failed',
+              error: 'This database already holds records (sales), so HQ’s history cannot be put back into it.',
+              table: 0,
+              tables: 34,
+            },
+            unlinked,
+          ),
+        }),
+      );
+      await adminAt(page, '/settings/hq');
+      const card = page.getByTestId('restore-card');
+      await expect(card).toContainText('The restore did not finish');
+      await expect(card).toContainText('already holds records');
+      await expect(card).toContainText('install a fresh server');
+    });
+
+    test('a branch that is not restoring shows no card, and the code form tells a person replacing a server where the code comes from', async ({
+      page,
+    }) => {
+      await page.route('**/api/v1/sync/status', (route) => route.fulfill({ json: { ...unlinked, restore: null } }));
+      await adminAt(page, '/settings/hq');
+      await expect(page.getByTestId('restore-card')).toHaveCount(0);
+      await page.getByRole('button', { name: 'I have a one-time code from HQ' }).click();
+      await expect(page.getByTestId('hq-connect')).toContainText('Replace server');
+    });
+
+    test('the till shows a banner while nothing can be recorded, and not otherwise', async ({ page }) => {
+      let restoring = true;
+      await page.route('**/api/v1/settings/public', async (route) => {
+        const real = await route.fetch();
+        const body = (await real.json()) as Record<string, unknown>;
+        await route.fulfill({ response: real, json: { ...body, restoring } });
+      });
+      await adminAt(page, '/');
+      await expect(page.getByTestId('restoring')).toContainText('Nothing can be recorded on this server right now');
+      restoring = false;
+      await page.reload();
+      await expect(page.getByTestId('checkout').or(page.getByRole('button', { name: 'Open register' }))).toBeVisible();
+      await expect(page.getByTestId('restoring')).toHaveCount(0);
+    });
+  });
+
   test('a manager is not given the HQ link: the page sends them back', async ({ page }) => {
     await page.goto('/login');
     await page.getByLabel('Username').fill('manager');

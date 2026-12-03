@@ -80,6 +80,12 @@ export function TillLayout() {
     queryFn: () => get<BackupStatus>('/backups/status'),
   });
   const backupOverdue = isManager && backup.data?.configured === true && backup.data.stale;
+  // This branch's history is being restored from HQ, or HQ does not recognise this server (docs/24): the server refuses to record anything, and the till says why.
+  const restoring = useQuery({
+    queryKey: ['restoring'],
+    refetchInterval: 15_000,
+    queryFn: () => get<{ restoring?: boolean }>('/settings/public').then((r) => r.restoring === true),
+  });
   // Selling, closing and taking returns (the refund leaves the drawer) need an open register; managing products does not.
   const needsRegister =
     location.pathname === '/' || location.pathname.startsWith('/register') || ['/returns', '/cash'].includes(location.pathname);
@@ -230,6 +236,15 @@ export function TillLayout() {
           </Dropdown>
         </div>
       </header>
+
+      {restoring.data === true && (
+        <div className="banner warn" role="alert" data-testid="restoring" style={{ margin: '8px 12px 0' }}>
+          <div className="title">{t('Nothing can be recorded on this server right now.')}</div>
+          <div className="muted">
+            {t('Its history is being restored from HQ, or HQ does not recognise this server. Ask the admin to look at Settings → HQ link.')}
+          </div>
+        </div>
+      )}
 
       {stopped && (
         <div className="banner warn" role="alert" data-testid="selling-stopped" style={{ margin: '8px 12px 0' }}>

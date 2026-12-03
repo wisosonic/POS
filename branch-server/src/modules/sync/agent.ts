@@ -1,6 +1,7 @@
 import type { Database } from '../../db/adapter';
 import { nowIso } from '../../util/time';
-import { pingHq } from './hqClient';
+import { pingHq, type HqRestore } from './hqClient';
+import type { RestoreOutcome } from './restore';
 import type { PullOutcome } from './down';
 import type { ControlOutcome } from './control';
 import type { PushOutcome } from './up';
@@ -51,6 +52,10 @@ export type SyncAgentOptions = {
   refusedRetryMs?: number;
   /** How long to wait before looking again when there is no link. */
   idleMs?: number;
+  /** Put this replaced branch's history back from HQ (modules/sync/restore.ts, docs/24). Never throws. Called while the database is pending or running a restore. */
+  restore?: (link: Link, signal: AbortSignal) => Promise<RestoreOutcome>;
+  /** HQ says this database is not the one it knows (docs/24): note it, so the branch stops recording and sending. */
+  markBlocked?: () => Promise<void>;
   /** Ask HQ how this branch's request to join is doing (modules/sync/join.ts). Never throws. Only called while there is no link. */
   checkRequest?: (signal: AbortSignal) => Promise<unknown>;
   /** How often to ask about the request (default 10 s). */
@@ -114,7 +119,7 @@ export class SyncAgent {
    * Send batches until nothing is left, or a fair number (so a long backlog does not starve the "are you there?"). Returns what went wrong,
    * or null. A failure is NOT cleared from the outbox: the same batch is simply tried again.
    */
-  private async drain(link: Link, changeSeq: number | undefined): Promise<{ error: string; refused?: boolean } | null> {
+  private async drain(link: Link, changeSeq: number | undefined, sendAllowed = true): Promise<{ error: string; refused?: boolean } | null> {
     // First what HQ has for us (a new exchange rate matters before the next sale), then what we have for HQ.
     // HQ's ping says how far its change log is: ask for changes only when it is ahead of what was applied (or HQ did not say, or the
     // safety interval has passed, or the last round left more).
@@ -135,7 +140,7 @@ export class SyncAgent {
       if (i === 39) this.moreWaiting = true;
     }
     if (pull && this.opts.fetchImages && !this.abort.signal.aborted) await this.opts.fetchImages(link, this.abort.signal);
-    const push = this.opts.push;
+    const push = sendAllowed ? this.opts.push : undefined; // a branch being restored (or refused by HQ) takes from HQ and sends NOTHING (docs/24)
     if (!push) return null;
     for (let i = 0; i < 40; i++) {
       if (this.abort.signal.aborted) return null;
@@ -148,6 +153,21 @@ export class SyncAgent {
     }
     this.moreWaiting = true;
     return null;
+  }
+
+  /**
+   * What this round may do (docs/24 §3): `restore` while this fresh database is being filled from HQ (it takes HQ's own data, restores, sends nothing),
+   * `hold` while HQ refuses this database or the restore failed (nothing is sent, the screens say why), `normal` otherwise.
+   */
+  private async restoreMode(link: Link, hq: HqRestore | undefined): Promise<'normal' | 'restore' | 'hold'> {
+    const local = link.restoreState ?? null;
+    if (local === 'pending' || local === 'running') return 'restore';
+    if (local === 'failed' || local === 'blocked') return 'hold';
+    if (hq === 'needed' || hq === 'pending' || hq === 'running') {
+      await this.opts.markBlocked?.();
+      return 'hold';
+    }
+    return 'normal';
   }
 
   /** The last status report sent to HQ, or why it could not be. */
@@ -214,7 +234,7 @@ export class SyncAgent {
           await this.sleep(this.opts.idleMs ?? 2_000);
           continue;
         }
-        const result = await pingHq(link.hqUrl, link.token, this.abort.signal, this.opts.fetchImpl);
+        const result = await pingHq(link.hqUrl, link.token, this.abort.signal, this.opts.fetchImpl, link.instanceId);
         if (this.abort.signal.aborted) break;
         if (result.ok) {
           const wasOnline = this.current.state === 'online';
@@ -230,9 +250,20 @@ export class SyncAgent {
             this.lastControl = 0; // ...and sends a control as soon as it has caught up
             await this.opts.onReconnect?.(link);
           }
+          // Whether this database may send at all (docs/24): a replaced branch is restored from HQ first, and one HQ does not recognise sends nothing.
+          const mode = await this.restoreMode(link, result.restore);
+          if (mode === 'hold') {
+            await this.sleep(interval);
+            continue;
+          }
           // Send what is waiting: first what changed, then the history from before this branch connected.
-          const failed = await this.drain(link, result.changeSeq);
-          if (!failed) await this.maybeStatus(link); // the owner's board at HQ (docs/21)
+          let failed = await this.drain(link, result.changeSeq, mode === 'normal');
+          if (mode === 'restore' && !failed && this.opts.restore && !this.abort.signal.aborted) {
+            const r = await this.opts.restore(link, this.abort.signal);
+            if (!r.finished && r.error) failed = { error: r.error };
+            else if (r.finished) this.nudged = true; // the restore is over: send and pull as usual at once
+          }
+          if (!failed && mode === 'normal') await this.maybeStatus(link); // the owner's board at HQ (docs/21)
           if (failed?.refused) {
             this.set('refused', failed.error);
             await db.tx((tx) => recordError(tx, failed.error));

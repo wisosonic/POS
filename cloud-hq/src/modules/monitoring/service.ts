@@ -22,7 +22,7 @@ export type BranchHealth = {
   /** The software version and sync protocol the branch last reported (null: it has not said, or is older than version reporting). */
   version: string | null;
   protocol: number | null;
-  /** `NEVER_CONNECTED`, `SILENT`, `NOT_PULLING`, `MISMATCH`, `VERSION_BEHIND`, `VERSION_TOO_OLD`: what to look at. Empty = fine. */
+  /** `RESTORE_NEEDED`, `RESTORING`, `NEVER_CONNECTED`, `SILENT`, `NOT_PULLING`, `MISMATCH`, `VERSION_BEHIND`, `VERSION_TOO_OLD`: what to look at. Empty = fine. */
   problems: string[];
 };
 
@@ -37,6 +37,7 @@ type Row = {
   down_cursor_at: string | null;
   app_version: string | null;
   sync_protocol: number | null;
+  restore_state: 'needed' | 'pending' | 'running' | null;
 };
 
 /** A branch that has not pulled for this long, while changes wait for it, is not pulling. */
@@ -53,7 +54,7 @@ export async function branchHealth(
   const protocols = opts.protocols ?? { current: SYNC_PROTOCOL, min: MIN_BRANCH_PROTOCOL };
   const now = opts.now ?? new Date();
   const rows = await q.all<Row>(
-    'SELECT id, code, name, kind, enrolled_at, last_seen_at, down_cursor, down_cursor_at, app_version, sync_protocol FROM branches WHERE active = 1 ORDER BY id',
+    'SELECT id, code, name, kind, enrolled_at, last_seen_at, down_cursor, down_cursor_at, app_version, sync_protocol, restore_state FROM branches WHERE active = 1 ORDER BY id',
   );
   const since = new Date(now.getTime() - 14 * 86_400_000).toISOString().slice(0, 10);
   const out: BranchHealth[] = [];
@@ -73,6 +74,9 @@ export async function branchHealth(
       [b.id, since],
     );
     const problems: string[] = [];
+    // HQ is refusing this branch's facts, or its history is being put back (docs/24): the most important thing to see about it.
+    if (b.restore_state === 'needed') problems.push('RESTORE_NEEDED');
+    else if (b.restore_state) problems.push('RESTORING');
     if (!connected) problems.push('NEVER_CONNECTED');
     else {
       if (silent === null || silent > opts.staleMinutes) problems.push('SILENT');

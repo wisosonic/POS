@@ -38,6 +38,7 @@ export async function apiAs(page: Page) {
   return {
     post: (path: string, data: unknown) => page.request.post(`/api/v1${path}`, { headers, data }),
     get: (path: string) => page.request.get(`/api/v1${path}`, { headers }),
+    patch: (path: string, data: unknown) => page.request.patch(`/api/v1${path}`, { headers, data }),
   };
 }
 

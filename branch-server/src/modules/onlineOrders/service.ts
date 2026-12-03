@@ -219,7 +219,7 @@ export async function acceptOrder(db: Database, userId: number, id: number) {
   try {
     res = await fetch(`${link.hqUrl}/api/v1/sync/online-orders/${id}/accept`, {
       method: 'POST',
-      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }),
+      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }, link.instanceId),
       body: '{}',
       signal: AbortSignal.timeout(10_000),
     });

@@ -32,6 +32,9 @@ export function ago(iso: string | null, now: number = Date.now()): string {
 
 /** The plain-English line for each problem code HQ's monitoring can report. */
 const PROBLEMS: Record<string, string> = {
+  RESTORE_NEEDED:
+    'HQ does not recognise this branch’s server as the one it used before, so it takes nothing from it (that would overwrite the branch’s history). On the Branches page, replace its server, then install a fresh one.',
+  RESTORING: 'This branch’s history is being put back from HQ onto a new server. Nothing is taken from it until that has finished.',
   NEVER_CONNECTED: 'Not connected yet. Finish the setup at the branch with its one-time code.',
   SILENT: 'HQ has not heard from it lately. Is the branch PC on and online? Its tills keep selling.',
   NOT_PULLING: 'It is not collecting HQ’s changes. Restart the branch server.',

@@ -27,7 +27,13 @@ type BranchRow = {
   app_version: string | null;
   sync_protocol: number | null;
   created_at: string;
+  instance_id: string | null;
+  restore_state: RestoreState | null;
+  restore_at: string | null;
 };
+
+/** Where a branch stands about replacing its server (docs/24 §3). null = normal. */
+export type RestoreState = 'needed' | 'pending' | 'running';
 
 /** A sale branch has tills and sells; a stock branch is a warehouse with no tills (docs/15 §3). */
 export type BranchKind = 'sale' | 'stock';
@@ -35,6 +41,45 @@ export type BranchKind = 'sale' | 'stock';
 /** What HQ's code needs to know about the branch a request came from. */
 export type Branch = { id: number; code: string; name: string; kind: BranchKind };
 const toBranch = (r: BranchRow): Branch => ({ id: r.id, code: r.code, name: r.name, kind: r.kind });
+/** A branch as the sync routes know it: who it is, and whether its facts are being refused until its history is restored (docs/24). */
+export type ResolvedBranch = Branch & { restoreState: RestoreState | null };
+
+/** The shape of an instance id a branch may send (it makes 24 random characters itself). */
+export const INSTANCE_ID = /^[A-Za-z0-9_-]{16,64}$/;
+
+/**
+ * Does HQ hold anything of this branch that an overwrite could destroy? A branch that has recorded nothing yet has no history to protect, so a different
+ * database for it is simply adopted.
+ */
+async function hasHistory(q: Queryable, branchId: number): Promise<boolean> {
+  for (const t of ['sales', 'returns', 'stock_movements', 'register_sessions', 'customer_payments', 'purchases', 'expenses']) {
+    if (await q.one(`SELECT 1 AS x FROM ${t} WHERE branch_id = ? LIMIT 1`, [branchId])) return true;
+  }
+  return false;
+}
+
+/**
+ * Which database is this? (docs/24 §3.) A branch sends the id its database made for itself. The first one HQ hears is kept; a different one means the
+ * database is NOT the one HQ has been talking to (a fresh install, or an older backup restored), and its facts would overwrite HQ's history, because HQ
+ * stores facts with an upsert by (branch_id, id). So HQ marks the branch `needed` and refuses its facts until an admin replaces the server. After
+ * "replace" (`pending`, no id kept) the next database to connect is adopted and restored. A branch that says nothing (older software) is not compared.
+ */
+async function applyInstance(q: Queryable, row: BranchRow, instance: string | undefined): Promise<RestoreState | null> {
+  if (!instance || !INSTANCE_ID.test(instance) || row.instance_id === instance) return row.restore_state;
+  if (row.instance_id === null) {
+    await q.run('UPDATE branches SET instance_id = ? WHERE id = ?', [instance, row.id]);
+    return row.restore_state;
+  }
+  if (!(await hasHistory(q, row.id))) {
+    await q.run('UPDATE branches SET instance_id = ? WHERE id = ?', [instance, row.id]); // nothing to lose: adopt it
+    return row.restore_state;
+  }
+  if (row.restore_state !== 'needed') {
+    await q.run(`UPDATE branches SET restore_state = 'needed', restore_at = ? WHERE id = ?`, [nowIso(), row.id]);
+    await hqAudit(q, 'branch.instance-changed', 'branch', row.id, { code: row.code });
+  }
+  return 'needed';
+}
 
 /**
  * Tell every branch who the branches are (docs/15 §4): the directory row and a line for everyone in the change log. Call whenever a branch is added or
@@ -64,6 +109,8 @@ export type BranchListItem = {
   enrolPending: boolean;
   enrolledAt: string | null;
   lastSeenAt: string | null;
+  /** Null normally. 'needed': HQ is refusing this branch (a different database connected); 'pending' and 'running': its history is being restored (docs/24). */
+  restoreState: RestoreState | null;
 };
 
 export async function listBranches(q: Queryable): Promise<BranchListItem[]> {
@@ -79,6 +126,7 @@ export async function listBranches(q: Queryable): Promise<BranchListItem[]> {
     enrolPending: r.enrol_hash !== null && r.enrol_expires_at !== null && r.enrol_expires_at > now,
     enrolledAt: r.enrolled_at,
     lastSeenAt: r.last_seen_at,
+    restoreState: r.restore_state,
   }));
 }
 
@@ -132,7 +180,11 @@ export async function newEnrolCodeFor(q: Queryable, id: number): Promise<{ code:
 }
 
 /** A branch trades its one-time code for its token (shown once). Replaces any token it had, so a rebuilt branch server starts clean. */
-export async function enrolBranch(q: Queryable, code: string): Promise<{ token: string; branch: Branch }> {
+export async function enrolBranch(
+  q: Queryable,
+  code: string,
+  instance?: string,
+): Promise<{ token: string; branch: Branch; restore: RestoreState | null }> {
   const row = await q.one<BranchRow>('SELECT * FROM branches WHERE enrol_hash = ? AND active = 1', [sha256(normaliseCode(code))]);
   if (!row || !row.enrol_expires_at || row.enrol_expires_at <= nowIso())
     throw new AppError(422, 'ENROL_CODE_INVALID', 'That code is wrong, already used or has expired. Ask for a new one.');
@@ -142,7 +194,31 @@ export async function enrolBranch(q: Queryable, code: string): Promise<{ token: 
     [sha256(token), nowIso(), nowIso(), row.id],
   );
   await hqAudit(q, 'branch.enrol', 'branch', row.id, { code: row.code });
-  return { token, branch: toBranch(row) };
+  // The database that connects now may or may not be the one HQ knew: after "replace" it is adopted and restored; a different one with history is refused.
+  const restore = await applyInstance(q, row, instance);
+  return { token, branch: toBranch(row), restore };
+}
+
+/**
+ * An admin replaces a branch's server (docs/24 §3): the old token stops working, the next database to connect with this code is adopted as the branch and
+ * has its history restored from HQ, and HQ refuses the branch's facts until the restore is verified. Only for a branch that has connected before.
+ */
+export async function replaceBranch(q: Queryable, id: number): Promise<{ code: string; expiresAt: string }> {
+  const b = await q.one<BranchRow>('SELECT * FROM branches WHERE id = ?', [id]);
+  if (!b) throw E.notFound('Branch');
+  if (!b.active) throw E.unprocessable('BRANCH_INACTIVE', 'This branch is switched off');
+  if (b.enrolled_at === null)
+    throw E.conflict(
+      'BRANCH_NEVER_CONNECTED',
+      'This branch has never connected, so there is no history to restore. Use "New code" instead.',
+    );
+  await q.run(`UPDATE branches SET token_hash = NULL, instance_id = NULL, restore_state = 'pending', restore_at = ? WHERE id = ?`, [
+    nowIso(),
+    id,
+  ]);
+  const issued = await issueCode(q, id);
+  await hqAudit(q, 'branch.replace', 'branch', id, { code: b.code });
+  return issued;
 }
 
 export async function revokeBranch(q: Queryable, id: number): Promise<void> {
@@ -173,7 +249,12 @@ export async function updateBranch(q: Queryable, id: number, patch: { name?: str
 export type SeenVersion = { protocol?: number; version?: string };
 
 /** Which branch does this token belong to? An unknown token, or one of a switched-off branch, is refused. A changed version or protocol is noted. */
-export async function resolveBranch(q: Queryable, token: string | undefined, seenVersion: SeenVersion = {}): Promise<Branch> {
+export async function resolveBranch(
+  q: Queryable,
+  token: string | undefined,
+  seenVersion: SeenVersion = {},
+  instance?: string,
+): Promise<ResolvedBranch> {
   const row = token ? await q.one<BranchRow>('SELECT * FROM branches WHERE token_hash = ? AND active = 1', [sha256(token)]) : undefined;
   if (!row) throw new AppError(401, 'BRANCH_UNKNOWN', 'This branch is not connected to HQ (or was switched off). Ask HQ for a new code.');
   const seen = row.last_seen_at ? Date.parse(row.last_seen_at) : 0;
@@ -188,5 +269,6 @@ export async function resolveBranch(q: Queryable, token: string | undefined, see
       nowIso(),
       row.id,
     ]);
-  return toBranch(row);
+  const restoreState = await applyInstance(q, row, instance);
+  return { ...toBranch(row), restoreState };
 }

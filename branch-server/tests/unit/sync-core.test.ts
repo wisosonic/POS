@@ -6,7 +6,10 @@ import {
   diffControls,
   digestRows,
   MAX_BATCH_ROWS,
+  RESTORE_ORDER,
   SYNC_TABLES,
+  userColumns,
+  warehouseColumns,
   syncTable,
   validateRow,
   type FactRow,
@@ -190,5 +193,41 @@ describe('the daily control (docs/12 §24)', () => {
       expect(controlSql(spec, 'branch'), spec.name).not.toContain('branch_id');
     }
     expect(new Set(CONTROLS.map((c) => c.name)).size).toBe(CONTROLS.length);
+  });
+});
+
+describe('restoring a lost branch (docs/24)', () => {
+  it('the restore order names every synced table exactly once, so a new synced table cannot be forgotten', () => {
+    expect([...RESTORE_ORDER].sort()).toEqual(SYNC_TABLES.map((t) => t.name).sort());
+    expect(new Set(RESTORE_ORDER).size).toBe(RESTORE_ORDER.length);
+  });
+
+  it('a table comes after the ones its rows point at', () => {
+    const at = (t: string) => RESTORE_ORDER.indexOf(t);
+    const before: [string, string][] = [
+      ['customers', 'sales'],
+      ['register_sessions', 'sales'],
+      ['register_sessions', 'register_balances'],
+      ['sales', 'sale_items'],
+      ['sales', 'returns'],
+      ['returns', 'return_items'],
+      ['customer_payments', 'payments'],
+      ['purchases', 'purchase_items'],
+      ['shipments', 'shipment_items'],
+      ['receipts', 'receipt_items'],
+      ['expense_categories', 'expenses'],
+      ['service_categories', 'service_sales'],
+    ];
+    for (const [first, second] of before) expect(at(first), `${first} before ${second}`).toBeLessThan(at(second));
+  });
+
+  it('finds the columns that point at a branch own people and warehouses', () => {
+    expect(userColumns(syncTable('sales')!)).toEqual(['user_id']);
+    expect(userColumns(syncTable('register_sessions')!).sort()).toEqual(['closed_by', 'opened_by']);
+    expect(userColumns(syncTable('wallet_counts')!)).toContain('counted_by');
+    expect(warehouseColumns(syncTable('sales')!)).toEqual(['warehouse_id']);
+    expect(warehouseColumns(syncTable('stock_movements')!)).toEqual(['warehouse_id']);
+    // every user-pointing column in the list is an integer id, never a name
+    for (const t of SYNC_TABLES) for (const c of userColumns(t)) expect(t.columns.find((x) => x.name === c)!.kind).toBe('int');
   });
 });

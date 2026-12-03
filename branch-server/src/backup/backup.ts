@@ -287,7 +287,24 @@ export async function restoreBackup(options: RestoreOptions): Promise<{ to: stri
   }
   for (const ext of ['-wal', '-shm']) await rm(options.to + ext, { force: true });
   await rename(temp, options.to);
+  forgetIdentity(options.to);
   return { to: options.to, previous };
+}
+
+/**
+ * A database put back from a backup is NOT the one HQ has been talking to: it may be missing days HQ holds, and new sales would take ids HQ already has
+ * (docs/24 §1). So it forgets its identity here, the server makes a new one at its next start, and HQ refuses its facts until an admin replaces the server.
+ * A backup from before the identity existed has no such column: nothing to forget.
+ */
+function forgetIdentity(path: string): void {
+  const db = new Database(path);
+  try {
+    db.prepare('UPDATE sync_control SET instance_id = NULL WHERE id = 1').run();
+  } catch {
+    /* an older schema: the migration adds the column empty, and the server makes the id */
+  } finally {
+    db.close();
+  }
 }
 
 /** Check that a backup can be restored (decrypts, is a database, passes the integrity check) without putting it anywhere. */

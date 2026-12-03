@@ -698,6 +698,8 @@ export const SYNC_PROTOCOL = 1;
 export const MIN_BRANCH_PROTOCOL = 1;
 export const PROTOCOL_HEADER = 'x-pos-protocol';
 export const VERSION_HEADER = 'x-pos-version';
+/** Which database this is (docs/24 §3): a random id the branch makes the first time its database runs. HQ refuses a branch whose id differs from the one it knows, so a replacement server cannot overwrite the old branch's history. */
+export const INSTANCE_HEADER = 'x-branch-instance';
 
 export type ProtocolProblem = 'BRANCH_TOO_OLD' | 'HQ_TOO_OLD';
 
@@ -722,3 +724,54 @@ export const PROTOCOL_PROBLEM_TEXT: Record<ProtocolProblem, string> = {
     'This branch server is too old for HQ. Upgrade the branch server (docs/07 §5); its tills still work meanwhile, and nothing is lost.',
   HQ_TOO_OLD: 'HQ is older than this branch server. Upgrade HQ first, then the branches (docs/07 §5); the tills still work meanwhile.',
 };
+
+// ---- Restoring a lost branch from HQ's mirror (docs/24-restore-from-hq.md)
+
+/**
+ * The order a restore inserts tables in: a table comes after the ones its rows point at (a sale's items after the sale, a payment after the customer
+ * payment it belongs to, a session before the sales made in it). A test checks that it names every table in SYNC_TABLES exactly once.
+ */
+export const RESTORE_ORDER: readonly string[] = [
+  'customers',
+  'register_sessions',
+  'register_balances',
+  'register_movements',
+  'expense_categories',
+  'expenses',
+  'service_categories',
+  'service_sales',
+  'purchases',
+  'purchase_items',
+  'purchase_payments',
+  'sales',
+  'sale_items',
+  'customer_payments',
+  'payments',
+  'returns',
+  'return_items',
+  'stock_movements',
+  'wallet_entries',
+  'wallet_counts',
+  'shipments',
+  'shipment_items',
+  'receipts',
+  'receipt_items',
+  'stock_requests',
+  'stock_request_items',
+  'pick_results',
+  'pick_result_items',
+  'po_receipts',
+  'po_receipt_items',
+  'chain_payments',
+  'payment_order_results',
+  'attendance_punches',
+  'order_fulfilment',
+];
+
+/** The columns of a table that point at one of the branch's own people (`user_id`, `opened_by`, `closed_by`, `counted_by`, ...). HQ holds no accounts, so a restore makes a placeholder for each id found there. */
+export const userColumns = (table: SyncTable): string[] =>
+  table.columns.filter((c) => c.kind === 'int' && (c.name === 'user_id' || c.name.endsWith('_by'))).map((c) => c.name);
+
+/** The columns of a table that point at one of the branch's own warehouses (not synced: a restore makes the ids it needs). */
+export const warehouseColumns = (table: SyncTable): string[] =>
+  table.columns.filter((c) => c.kind === 'int' && c.name.endsWith('warehouse_id')).map((c) => c.name);

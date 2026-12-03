@@ -27,7 +27,7 @@ export async function fetchMissingImages(db: Database, link: Link, uploadsDir: s
     if (!STORED_NAME.test(name) || existsSync(join(uploadsDir, name))) continue;
     try {
       const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/images/${name}`, {
-        headers: hqHeaders(link.token),
+        headers: hqHeaders(link.token, {}, link.instanceId),
         signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(30_000)]),
       });
       if (!res.ok) continue;

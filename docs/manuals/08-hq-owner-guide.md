@@ -36,6 +36,8 @@ A new account is stopped at **Choose your own password** (at least 12 characters
 | Problem shown | Usually means | What to do |
 |---|---|---|
 | Never connected | A branch was added but its manager has not typed the code yet | Give them the one-time code (Branches → New code) |
+| A branch shows **refused: not the server HQ knows** (overview: *HQ does not recognise this branch's server*) | A different server connected for it, or an older backup was restored there. HQ takes nothing from it (it would overwrite the branch's history) | Replace its server (the next section), then have the shop install a fresh one |
+| A branch shows **waiting for the new server** or **restoring its history…** | A replacement is under way | Wait: the new server takes the history back from HQ and records nothing until it has finished. Nothing is lost at HQ |
 | A number beside Branches in the menu | A shop asked to join and nobody has answered | Open Branches, check the request, **Accept…** or **Decline…** |
 | Silent | HQ has not heard from the branch for a while | Phone the shop: server off, internet down, or the program stopped |
 | Not pulling | The branch is online but not receiving HQ's changes | Ask the shop to check Settings → HQ link |
@@ -170,3 +172,14 @@ If the chain has an online shop ([manual 9](09-online-shop-installation.md)), **
 - Give every person their own account with the smallest role they need.
 - Keep a backup copy off the machine and the passphrase on paper.
 - Do not edit history: corrections are new rows with a reason, everywhere in the system.
+
+## When a shop's server PC is lost
+
+The shop's sales, stock, customers and registers are at HQ, up to the last thing the shop sent. To put them on a new PC:
+
+1. **Branches** → the row of that shop → **Replace server…** and confirm. The old server stops at once, and a **replacement code** is shown **once**: copy it now.
+2. The shop installs a **fresh** server on the new PC ([manual 3](03-branch-server-installation.md), the first-run page) and types the code at **Settings → HQ link → I have a one-time code from HQ**. It must be a fresh install: a server that has been used is refused, and says so.
+3. The shop's state here says **restoring its history…**, then **connected** once everything has been put back and checked against HQ's copy. The new server records nothing until then.
+4. **What does not come back:** the shop's accounts (names and passwords), its tills, its settings and its own audit log are not held at HQ. The shop adds them again. Old records show their maker as "Former user N" (or as the shop's first admin, if the numbers meet).
+
+Do not restore an old backup file over a connected shop and carry on: HQ will refuse that server, by design, and you will see **refused: not the server HQ knows**.

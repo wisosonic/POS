@@ -1,4 +1,5 @@
 import {
+  INSTANCE_HEADER,
   PROTOCOL_HEADER,
   PROTOCOL_PROBLEM_TEXT,
   protocolProblem,
@@ -32,9 +33,11 @@ export function normaliseHqUrl(input: string): string {
 type Fetch = typeof fetch;
 
 /** The headers of every call to HQ: who this branch is, and which version and sync protocol it speaks (so HQ can show it and refuse a mismatch). */
-export function hqHeaders(token: string, extra: Record<string, string> = {}): Record<string, string> {
+export function hqHeaders(token: string, extra: Record<string, string> = {}, instanceId?: string | null): Record<string, string> {
   return {
     'X-Branch-Token': token,
+    // Which database this is (docs/24): HQ refuses a branch whose id differs from the one it knows, so a replacement cannot overwrite the old history.
+    ...(instanceId ? { [INSTANCE_HEADER]: instanceId } : {}),
     [PROTOCOL_HEADER]: String(SYNC_PROTOCOL),
     [VERSION_HEADER]: APP_VERSION,
     Accept: 'application/json',
@@ -43,21 +46,35 @@ export function hqHeaders(token: string, extra: Record<string, string> = {}): Re
 }
 
 /** Trade the one-time code for the branch's token. Throws an AppError the screen can show. */
-export async function enrolAtHq(hqUrl: string, code: string, fetchImpl: Fetch = fetch): Promise<{ token: string; branch: HqBranch }> {
+export type HqRestore = 'needed' | 'pending' | 'running' | null;
+
+export async function enrolAtHq(
+  hqUrl: string,
+  code: string,
+  fetchImpl: Fetch = fetch,
+  instanceId?: string | null,
+): Promise<{ token: string; branch: HqBranch; restore: HqRestore }> {
   let res: Response;
   try {
     res = await fetchImpl(`${hqUrl}/api/v1/sync/enrol`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, ...(instanceId ? { instance: instanceId } : {}) }),
       signal: AbortSignal.timeout(10_000),
     });
   } catch {
     throw new AppError(502, 'HQ_UNREACHABLE', 'Cannot reach HQ at that address. Check the address and the internet connection.');
   }
-  const body = (await res.json().catch(() => ({}))) as { token?: string; branch?: HqBranch; code?: string; detail?: string };
+  const body = (await res.json().catch(() => ({}))) as {
+    token?: string;
+    branch?: HqBranch;
+    restore?: HqRestore;
+    code?: string;
+    detail?: string;
+  };
   // An HQ older than the branch kinds does not say: every branch was a sale branch then.
-  if (res.ok && body.token && body.branch) return { token: body.token, branch: { ...body.branch, kind: body.branch.kind ?? 'sale' } };
+  if (res.ok && body.token && body.branch)
+    return { token: body.token, branch: { ...body.branch, kind: body.branch.kind ?? 'sale' }, restore: body.restore ?? null };
   if (res.status === 422)
     throw new AppError(422, 'ENROL_CODE_INVALID', body.detail ?? 'That code is wrong, already used or has expired. Ask HQ for a new one.');
   throw new AppError(502, 'HQ_REFUSED', `HQ did not accept the connection (${res.status}).`);
@@ -145,6 +162,8 @@ export type PingResult =
       serverTime: string;
       branch: HqBranch;
       /** HQ's latest change number; absent from an older HQ (then the branch always pulls). */ changeSeq?: number;
+      /** What HQ says about this branch's history (docs/24): null normally; otherwise the branch must not send anything. Absent from an older HQ. */
+      restore: HqRestore;
     }
   /** HQ and this branch no longer understand each other (docs/07 §5): one of them must be upgraded. Sending or pulling would be wrong, so the branch only keeps asking. */
   | { ok: false; refused: false; incompatible: ProtocolProblem; error: string }
@@ -153,10 +172,16 @@ export type PingResult =
   /** The connection, or HQ, is down. Try again later. */
   | { ok: false; refused: false; error: string };
 
-export async function pingHq(hqUrl: string, token: string, signal: AbortSignal, fetchImpl: Fetch = fetch): Promise<PingResult> {
+export async function pingHq(
+  hqUrl: string,
+  token: string,
+  signal: AbortSignal,
+  fetchImpl: Fetch = fetch,
+  instanceId?: string | null,
+): Promise<PingResult> {
   try {
     const res = await fetchImpl(`${hqUrl}/api/v1/sync/ping`, {
-      headers: hqHeaders(token),
+      headers: hqHeaders(token, {}, instanceId),
       signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
     });
     if (res.status === 426) {
@@ -171,6 +196,7 @@ export async function pingHq(hqUrl: string, token: string, signal: AbortSignal, 
       serverTime: string;
       branch: HqBranch;
       changeSeq?: unknown;
+      restore?: unknown;
       protocol?: unknown;
       minBranchProtocol?: unknown;
     };
@@ -181,7 +207,8 @@ export async function pingHq(hqUrl: string, token: string, signal: AbortSignal, 
     });
     if (incompatible) return { ok: false, refused: false, incompatible, error: PROTOCOL_PROBLEM_TEXT[incompatible] };
     const changeSeq = Number.isSafeInteger(body.changeSeq) ? (body.changeSeq as number) : undefined;
-    return { ok: true, serverTime: body.serverTime, branch: body.branch, changeSeq };
+    const restore: HqRestore = body.restore === 'needed' || body.restore === 'pending' || body.restore === 'running' ? body.restore : null;
+    return { ok: true, serverTime: body.serverTime, branch: body.branch, changeSeq, restore };
   } catch (e) {
     return {
       ok: false,

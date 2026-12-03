@@ -4,9 +4,13 @@ import type { Queryable } from '../../db/adapter';
 import { nowIso } from '../../util/time';
 import { writeAuditQ } from '../audit/service';
 import { assertCanBecomeStock, getBranchKind } from '../branch/kind';
-import type { HqBranch } from './hqClient';
+import { randomBytes } from 'node:crypto';
+import type { HqBranch, HqRestore } from './hqClient';
 
 // The branch's link to HQ (migration 0017). The token never leaves this module except to the HQ client, which sends it to HQ.
+
+/** Where this database stands about its history (docs/24, migration 0034). null = normal. */
+export type RestoreLocal = 'blocked' | 'pending' | 'running' | 'failed';
 
 export type Link = {
   hqUrl: string;
@@ -15,6 +19,10 @@ export type Link = {
   connectedAt: string;
   lastOkAt: string | null;
   lastError: string | null;
+  /** The identity of this database, sent to HQ with every call (docs/24). */
+  instanceId?: string | null;
+  /** Null normally; otherwise the branch sends nothing and records nothing until the restore is over (docs/24). */
+  restoreState?: RestoreLocal | null;
 };
 
 type LinkRow = {
@@ -28,10 +36,28 @@ type LinkRow = {
   last_error: string | null;
 };
 
+/** The identity of this database, made the first time the server runs (docs/24 §3). */
+export async function ensureInstanceId(q: Queryable): Promise<string> {
+  const row = await q.one<{ instance_id: string | null }>('SELECT instance_id FROM sync_control WHERE id = 1');
+  if (row?.instance_id) return row.instance_id;
+  const id = randomBytes(18).toString('base64url'); // 24 characters, about 144 bits
+  await q.run('UPDATE sync_control SET instance_id = COALESCE(instance_id, ?) WHERE id = 1', [id]);
+  return (await q.one<{ instance_id: string }>('SELECT instance_id FROM sync_control WHERE id = 1'))!.instance_id;
+}
+
+export async function getRestoreState(q: Queryable): Promise<RestoreLocal | null> {
+  return (await q.one<{ s: RestoreLocal | null }>('SELECT restore_state AS s FROM sync_control WHERE id = 1'))?.s ?? null;
+}
+
 export async function getLink(q: Queryable): Promise<Link | null> {
   const r = await q.one<LinkRow>('SELECT * FROM hq_link WHERE id = 1');
+  const ctl = await q.one<{ instance_id: string | null; restore_state: RestoreLocal | null }>(
+    'SELECT instance_id, restore_state FROM sync_control WHERE id = 1',
+  );
   return r
     ? {
+        instanceId: ctl?.instance_id ?? null,
+        restoreState: ctl?.restore_state ?? null,
         hqUrl: r.hq_url,
         token: r.branch_token,
         branch: { id: r.hq_branch_id, code: r.hq_branch_code, name: r.hq_branch_name, kind: await getBranchKind(q) },
@@ -66,7 +92,14 @@ export async function assertCatalogCanConnect(q: Queryable, hqUrl: string): Prom
 }
 
 /** Connect (or connect again, replacing the old link). The local branch takes HQ's code and name, which receipts will print. */
-export async function saveLink(q: Queryable, actorId: number | null, hqUrl: string, token: string, branch: HqBranch): Promise<void> {
+export async function saveLink(
+  q: Queryable,
+  actorId: number | null,
+  hqUrl: string,
+  token: string,
+  branch: HqBranch,
+  restore: HqRestore = null,
+): Promise<void> {
   // HQ says what kind of branch this is. A warehouse can only be connected from a fresh install (docs/15 §3).
   const kind = branch.kind === 'stock' ? 'stock' : 'sale'; // an HQ that does not say means a sale branch
   if (kind === 'stock') await assertCanBecomeStock(q);
@@ -82,7 +115,27 @@ export async function saveLink(q: Queryable, actorId: number | null, hqUrl: stri
   );
   await q.run('UPDATE branches SET code = ?, name = ?, kind = ? WHERE id = 1', [branch.code, branch.name, kind]);
   await q.run('DELETE FROM hq_request WHERE id = 1'); // connected by a code (or accepted): no request is waiting any more (docs/12 §26)
-  await startCapture(q);
+  if (restore === 'pending' || restore === 'running') {
+    // HQ replaced this branch's server (docs/24): this fresh database is to be restored from HQ BEFORE it records or sends anything. Capture stays off, the
+    // rows the restore puts back are never queued to go up, and nothing is snapshotted (the restore marks the snapshot done when it ends).
+    await q.run('DELETE FROM sync_outbox');
+    await q.run('DELETE FROM sync_snapshot');
+    await q.run(
+      "UPDATE sync_control SET capture = 0, restore_state = 'pending', restore_progress = NULL, restore_error = NULL WHERE id = 1 AND COALESCE(restore_state, '') <> 'failed'",
+    );
+  } else if (restore === 'needed') {
+    // HQ does not recognise this database (a different one that has history): nothing is sent or recorded until an admin replaces the server (docs/24).
+    await q.run('DELETE FROM sync_outbox');
+    await q.run('DELETE FROM sync_snapshot');
+    await q.run(
+      "UPDATE sync_control SET capture = 0, restore_state = 'blocked', restore_error = NULL WHERE id = 1 AND COALESCE(restore_state, '') <> 'failed'",
+    );
+  } else {
+    await q.run(
+      "UPDATE sync_control SET restore_state = NULL, restore_progress = NULL, restore_error = NULL WHERE id = 1 AND COALESCE(restore_state, '') <> 'failed'",
+    );
+    await startCapture(q);
+  }
   await writeAuditQ(q, {
     userId: actorId,
     action: 'hq.connect',

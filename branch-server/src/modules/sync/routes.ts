@@ -5,8 +5,9 @@ import { AppError, E } from '../../errors';
 import { enrolAtHq, normaliseHqUrl } from './hqClient';
 import { writeAuditQ } from '../audit/service';
 import { cancelJoin, checkRequest, joinView, requestJoin } from './join';
-import { assertCatalogCanConnect, clearLink, getLink, restartSnapshot, saveLink, syncProgress } from './service';
+import { assertCatalogCanConnect, clearLink, ensureInstanceId, getLink, restartSnapshot, saveLink, syncProgress } from './service';
 import { verifyWithHq } from './up';
+import { RESTORE_ORDER } from '@pos/core/sync';
 
 const connectBody = z.object({ url: z.string().trim().min(1).max(300), code: z.string().trim().min(6).max(24) });
 const requestBody = z.object({
@@ -32,7 +33,20 @@ export default async function syncRoutes(app: FastifyInstance) {
   const statusJson = async () => {
     const link = await getLink(db);
     const s = app.sync.status();
+    const ctl = await db.one<{ restore_state: string | null; restore_error: string | null; restore_progress: string | null }>(
+      'SELECT restore_state, restore_error, restore_progress FROM sync_control WHERE id = 1',
+    );
     return {
+      // Replacing a lost branch (docs/24): null normally. 'blocked': HQ does not recognise this database; 'pending'/'running': its history is being restored from
+      // HQ (nothing is recorded meanwhile); 'failed': the restore cannot be completed. `table` is the one being put back (of `tables`).
+      restore: ctl?.restore_state
+        ? {
+            state: ctl.restore_state,
+            error: ctl.restore_error,
+            table: ctl.restore_progress ? (JSON.parse(ctl.restore_progress) as { idx: number }).idx : 0,
+            tables: RESTORE_ORDER.length,
+          }
+        : null,
       linked: link !== null,
       hqUrl: link?.hqUrl ?? null,
       branch: link ? { code: link.branch.code, name: link.branch.name } : null,
@@ -65,8 +79,9 @@ export default async function syncRoutes(app: FastifyInstance) {
     const b = parse(connectBody, req.body);
     const hqUrl = normaliseHqUrl(b.url);
     if (app.catalogGate) await assertCatalogCanConnect(db, hqUrl); // before the one-time code is spent
-    const done = await enrolAtHq(hqUrl, b.code); // the network call is made BEFORE the transaction
-    await db.tx((tx) => saveLink(tx, req.auth.id, hqUrl, done.token, done.branch));
+    // The code is traded together with this database's identity (docs/24): HQ adopts it after "replace", refuses a different database that has history.
+    const done = await enrolAtHq(hqUrl, b.code, undefined, await ensureInstanceId(db)); // the network call is made BEFORE the transaction
+    await db.tx((tx) => saveLink(tx, req.auth.id, hqUrl, done.token, done.branch, done.restore));
     app.sync.nudge();
     return statusJson();
   });
@@ -103,7 +118,13 @@ export default async function syncRoutes(app: FastifyInstance) {
 
   // Back to working on its own. HQ keeps what it already has; this branch just stops talking to it.
   app.post('/sync/disconnect', admin, async (req) => {
-    await db.tx((tx) => clearLink(tx, req.auth.id));
+    await db.tx(async (tx) => {
+      // A restore that is stopped by disconnecting leaves a half-filled database, and the history tables cannot be cleaned: it is final for this database.
+      await tx.run(
+        "UPDATE sync_control SET restore_state = 'failed', restore_error = 'The restore was stopped by disconnecting from HQ. Install a fresh server and replace this branch again.' WHERE id = 1 AND restore_state IN ('pending', 'running')",
+      );
+      await clearLink(tx, req.auth.id);
+    });
     app.sync.nudge();
     return statusJson();
   });

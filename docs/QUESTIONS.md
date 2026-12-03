@@ -13,6 +13,14 @@ Context (P7, 2026-11-28): HQ now answers "is the chain healthy?" (`GET /monitori
 **Recommended:** **A first**, because HQ needs a screen anyway for orders, employees, payroll and this, and a screen costs no outside service. Add B when the chain has more branches than the owner can check by eye.
 Answer: **A is built** (2026-11-28: the HQ screen, `docs/18`, Overview page). B (a message) is still open: say if you want it.
 
+### 35. After a lost branch PC, should the people's NAMES come back from HQ?
+
+Context (restore from HQ, 2026-12-03, `docs/24` §2 and §8): the sales, stock and registers of a lost branch come back from HQ, but HQ has never held the shop's accounts, so old records show their maker as "Former user 7". Names would survive if each branch sent HQ its user list (**names and roles only, never a password or PIN hash**), which HQ keeps beside the branch.
+- **A. No (as built).** Nothing about people leaves the branch. A restored shop shows "Former user N" and an admin renames them by hand (or makes new accounts).
+- **B. Yes, names and roles only.** A restored shop shows the real names, and the placeholders carry them (still inactive, nobody can sign in as them). Cost: a person's name and role sit at HQ too (HQ already holds the employees' names for HR), and a change of design in what goes up.
+**Recommended:** **A for now**; it is the safer default and nothing built makes B harder later.
+Answer:
+
 ### 21. Once branches are connected to HQ, who creates the branch staff (cashiers, managers)?
 
 Context (P3d, 2026-11-27): HQ now has its own staff accounts (name, password, role: viewer, catalog, admin). The people who work at a branch (cashiers, branch managers, the branch admin) are still made **at each branch**, in its own database, with ids of its own. The catalog already comes from HQ (P3a to P3c); this is the last thing the old plan said HQ would own.

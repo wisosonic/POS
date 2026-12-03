@@ -2,7 +2,7 @@ import { parse } from '@pos/core/validate';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { acceptRequest, declineRequest, listRequests } from './requests';
-import { createBranch, listBranches, newEnrolCodeFor, revokeBranch, updateBranch } from './service';
+import { createBranch, listBranches, newEnrolCodeFor, replaceBranch, revokeBranch, updateBranch } from './service';
 
 const createBody = z.object({
   code: z
@@ -67,6 +67,12 @@ export default async function branchRoutes(app: FastifyInstance) {
     const b = parse(declineBody, req.body ?? {});
     await app.staffTx(req, (tx) => declineRequest(tx, idOf(req), b.reason ?? null));
     return reply.status(204).send();
+  });
+
+  // Replace a branch's server (docs/24): the old token stops, a one-time code is made for the NEW server, and the branch's history is restored to it from HQ.
+  app.post('/branches/:id/replace', admin, async (req) => {
+    const issued = await app.staffTx(req, (tx) => replaceBranch(tx, idOf(req)));
+    return { enrolCode: issued.code, expiresAt: issued.expiresAt };
   });
 
   // The branch's token stops working at once; it has to connect again with a new code.

@@ -26,7 +26,7 @@ async function post(link: Link, rows: Fact[], opts: PushOptions): Promise<{ ok: 
   try {
     const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/facts`, {
       method: 'POST',
-      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }),
+      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }, link.instanceId),
       body: JSON.stringify({ rows }),
       signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(30_000)]),
     });
@@ -147,7 +147,7 @@ export async function verifyWithHq(db: Database, link: Link, opts: PushOptions =
     let hq: Digest | null = null;
     try {
       const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/digest?tbl=${t.name}`, {
-        headers: hqHeaders(link.token),
+        headers: hqHeaders(link.token, {}, link.instanceId),
         signal: AbortSignal.timeout(30_000),
       });
       if (!res.ok) return { error: `HQ answered ${res.status}` };

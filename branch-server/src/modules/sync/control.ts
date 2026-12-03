@@ -55,7 +55,7 @@ export async function runControl(db: Database, link: Link, opts: ControlOptions 
     if ('skipped' in computed) return computed;
     const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/control`, {
       method: 'POST',
-      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }),
+      headers: hqHeaders(link.token, { 'Content-Type': 'application/json' }, link.instanceId),
       body: JSON.stringify({ days: computed.days }),
       signal: AbortSignal.any([...(opts.signal ? [opts.signal] : []), AbortSignal.timeout(30_000)]),
     });

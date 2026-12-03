@@ -12,7 +12,10 @@ type Control = {
   at: string;
   outcome: { sent: number; mismatched: number; days: string[] } | { skipped: string } | { error: string };
 } | null;
+type Restore = { state: 'blocked' | 'pending' | 'running' | 'failed'; error: string | null; table: number; tables: number };
 type Status = {
+  /** Replacing a lost server (docs/24): null normally. */
+  restore: Restore | null;
   linked: boolean;
   hqUrl: string | null;
   branch: { code: string; name: string } | null;
@@ -163,6 +166,39 @@ export function HqLinkPage() {
         </div>
       )}
 
+      {s?.restore && (
+        <section className="banner warn" style={{ marginBottom: 16, display: 'grid', gap: 6 }} role="alert" data-testid="restore-card">
+          <strong>
+            {s.restore.state === 'blocked'
+              ? t('HQ does not recognise this server')
+              : s.restore.state === 'failed'
+                ? t('The restore did not finish')
+                : t('Restoring this branch’s history from HQ')}
+          </strong>
+          {s.restore.state === 'blocked' && (
+            <span>
+              {t(
+                'HQ does not recognise this server as the one this branch used before (a different server connected, or an older backup was restored). Nothing is sent to HQ and nothing can be recorded here. An HQ admin has to replace this branch’s server (HQ → Branches → Replace server); a fresh server then gets the history back from HQ.',
+              )}
+            </span>
+          )}
+          {(s.restore.state === 'pending' || s.restore.state === 'running') && (
+            <span data-testid="restore-progress">
+              {t('Table {n} of {total}.', { n: String(Math.min(s.restore.table + 1, s.restore.tables)), total: String(s.restore.tables) })}{' '}
+              {t('Nothing can be recorded on this server until it has finished. It carries on by itself after a stop.')}
+            </span>
+          )}
+          {s.restore.state === 'failed' && (
+            <>
+              <span>{s.restore.error}</span>
+              <span>
+                {t('This server cannot be used for the branch: install a fresh server and ask HQ to replace this branch’s server again.')}
+              </span>
+            </>
+          )}
+        </section>
+      )}
+
       {s && !s.linked && !withCode && <JoinChainWizard onHaveCode={() => setWithCode(true)} onWaiting={markWaiting} />}
 
       {s && !s.linked && withCode && (
@@ -188,6 +224,11 @@ export function HqLinkPage() {
             {t('One-time code')}
             <input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="off" spellCheck={false} dir="ltr" />
           </label>
+          <p className="muted" style={{ margin: 0 }}>
+            {t(
+              'Replacing a lost server? HQ → Branches → Replace server gives the code to type here, on a fresh install: the branch’s history comes back from HQ.',
+            )}
+          </p>
           <p className="muted" style={{ margin: 0 }}>
             {t(
               'After connecting, the products, prices and exchange rate come from HQ, and this branch’s sales go up to it. A branch that already has products of its own cannot be connected: use a fresh install and add the products at HQ.',

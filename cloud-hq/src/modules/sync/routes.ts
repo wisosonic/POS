@@ -7,13 +7,30 @@ import { z } from 'zod';
 import { MAX_BATCH_ROWS, MAX_CHANGES_PAGE, MIN_BRANCH_PROTOCOL, SYNC_PROTOCOL, type Fact } from '@pos/core/sync';
 import { APP_VERSION } from '../../version';
 import { cancelRequest, createRequest, requestStatus } from '../branches/requests';
-import { enrolBranch } from '../branches/service';
+import { enrolBranch, INSTANCE_ID, type ResolvedBranch } from '../branches/service';
+import { completeRestore, restorePlan, restoreRows, RESTORE_PAGE, startRestore } from '../restore/service';
 import { mimeOfStored, STORED_NAME } from '../catalog/images';
 import { reconcile } from '../facts/control';
 import { saveStatus, statusReportSchema } from '../monitoring/live';
 import { applyFacts, changesAfter, tableDigest } from '../facts/service';
 
 const LIMIT = { max: 10, timeWindow: '1 minute' };
+
+/**
+ * A branch whose database is not the one HQ knows, or whose history is being restored, may NOT send facts: HQ stores them with an upsert by (branch_id, id), so a
+ * fresh database starting again at sale 1 would silently replace the old sales (docs/24 §1). Pulling HQ's own data and the ping stay open, so the branch can say why.
+ */
+export function refuseWhileRestoring(branch: ResolvedBranch): void {
+  if (!branch.restoreState) return;
+  throw new AppError(
+    409,
+    'BRANCH_RESTORE_REQUIRED',
+    branch.restoreState === 'needed'
+      ? 'HQ does not recognise this database as the one this branch has been using, so it takes nothing from it (it would overwrite the branch’s history). An HQ admin has to replace this branch’s server (Branches).'
+      : 'This branch’s history is being restored from HQ. Nothing is taken from it until that has finished.',
+    { restore: branch.restoreState },
+  );
+}
 
 /**
  * What a branch server calls (docs/12-sync-and-hq.md §6-7). The branch signs in with its own token (`X-Branch-Token`), never a person's.
@@ -26,9 +43,12 @@ export default async function syncRoutes(app: FastifyInstance) {
   // The ONE open door of the sync side: the one-time code (about 49 bits, single use, 30 minutes, rate limited) is the credential,
   // like a sign-in. It answers with the branch's token, once.
   app.post('/sync/enrol', { config: { rateLimit: LIMIT } }, async (req) => {
-    const { code } = parse(z.object({ code: z.string().trim().min(6).max(24) }), req.body);
-    const done = await db.tx((tx) => enrolBranch(tx, code));
-    return { token: done.token, branch: done.branch };
+    const { code, instance } = parse(
+      z.object({ code: z.string().trim().min(6).max(24), instance: z.string().regex(INSTANCE_ID).optional() }),
+      req.body,
+    );
+    const done = await db.tx((tx) => enrolBranch(tx, code, instance));
+    return { token: done.token, branch: done.branch, restore: done.restore };
   });
 
   // A branch asks to join (docs/12 §26): three more open doors, all bounded. The request carries a secret the BRANCH made (HQ keeps its hash); when an
@@ -74,6 +94,7 @@ export default async function syncRoutes(app: FastifyInstance) {
     row: z.record(z.string(), z.union([z.number(), z.string(), z.null()])).optional(),
   });
   app.post('/sync/facts', { ...branch, bodyLimit: 8 * 1024 * 1024 }, async (req) => {
+    refuseWhileRestoring(req.branch);
     const b = parse(z.object({ rows: z.array(factRow).max(MAX_BATCH_ROWS) }), req.body);
     const applied = await db.tx((tx) => applyFacts(tx, req.branch.id, b.rows as Fact[]));
     return { applied };
@@ -93,6 +114,7 @@ export default async function syncRoutes(app: FastifyInstance) {
       .max(31),
   });
   app.post('/sync/control', branch, async (req) => {
+    refuseWhileRestoring(req.branch);
     const b = parse(control, req.body);
     const done = await db.tx((tx) => reconcile(tx, req.branch.id, b.days));
     return { checked: done.checked, mismatched: done.mismatched };
@@ -139,8 +161,42 @@ export default async function syncRoutes(app: FastifyInstance) {
     return { tbl, ...(await tableDigest(db, req.branch.id, tbl)) };
   });
 
+  // Replacing a lost branch (docs/24): HQ gives the branch's own history back, only while an admin has replaced its server and only to that branch.
+  // The plan first (what there is, and which users and warehouses the rows point at), then each table's rows in id order, then the branch's own
+  // fingerprints: only when they equal HQ's mirror does HQ accept the branch's facts again.
+  app.get('/sync/restore/plan', branch, async (req) => restorePlan(db, req.branch.id));
+  app.get('/sync/restore/rows', branch, async (req) => {
+    const q = parse(
+      z.object({
+        tbl: z.string().max(40),
+        after: z.coerce.number().int().min(0).default(0),
+        limit: z.coerce.number().int().min(1).max(RESTORE_PAGE).default(RESTORE_PAGE),
+      }),
+      req.query,
+    );
+    return restoreRows(db, req.branch.id, q.tbl, q.after, q.limit);
+  });
+  app.post('/sync/restore/start', branch, async (req) => {
+    await db.tx((tx) => startRestore(tx, req.branch.id));
+    return { ok: true };
+  });
+  app.post('/sync/restore/complete', { ...branch, bodyLimit: 64 * 1024 }, async (req) => {
+    const b = parse(
+      z.object({
+        digests: z.record(
+          z.string().max(40),
+          z.object({ count: z.number().int().min(0), maxPk: z.number().int().min(0), checksum: z.string().max(20) }),
+        ),
+      }),
+      req.body,
+    );
+    await db.tx((tx) => completeRestore(tx, req.branch.id, b.digests));
+    return { ok: true };
+  });
+
   // What is going on at the branch right now (docs/21): its tills, today's figures, its backup. HQ keeps only the latest (the owner's live board); the branch id comes from the token.
   app.post('/sync/status', { ...branch, bodyLimit: 256 * 1024 }, async (req) => {
+    refuseWhileRestoring(req.branch);
     const report = parse(statusReportSchema, req.body);
     await db.tx((tx) => saveStatus(tx, req.branch.id, report));
     return { ok: true };
@@ -158,6 +214,7 @@ export default async function syncRoutes(app: FastifyInstance) {
       ok: true,
       serverTime: new Date().toISOString(),
       branch: req.branch,
+      restore: req.branch.restoreState, // null normally; the branch must not send while it is not (docs/24)
       changeSeq: last?.seq ?? 0,
       protocol: SYNC_PROTOCOL,
       minBranchProtocol: MIN_BRANCH_PROTOCOL,
