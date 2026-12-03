@@ -11,6 +11,7 @@
     "create-admin": "tsx src/cli/create-admin.ts",
     "backup": "tsx src/cli/backup.ts",
     "restore": "tsx src/cli/restore.ts",
+    "adopt-backup": "tsx src/cli/adopt-backup.ts",
     "make-shop": "tsx tests/fixtures/shop/cli.ts",
     "etl": "tsx src/etl/cli.ts",
     "rehearse": "tsx src/cli/rehearse.ts",

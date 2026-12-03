@@ -140,7 +140,7 @@ const replaceLost = async (id: number) =>
   (await hq.http.post(`${api}/branches/${id}/replace`).set(adminAuth).send({})).body.enrolCode as string;
 let lostId = 0;
 const spare: FreshBranch[] = [];
-const fresh = async (options: { fetchImpl?: typeof fetch } = {}) => {
+const fresh = async (options: { fetchImpl?: typeof fetch; adoptFrom?: string } = {}) => {
   const x = await startFreshBranch(options);
   spare.push(x);
   return x;
@@ -350,5 +350,41 @@ describe('a connection that drops half-way', () => {
     expect(dropped).toBe(2); // it really was interrupted, twice
     expect(digestsOf(resumed.databasePath)).toEqual(await hqDigests(lostId));
     expect(scalar(resumed.databasePath, 'SELECT COUNT(*) FROM sync_outbox')).toBe(0);
+  });
+});
+
+describe('an old backup supplies the accounts, HQ supplies the history (US-restore-adopt)', () => {
+  it('the people, tills and settings come from the backup (no placeholders), and the days the backup lacks come from HQ', async () => {
+    // the nightly backup of the dead shop, taken now ...
+    const backupFile = `${src.databasePath}.nightly`;
+    const copy = openDatabase(src.databasePath, { readonly: true });
+    await copy.backup(backupFile);
+    copy.close();
+    // ... and a sale made after it, which only HQ has (the backup is a day old)
+    const code0 = await replaceLost(lostId);
+    const middle = await fresh();
+    expect((await connectTo(middle, code0)).status).toBe(200);
+    expect(await until(() => settled(middle), 60_000)).toBe(true);
+    expect((await sell(middle)).status).toBe(201);
+    expect(await until(() => inSync(middle))).toBe(true);
+    const atHq = await hqDigests(lostId);
+
+    // the replacement adopts the backup BEFORE it ever starts, then connects and restores
+    const r = await fresh({ adoptFrom: backupFile });
+    expect(scalar(r.databasePath, 'SELECT COUNT(*) FROM sales')).toBe(0);
+    const code = await replaceLost(lostId);
+    expect((await connectTo(r, code)).status).toBe(200);
+    expect(await until(() => settled(r), 60_000)).toBe(true);
+    expect(digestsOf(r.databasePath)).toEqual(atHq); // the newest sale came from HQ, not the backup
+
+    // Ann (account 3 in the dead shop) is herself, with her own password: not a placeholder
+    const db = openDatabase(r.databasePath, { readonly: true });
+    const ann = db.prepare('SELECT id, username, active FROM users WHERE id = 3').get();
+    const placeholders = db.prepare(`SELECT COUNT(*) AS n FROM users WHERE username LIKE 'former-user-%'`).get() as { n: number };
+    db.close();
+    expect(ann).toEqual({ id: 3, username: 'ann', active: 1 });
+    expect(placeholders.n).toBe(0);
+    expect((await r.http.post(`${api}/auth/login`).send({ username: 'ann', password: 'ann-password-1' })).status).toBe(200);
+    expect((await sell(r)).status).toBe(201); // and it sells on
   });
 });

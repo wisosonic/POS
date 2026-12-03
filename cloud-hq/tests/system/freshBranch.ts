@@ -7,6 +7,7 @@ import { migrate } from '../../../branch-server/src/db/migrate';
 import { seedReference } from '../../../branch-server/src/db/seed';
 import { openDatabase } from '../../../branch-server/src/db/open';
 import { hashPassword } from '../../../branch-server/src/auth/password';
+import { adoptBackup } from '../../../branch-server/src/backup/adopt';
 import { adminAuth, type Hq } from '../helpers';
 
 // A branch as a customer first installs it: no catalog of its own (only the starting units), one admin and one cashier. This is the only kind
@@ -26,16 +27,24 @@ export const PASSWORD = 'correct-horse-battery';
 export const api = '/api/v1';
 export const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 
-export async function startFreshBranch(options: { fetchImpl?: typeof fetch } = {}): Promise<FreshBranch> {
+export async function startFreshBranch(
+  options: {
+    fetchImpl?: typeof fetch;
+    /** a backup file to adopt the accounts, tills and settings from, instead of making boss and till1 */ adoptFrom?: string;
+  } = {},
+): Promise<FreshBranch> {
   const dir = mkdtempSync(join(tmpdir(), 'pos-fresh-'));
   const databasePath = join(dir, 'pos.db');
   migrate(databasePath);
   seedReference(databasePath);
-  const hash = await hashPassword(PASSWORD);
-  const raw = openDatabase(databasePath);
-  raw.prepare(`INSERT INTO users (username, name, role, password_hash) VALUES ('boss', 'boss', 'admin', ?)`).run(hash);
-  raw.prepare(`INSERT INTO users (username, name, role, password_hash) VALUES ('till1', 'till1', 'cashier', ?)`).run(hash);
-  raw.close();
+  if (options.adoptFrom) await adoptBackup({ backup: options.adoptFrom, to: databasePath });
+  else {
+    const hash = await hashPassword(PASSWORD);
+    const raw = openDatabase(databasePath);
+    raw.prepare(`INSERT INTO users (username, name, role, password_hash) VALUES ('boss', 'boss', 'admin', ?)`).run(hash);
+    raw.prepare(`INSERT INTO users (username, name, role, password_hash) VALUES ('till1', 'till1', 'cashier', ?)`).run(hash);
+    raw.close();
+  }
   const app = await buildApp({
     databasePath,
     reports: { worker: false },

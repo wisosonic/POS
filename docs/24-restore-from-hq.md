@@ -1,6 +1,6 @@
 # 24 · Replacing a lost branch server: restoring its history from HQ
 
-**Status:** slice 1 built and tested, 2026-12-03 (§4, §9). Written for whoever changes sync or recovery. Read `docs/12-sync-and-hq.md` (§3 going up, §14 verify, §22 what goes up, §24 the daily control), `docs/07-operations.md` (backup and restore) and `docs/23-first-run.md` first.
+**Status:** slice 1 and slice 2 built and tested, 2026-12-03 (§4, §9, §10). Written for whoever changes sync or recovery. Read `docs/12-sync-and-hq.md` (§3 going up, §14 verify, §22 what goes up, §24 the daily control), `docs/07-operations.md` (backup and restore) and `docs/23-first-run.md` first.
 
 ## 1. The problem, and the hazard that makes it urgent
 
@@ -41,11 +41,11 @@ Say this plainly on the screen: a restore from HQ recovers the money and stock h
 ## 4. Slices
 
 - **Slice 1 (this build):** §3 as written: the instance id and the refusal, replace and the code, the restore engine (plan, pages, placeholders, derived figures, verification), the selling stop, both screens (English and Arabic), tests, docs.
-- **Slice 2 (not built):** catching up a branch restored from an **older backup** that still has its own history (merge both ways: send what HQ lacks, take what the backup lacks). Until then the tool gives such a copy a new instance id, HQ refuses its facts, and the way out is to install fresh and replace. A database file copied back by hand (not with the restore tool) keeps its instance id and cannot be recognised: use the tool.
+- **Slice 2 (built, §10):** a nightly backup supplies the accounts, tills, settings and audit log; HQ supplies the history. They are used together WITHOUT merging: the fresh server adopts the backup's own tables (`npm run adopt-backup`), then is replaced from HQ as in slice 1. A backup restored over a connected branch with the restore tool still gets a new instance id and HQ refuses its facts; the way out is this. A database file copied back by hand (not with the restore tool) keeps its instance id and cannot be recognised: use the tool.
 
 ## 5. What this does not do
 
-It does not recover the shop's accounts, tills or settings (§2); it does not merge two histories (slice 2); it does not make HQ's own restore easier (`docs/17` §6); it does not change the daily control.
+It does not recover the shop's accounts, tills or settings (§2); it does not merge two histories (a backup's history is never put next to HQ's: HQ's wins, §10); it does not make HQ's own restore easier (`docs/17` §6); it does not change the daily control.
 
 ## 6. Safety rules to keep
 
@@ -79,4 +79,16 @@ HQ with a real source branch and a real fresh replacement: the replacement gets 
 - The restore needed one schema change beyond the identity: the trigger that refuses a sale in a closed register session is relaxed **only while a restore is running** (migration 0034), because the sales of long-closed sessions are exactly what is put back. The one-open-session-per-till rule is not affected.
 - The restored rows are inserted with capture off and the snapshot is written as **done**, so nothing old is queued or sent again (checked: the outbox is empty and capture is on afterwards).
 
-**Not built (slice 2):** catching up a branch restored from an **older backup** that still has its own history and its own accounts, tills and settings (a merge both ways). Today such a copy gets a new identity, HQ refuses its facts, and the way out is a fresh install and Replace. That is the common real case when a nightly backup exists, so it is the next piece: the backup supplies the accounts, tills and settings that HQ cannot, and HQ supplies the days after it.
+**Slice 2 is built** (2026-12-03), see §10.
+
+## 10. Slice 2: adopt the backup's own tables, take the history from HQ
+
+**Why not a merge.** A backup is a day old, and the rows that changed since (a customer's balance, a register closed, a sale's rest) cannot be written back into append-only tables, and rows the backup holds that HQ lacks would have to go up with ids HQ may already have used. Instead of reconciling two histories, the two sources each give what the other cannot: the **backup** gives the accounts, tills, settings and audit log (never at HQ), **HQ** gives the money and stock history (newer than any backup). Nothing is merged, so nothing can collide.
+
+**The steps (manual 3 and docs/07 §6):** install a FRESH server and **stop before the first-run page**; with the service stopped run `npm run adopt-backup --prefix branch-server -- --from <backup file>` (the passphrase from `BACKUP_PASSPHRASE`); start the service and sign in with the OLD password; an HQ admin presses **Replace server** and the code is typed at Settings → HQ link, exactly as in slice 1.
+
+**What `adopt-backup` copies** (`src/backup/adopt.ts`, columns the two databases share, one transaction): `warehouses`, `users` (same ids, same password and PIN hashes), `terminals` (a till's device token keeps working, so the tills do not need enrolling again), `store_settings`, `payment_methods` and `audit_log`. It replaces the fresh install's own seeded rows of the first five. It refuses (`NOT_FRESH`) a server that already has an account, an audit row, a sale, register or stock movement, or a link to HQ, and a backup with no active admin (`NO_ADMIN`); nothing is changed when it refuses. Because the real accounts are there with their numbers, the restore makes **no placeholder** for them (the known limit of §2 goes away for a restored shop); an account made after the backup was taken is still a placeholder.
+
+**Not adopted, on purpose:** holds, stocktakes, the per-payment split of customer payments (`payment_allocations`), approvals, print jobs, sessions and idempotency keys (short-lived or tied to rows that come from HQ), and anything the backup holds that HQ never received: **a sale in the backup that had not reached HQ is lost** (the backup's history is not used at all).
+
+**Tests:** `branch-server/tests/db/adopt-backup.test.ts` (4) and `cloud-hq/tests/system/restore.test.ts` (an older backup plus a newer sale only HQ has: the replacement ends identical to HQ, the accounts are the real ones, not placeholders, and it sells on).
