@@ -66,6 +66,7 @@ npm run build                 # the web app, into till/web/dist (the API serves 
 npm run backup --prefix branch-server -- --to <folder>           # safe while the API runs (BACKUP_PASSPHRASE encrypts)
 npm run backup --prefix cloud-hq -- --to <folder>                # HQ's own backup (same settings: BACKUP_DIR, BACKUP_PASSPHRASE...); restore with `npm run restore --prefix cloud-hq -- --from <file> --db <path> --force`, HQ stopped (docs/17)
 npm run restore --prefix branch-server -- --from <file> --db <path> [--force]   # stop the API first
+npm run drill:restore -- --shop <file>   # restore from HQ on a make-shop file, real programs (docs/24 §7, a few minutes)
 npm run rehearse --prefix branch-server -- --dump ../legacy/POSDB.sql   # ~30 s; ETL into a THROWAWAY db + invariants + a test sale + backup/restore. Run before and on cut-over day
 npm run preflight --prefix branch-server -- --env <service.env>      # read-only check of the till PC (printer, backups, rate, users, pictures)
 npm run check-hardware --prefix till                                 # read-only check of a till PC's printer, drawer and scanner as set on Settings > Hardware (TILL_DATA_DIR or -- --data-dir; docs/19, docs/07)

@@ -38,6 +38,7 @@
     "test:sandbox": "node scripts/sandbox-chain.mjs",
     "test:chain-screens": "node scripts/chain-screens.mjs",
     "test:first-run": "node scripts/first-run-screens.mjs",
+    "drill:restore": "npm --prefix branch-server exec -- tsx scripts/restore-drill.ts",
     "test:first-run-hq": "node scripts/first-run-hq-screens.mjs",
     "test:market": "npm --prefix marketplace run test",
     "test:market-chain": "node scripts/market-chain.mjs",
