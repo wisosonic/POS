@@ -1,4 +1,5 @@
 import type { Database, Queryable } from '@pos/core/adapter';
+import { REPORT_FRESH_SECONDS } from '../monitoring/live';
 import { backupProblem, branchHealth } from '../monitoring/service';
 
 // Telling the owner (docs/17 §5a, QUESTIONS #33 option B). A watcher reads the chain's health every minute, keeps one row per problem going on
@@ -16,7 +17,20 @@ export const ALERT_CODES = [
   'VERSION_TOO_OLD',
   'BACKUP_STALE',
   'BACKUP_FAILED',
+  // a till, as its branch reports it (docs/21): told only while the branch's report is fresh
+  'TILL_OFFLINE_WITH_MONEY',
+  'TILL_REGISTER_OPEN_LONG',
+  'TILL_PRINT_FAILING',
+  'TILL_PRINTER_AGENT_OFFLINE',
 ] as const;
+
+/** The codes a branch's status report gives each till, and the code each becomes here. */
+const TILL_CODES: Record<string, string> = {
+  OFFLINE_WITH_MONEY: 'TILL_OFFLINE_WITH_MONEY',
+  REGISTER_OPEN_LONG: 'TILL_REGISTER_OPEN_LONG',
+  PRINT_FAILING: 'TILL_PRINT_FAILING',
+  PRINTER_AGENT_OFFLINE: 'TILL_PRINTER_AGENT_OFFLINE',
+};
 
 export type AlertsOptions = {
   /** Where messages go. Without it nothing is sent, but alerts are still kept and shown. */
@@ -93,6 +107,14 @@ export function describe(code: string, name: string): string {
       return `${name}: no backup in the last day and a half`;
     case 'BACKUP_FAILED':
       return `${name}: the last backup failed`;
+    case 'TILL_OFFLINE_WITH_MONEY':
+      return `${name}: stopped answering while its register is open`;
+    case 'TILL_REGISTER_OPEN_LONG':
+      return `${name}: its register has been open for over 14 hours`;
+    case 'TILL_PRINT_FAILING':
+      return `${name}: receipts are not printing`;
+    case 'TILL_PRINTER_AGENT_OFFLINE':
+      return `${name}: its print agent is not answering`;
     default:
       return `${name}: ${code}`;
   }
@@ -138,12 +160,50 @@ export class AlertService {
 
   /** What is wrong right now, as the list of problems that deserve a message. */
   async current(): Promise<Current[]> {
+    return (await this.look()).items;
+  }
+
+  /** `items`: what is wrong now. `unsure`: branches whose till report is too old to say (their till alerts are neither raised nor ended). */
+  private async look(): Promise<{ items: Current[]; unsure: Set<number> }> {
     const out: Current[] = [];
+    const unsure = new Set<number>();
     const branches = await branchHealth(this.db, { staleMinutes: this.options.staleMinutes ?? 10, now: this.clock() });
     for (const b of branches)
       for (const code of b.problems)
         if ((ALERT_CODES as readonly string[]).includes(code))
           out.push({ key: `branch:${b.id}:${code}`, code, branchId: b.id, label: describe(code, `${plain(b.name)} (${plain(b.code)})`) });
+    // The tills, from each branch's latest status report. A branch that stopped reporting is told as SILENT; its tills' alerts are then held, not ended.
+    const reports = await this.db.all<{ branch_id: number; reported_at: string; body: string }>(
+      'SELECT branch_id, reported_at, body FROM branch_status',
+    );
+    const byBranch = new Map(reports.map((r) => [r.branch_id, r]));
+    const now = this.clock().getTime();
+    for (const b of branches) {
+      const row = byBranch.get(b.id);
+      let tills: { code?: unknown; name?: unknown; alerts?: unknown }[] | null = null;
+      if (row && now - Date.parse(row.reported_at) <= REPORT_FRESH_SECONDS * 1000) {
+        try {
+          const parsed = (JSON.parse(row.body) as { tills?: unknown }).tills;
+          if (Array.isArray(parsed)) tills = parsed;
+        } catch {
+          tills = null;
+        }
+      }
+      if (tills === null) {
+        unsure.add(b.id);
+        continue;
+      }
+      for (const t of tills) {
+        if (!Array.isArray(t.alerts)) continue;
+        for (const a of t.alerts) {
+          const code = typeof a === 'string' ? TILL_CODES[a] : undefined;
+          if (!code) continue;
+          // the till's name was typed at the branch: plain characters only
+          const who = `${plain(b.name)} (${plain(b.code)}), till ${plain(String(t.name ?? t.code ?? ''))}`;
+          out.push({ key: `till:${b.id}:${plain(String(t.code ?? ''))}:${code}`, code, branchId: b.id, label: describe(code, who) });
+        }
+      }
+    }
     // A branch asking to join (docs/12 §35). Its name was typed by whoever filled in the form at the branch: only plain characters go into a message.
     const requests = await this.db.all<{ id: number; name: string }>(
       "SELECT id, name FROM branch_requests WHERE status = 'pending' ORDER BY id",
@@ -153,7 +213,7 @@ export class AlertService {
     const bp = backupProblem(await this.backups.status());
     if (bp && (ALERT_CODES as readonly string[]).includes(bp))
       out.push({ key: `hq:${bp}`, code: bp, branchId: null, label: describe(bp, 'HQ') });
-    return out;
+    return { items: out, unsure };
   }
 
   /** One look: update the alerts, then send what is due. Never throws; two looks never overlap. */
@@ -174,7 +234,7 @@ export class AlertService {
     const now = this.clock();
     const nowIso = now.toISOString();
     const grace = (this.options.graceMinutes ?? 5) * MIN;
-    const current = await this.current(); // read before the transaction opens: nothing slow goes inside it
+    const { items: current, unsure } = await this.look(); // read before the transaction opens: nothing slow goes inside it
     const keys = new Set(current.map((c) => c.key));
     await this.db.tx(async (tx) => {
       const open = await tx.all<Row>('SELECT * FROM alerts WHERE resolved_at IS NULL');
@@ -197,6 +257,7 @@ export class AlertService {
       }
       for (const row of open) {
         if (keys.has(row.key)) continue;
+        if (row.key.startsWith('till:') && unsure.has(Number(row.key.split(':')[1]))) continue; // no fresh report: not known to be over
         // Over. One that never became an alert just goes away; one that did is announced.
         await tx.run(
           'UPDATE alerts SET resolved_at = ?, resolved_sent_at = CASE WHEN opened_at IS NULL THEN ? ELSE NULL END WHERE id = ?',

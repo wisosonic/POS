@@ -189,3 +189,62 @@ describe('a branch asking to join is told to the owner (US-OPS-alerts)', () => {
     expect(texts()[1]).toContain('Answered:');
   });
 });
+
+describe('a till with something wrong is told to the owner (US-OPS-alerts, docs/21)', () => {
+  const report = (minutes: number, tills: unknown[]) =>
+    hq.app.database.run(
+      `INSERT INTO branch_status (branch_id, reported_at, body) VALUES (?, ?, ?)
+       ON CONFLICT (branch_id) DO UPDATE SET reported_at = excluded.reported_at, body = excluded.body`,
+      [branchId, at(minutes).toISOString(), JSON.stringify({ tills })],
+    );
+  const till = (alerts: string[]) => ({ code: 'T1', name: 'Front <!channel> till', alerts });
+
+  it('after the grace period, with the till named in plain characters', async () => {
+    await seen(498);
+    await tickAt(498); // the branch is back: what was said earlier is over
+    await tickAt(499);
+    sent = [];
+    await seen(500);
+    await report(500, [till(['REGISTER_OPEN_LONG', 'PRINT_FAILING'])]);
+    await tickAt(500); // watched
+    expect(sent).toHaveLength(0);
+    await seen(506);
+    await report(506, [till(['REGISTER_OPEN_LONG', 'PRINT_FAILING'])]);
+    await tickAt(506);
+    expect(texts()).toHaveLength(1);
+    const text = texts()[0]!;
+    expect(text).toContain('Alert shop (AL1), till Front channel till: its register has been open for over 14 hours');
+    expect(text).toContain('receipts are not printing');
+    expect(text).not.toContain('<');
+    expect(text).not.toContain('!');
+  });
+
+  it('a report that has gone stale neither repeats nor ends them, and a fresh one that is clean ends them', async () => {
+    await seen(520);
+    await tickAt(520); // the till report is 14 minutes old: unsure, not over
+    expect(sent).toHaveLength(1);
+    expect(texts().filter((t) => t.startsWith('Over')).length).toBe(0);
+    await seen(525);
+    await report(525, [till(['REGISTER_OPEN_LONG'])]); // the printing problem is gone
+    await tickAt(525);
+    const over = texts().filter((t) => t.includes('Over:'));
+    expect(over).toHaveLength(1);
+    expect(over[0]).toContain('receipts are not printing');
+    expect(over[0]).not.toContain('open for over 14 hours');
+  });
+
+  it('a till alert code the branch invents is ignored', async () => {
+    await seen(540);
+    await report(540, [till(['SOMETHING_NEW'])]);
+    await tickAt(540); // the register alert from before is over now; the invented code is nothing
+    expect(texts().at(-1)).toContain('Over:');
+    const before = sent.length;
+    await seen(550);
+    await report(550, [till(['SOMETHING_NEW'])]);
+    await tickAt(550);
+    await seen(560);
+    await report(560, [till(['SOMETHING_NEW'])]);
+    await tickAt(560);
+    expect(sent.length).toBe(before);
+  });
+});

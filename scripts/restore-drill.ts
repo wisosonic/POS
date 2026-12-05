@@ -128,12 +128,26 @@ async function main() {
   const category = (await call(HQ, 'POST', '/categories', hqAdmin, { name: 'Drill' })).body.id as number;
   const products = shop.prepare('SELECT * FROM products ORDER BY id').all() as Record<string, any>[]; // eslint-disable-line @typescript-eslint/no-explicit-any
   const idMap = new Map<number, number>();
+  // HQ allows one active product per barcode, so a shop whose products share a barcode (the legacy data does) joins with them FOLDED into one,
+  // as Menu > Duplicate barcodes does: the first product keeps the code and the others' history points at it (docs/24 §10).
+  const firstWithCode = new Map<string, Record<string, any>>(); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const folded: [Record<string, any>, Record<string, any>][] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const toCreate: Record<string, any>[] = []; // eslint-disable-line @typescript-eslint/no-explicit-any
+  for (const p of products) {
+    const code = String(p.barcode ?? '');
+    const first = code ? firstWithCode.get(code) : undefined;
+    if (first) folded.push([p, first]);
+    else {
+      if (code) firstWithCode.set(code, p);
+      toCreate.push(p);
+    }
+  }
   let next = 0;
   let skipped = 0;
   await Promise.all(
     Array.from({ length: 8 }, async () => {
       for (;;) {
-        const p = products[next++];
+        const p = toCreate[next++];
         if (!p) return;
         const r = await call(HQ, 'POST', '/products', hqAdmin, {
           name: p.name,
@@ -149,7 +163,10 @@ async function main() {
       }
     }),
   );
-  say(`HQ catalog: ${idMap.size} products made${skipped ? `, ${skipped} skipped (a shared barcode)` : ''} in ${secs(Date.now() - t0)}`);
+  for (const [p, first] of folded) if (idMap.has(first.id)) idMap.set(p.id, idMap.get(first.id)!);
+  say(
+    `HQ catalog: ${toCreate.length - skipped} products made, ${folded.length} folded into another with the same barcode (their history follows it)${skipped ? `, ${skipped} refused by HQ` : ''} in ${secs(Date.now() - t0)}`,
+  );
 
   const code = (await call(HQ, 'POST', '/branches', hqAdmin, { code: 'DRILL', name: 'Drill shop', kind: 'sale' })).body.enrolCode as string;
   const instance = 'a'.repeat(32);
@@ -199,6 +216,10 @@ async function main() {
     }
   }
   say(`HQ's mirror loaded: ${loaded} rows in ${secs(Date.now() - t1)} (${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${k} ${n}`).join(', ')})`);
+  must(
+    droppedSaleItems.size === 0 && counts['sale_items'] === (shop.prepare('SELECT COUNT(*) AS n FROM sale_items').get() as { n: number }).n,
+    'no sale line was left out of the load (every product of the shop, shared barcodes included, has a home at HQ)',
+  );
   const branchId = (await call(HQ, 'GET', '/branches', hqAdmin)).body.data.find((b: { code: string }) => b.code === 'DRILL').id as number;
 
   // ---- 3. replace and restore --------------------------------------------------------------------------------------------------------------------

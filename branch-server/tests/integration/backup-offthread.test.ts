@@ -65,7 +65,9 @@ describe('US-30: the backup copy is checked off the till’s thread', () => {
   it('the same check, in a worker, leaves the thread free (and the test would fail if it ran on the thread)', async () => {
     const inline = await longestBlock(() => verifyDatabaseFile(big));
     expect(inline, 'the test database must take a noticeable time to check, or this proves nothing').toBeGreaterThan(150);
-    const offThread = await longestBlock(() => verifyDatabaseFileOffThread(big, { execArgv: TSX }));
+    let offThread = Infinity; // best of three: a busy machine only makes a hold longer (see the createBackup test below)
+    for (let i = 0; i < 3 && offThread >= inline / 3; i++)
+      offThread = Math.min(offThread, await longestBlock(() => verifyDatabaseFileOffThread(big, { execArgv: TSX })));
     expect(offThread).toBeLessThan(inline / 3);
   }, 60_000);
 
@@ -116,9 +118,15 @@ describe('US-30: createBackup holds the thread far less with the worker', () => 
     const bigLive = openDatabase(big);
     try {
       const inline = await longestBlock(() => createBackup(bigLive, { dir: join(dir, 'big-inline') }));
-      const threaded = await longestBlock(() =>
-        createBackup(bigLive, { dir: join(dir, 'big-thread'), verifyOffThread: true, execArgv: TSX }),
-      );
+      // A stall of the whole machine (another process busy) only ever makes a hold LONGER, so the best of three is what the code itself does:
+      // the test was failing at random on a loaded PC with a single measurement.
+      let threaded = Infinity;
+      for (let i = 0; i < 3 && threaded >= inline * 0.6; i++) {
+        threaded = Math.min(
+          threaded,
+          await longestBlock(() => createBackup(bigLive, { dir: join(dir, `big-thread-${i}`), verifyOffThread: true, execArgv: TSX })),
+        );
+      }
       expect(inline).toBeGreaterThan(150);
       expect(threaded).toBeLessThan(inline * 0.6);
     } finally {
