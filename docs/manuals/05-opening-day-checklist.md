@@ -17,6 +17,8 @@ Shop: ________________  Date: ____________  Installer: ________________  Owner /
 | ☐ | HQ **Backups** page: a backup was made today ("Back up now"), it is **encrypted**, and **copied to a second place** | [02](02-hq-installation.md) Part 7 |
 | ☐ | **The HQ restore drill was done** on another machine and HQ was seen to open from the copy | [02](02-hq-installation.md) Part 7 |
 | ☐ | The backup **passphrase is written on paper and kept away from the machine**; the owner knows where | [02](02-hq-installation.md) Part 3 |
+| ☐ | **Messages reach the owner:** `ALERT_WEBHOOK_URL` is set in `service.env` (Slack, Discord, Mattermost or ntfy). Stop a connected shop's server for 15 minutes: the owner's phone gets "has not been heard from", and "Over" when it is started again. Without this, nobody is told when a shop goes quiet | [02](02-hq-installation.md) Appendix, [17](../17-chain-rollout.md) §5a |
+| ☐ | **The managers and admins of the shops** are made at HQ under **Branch accounts** (name, role, the shops each works at). Each chose their own password at their first sign-in at the shop | [02](02-hq-installation.md) Part 5 |
 
 ## B · The shop's server PC
 
@@ -38,7 +40,8 @@ Shop: ________________  Date: ____________  Installer: ________________  Owner /
 | ☐ | Check | If it fails |
 |---|---|---|
 | ☐ | The shop's **admin** has a long password that only the admin knows | [03](03-branch-server-installation.md) Part 5 |
-| ☐ | Each manager and each cashier has an account (Settings → Users); each chose their own password at first sign-in; each cashier has a PIN if wanted. **Managers and admins use a password, never a PIN** | [03](03-branch-server-installation.md) Part 6 |
+| ☐ | Each **cashier** has an account (Settings → Users); each chose their own password at first sign-in; each has a PIN if wanted. In a chain, the **managers and admins** come from HQ (they appear in Users as "Managed at HQ"); a shop with no HQ makes them here too. **Managers and admins use a password, never a PIN** | [03](03-branch-server-installation.md) Part 6 |
+| ☐ | A manager made at HQ **signs in at this shop's till**, also with the shop's connection to HQ unplugged | [03](03-branch-server-installation.md) Part 6 |
 | ☐ | The shop's name, the receipt header and the **receipt width** (42 for 80 mm, 32 for 58 mm) are right (Settings → Shop and receipts; the first-run page asked for them, and a new server starts with another shop's name, so **read a test receipt**) | [03](03-branch-server-installation.md) Part 6 |
 
 ## D · Each till (one block per till; copy this block)

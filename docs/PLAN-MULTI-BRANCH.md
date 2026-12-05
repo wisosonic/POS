@@ -4,7 +4,7 @@
 
 ## Progress
 
-**2026-12-05, branch staff (#21 option C, `docs/12` §37):** HQ makes the managers and admins and sends each to the branches it is assigned to (`users`/`user_branches` at HQ, migration 0030; `users.hq_id`/`password_version` at the branch, migration 0035); cashiers stay local; a manager signs in with HQ away; an HQ password reset wins only with a higher version; a name clash is skipped and audited. HQ page *Branch accounts*; the branch Users screen shows Managed at HQ. Not built: a browser step for the new HQ page, an HQ view of branch-side name clashes.
+**2026-12-05, branch staff (#21 option C, `docs/12` §37):** HQ makes the managers and admins and sends each to the branches it is assigned to (`users`/`user_branches` at HQ, migration 0030; `users.hq_id`/`password_version` at the branch, migration 0035); cashiers stay local; a manager signs in with HQ away; an HQ password reset wins only with a higher version; a name clash is skipped and audited. HQ page *Branch accounts*; the branch Users screen shows Managed at HQ. The HQ page has a browser step (`cloud-hq/tests/e2e/branch-staff.spec.ts`). Not built: an HQ view of branch-side name clashes.
 
 Last updated: 2026-12-05 (branch staff: HQ owns managers and admins, QUESTIONS #21 option C)
 
