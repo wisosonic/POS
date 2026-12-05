@@ -79,7 +79,7 @@ async function until(what, fn, ms = 45_000, every = 500) {
 // The same packing rules `npm run pack:project` uses (scripts/pack-project.mjs): what the installation manuals tell a person to copy is what this test installs.
 const copyProject = (project, dest) => packProject(repo, project, dest);
 function run(cwd, cmd, args, env = {}) {
-  const r = spawnSync(cmd, args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', shell: process.platform === 'win32' });
+  const r = spawnSync(cmd, args, { cwd, env: { ...process.env, ALERT_WEBHOOK_URL: '', ...env }, encoding: 'utf8', shell: process.platform === 'win32' });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} failed in ${cwd}\n${(r.stderr || r.stdout || '').split('\n').slice(-15).join('\n')}`);
   return r.stdout;
 }
@@ -108,7 +108,7 @@ function start(name, cwd, args, env) {
   const log = openSync(join(box(cwd), 'logs', `${name}.log`), 'a');
   const child = spawn(process.execPath, ['--import', 'tsx', ...args], {
     cwd: box(cwd),
-    env: { ...process.env, FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
+    env: { ...process.env, ALERT_WEBHOOK_URL: '', FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
     stdio: ['ignore', log, log],
   });
   programs[name] = { child, cwd, args, env };

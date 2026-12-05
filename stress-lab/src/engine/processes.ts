@@ -54,7 +54,7 @@ export class ProcessManager {
     const log = openSync(logPath, 'a');
     const child = spawn(process.execPath, ['--import', 'tsx', ...args], {
       cwd,
-      env: { ...process.env, FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
+      env: { ...process.env, ALERT_WEBHOOK_URL: '', FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
       stdio: ['ignore', log, log],
       windowsHide: true,
     });

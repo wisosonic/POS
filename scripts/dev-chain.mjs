@@ -100,7 +100,7 @@ if (adminPassword) {
   for (const p of parts.filter((x) => x.name !== 'hq')) {
     const r = spawnSync(process.execPath, ['--import', 'tsx', 'src/cli/create-admin.ts', 'admin', adminPassword], {
       cwd: join(root, 'branch-server'),
-      env: { ...process.env, DATABASE_PATH: join(p.dir, p.db) },
+      env: { ...process.env, ALERT_WEBHOOK_URL: '', DATABASE_PATH: join(p.dir, p.db) },
       encoding: 'utf8',
     });
     if (r.status !== 0) {
@@ -112,7 +112,7 @@ if (adminPassword) {
 
 function launch(p) {
   const env = {
-    ...process.env,
+    ...process.env, ALERT_WEBHOOK_URL: '',
     FORCE_COLOR: '0',
     PORT: String(p.port),
     DATABASE_PATH: join(p.dir, p.db),

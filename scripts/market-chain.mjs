@@ -39,7 +39,7 @@ const must = (cond, what) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function npm(cwd, args, env = {}) {
-  const r = spawnSync('npm', args, { cwd, env: { ...process.env, ...env }, encoding: 'utf8', shell: process.platform === 'win32' });
+  const r = spawnSync('npm', args, { cwd, env: { ...process.env, ALERT_WEBHOOK_URL: '', ...env }, encoding: 'utf8', shell: process.platform === 'win32' });
   if (r.status !== 0) throw new Error(`npm ${args.join(' ')} failed in ${cwd}\n${(r.stderr || r.stdout || '').split('\n').slice(-12).join('\n')}`);
 }
 const freePort = () =>
@@ -56,7 +56,7 @@ function start(name, cwd, env) {
   const log = openSync(join(work, 'logs', `${name}.log`), 'a');
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd,
-    env: { ...process.env, FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
+    env: { ...process.env, ALERT_WEBHOOK_URL: '', FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
     stdio: ['ignore', log, log],
   });
   children.push(child);

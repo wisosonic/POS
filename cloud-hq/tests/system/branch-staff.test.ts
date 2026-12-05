@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { adminAuth, startHq, type Hq } from '../helpers';
 import { startCtx, type TestCtx } from '../../../branch-server/tests/helpers/app';
+import { pullOnce } from '../../../branch-server/src/modules/sync/down';
+import { getLink } from '../../../branch-server/src/modules/sync/service';
 
 // Managers and admins of the branches are made at HQ (US-HQ-staff, QUESTIONS #21 option C, docs/12 §36): HQ sends each branch only the accounts assigned to
 // it, with the password hash and never a PIN; the branch keeps its own user ids; cashiers stay local; a manager can sign in with HQ away.
@@ -202,6 +204,38 @@ describe('a manager made at HQ reaches only the branches assigned (US-HQ-staff)'
     expect(await local(a, 'dina')).toMatchObject({ role: 'cashier', hq_id: null }); // still the local cashier
     expect((await signIn(a, 'dina', 'password-12345')).status).toBe(200);
     expect((await signIn(a, 'dina', 'dina-hq-password-1')).status).toBe(401);
+  });
+
+  it('an account already switched off for this branch is not created here at all, but one that exists is switched off', async () => {
+    const link = (await getLink(a.app.database))!;
+    const before = (await a.app.database.one<{ down_cursor: number }>('SELECT down_cursor FROM sync_control WHERE id = 1'))!.down_cursor;
+    const row = (active: number) => ({
+      id: 888_001,
+      username: 'late.ghost',
+      name: 'Late Ghost',
+      role: 'manager',
+      password_hash: '$argon2id$v=19$m=1024,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGg',
+      password_version: 1,
+      must_reset_password: 1,
+      active,
+      created_at: '2026-12-05T00:00:00.000Z',
+    });
+    const page = (seq: number, active: number) =>
+      (async () =>
+        new Response(JSON.stringify({ changes: [{ seq, tbl: 'users', pk: 888_001, op: 'u', row: row(active) }], next: seq, more: false }), {
+          status: 200,
+        })) as unknown as typeof fetch;
+    // switched off before it ever arrived: no row
+    expect(await pullOnce(a.app.database, link, { fetchImpl: page(before + 1, 0) })).toMatchObject({ applied: 1 });
+    expect(await local(a, 'late.ghost')).toBeUndefined();
+    // the same account arriving active is created, and a later switch-off closes it
+    await a.app.database.run('UPDATE sync_control SET down_cursor = ? WHERE id = 1', [before]);
+    await pullOnce(a.app.database, link, { fetchImpl: page(before + 1, 1) });
+    expect(await local(a, 'late.ghost')).toMatchObject({ active: 1, hq_id: 888_001 });
+    await a.app.database.run('UPDATE sync_control SET down_cursor = ? WHERE id = 1', [before]);
+    await pullOnce(a.app.database, link, { fetchImpl: page(before + 1, 0) });
+    expect(await local(a, 'late.ghost')).toMatchObject({ active: 0 });
+    await a.app.database.run('UPDATE sync_control SET down_cursor = ? WHERE id = 1', [before]); // leave the live loop where it was
   });
 
   it('the log of what HQ sent never holds a password or its hash', async () => {

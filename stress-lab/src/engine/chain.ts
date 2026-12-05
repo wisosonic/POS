@@ -83,7 +83,7 @@ function cli(cwd: string, script: string, args: string[], env: Record<string, st
   return new Promise((resolve, reject) => {
     const c = spawn(process.execPath, ['--import', 'tsx', script, ...args], {
       cwd,
-      env: { ...process.env, ...env },
+      env: { ...process.env, ALERT_WEBHOOK_URL: '', ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });

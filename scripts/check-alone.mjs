@@ -59,7 +59,7 @@ for (const p of PROJECTS) {
   const data = mkdtempSync(join(tmpdir(), `pos-alone-${p.name}-`));
   const child = spawn(process.execPath, ['--import', 'tsx', ...(p.entry ?? ['src/index.ts'])], {
     cwd: join(root, p.dir),
-    env: { ...process.env, PORT: String(p.port), HOST: '127.0.0.1', NODE_ENV: 'development', ...p.env(data) },
+    env: { ...process.env, ALERT_WEBHOOK_URL: '', PORT: String(p.port), HOST: '127.0.0.1', NODE_ENV: 'development', ...p.env(data) },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';

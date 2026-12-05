@@ -43,7 +43,7 @@ const must = (cond, what) => {
 function npm(cwd, args, env = {}) {
   const r = spawnSync("npm", args, {
     cwd,
-    env: { ...process.env, ...env },
+    env: { ...process.env, ALERT_WEBHOOK_URL: '', ...env },
     encoding: "utf8",
     shell: process.platform === "win32",
   });
@@ -68,7 +68,7 @@ function start(name, cwd, env) {
   const log = openSync(join(work, "logs", `${name}.log`), "a");
   const child = spawn(process.execPath, ["--import", "tsx", "src/index.ts"], {
     cwd,
-    env: { ...process.env, FORCE_COLOR: "0", HOST: "127.0.0.1", ...env },
+    env: { ...process.env, ALERT_WEBHOOK_URL: '', FORCE_COLOR: "0", HOST: "127.0.0.1", ...env },
     stdio: ["ignore", log, log],
   });
   children.push(child);
