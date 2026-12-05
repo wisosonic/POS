@@ -30,6 +30,8 @@ import reportRoutes from './modules/reports/routes';
 import purchasingRoutes from './modules/purchasing/routes';
 import customerRoutes from './modules/customers/routes';
 import { BackupService, type BackupSettings } from './backup/service';
+import { AlertService, type AlertsOptions } from './modules/alerts/service';
+import alertRoutes from './modules/alerts/routes';
 import backupRoutes from './modules/backup/routes';
 import monitoringRoutes from './modules/monitoring/routes';
 import hrRoutes from './modules/hr/routes';
@@ -67,6 +69,8 @@ declare module 'fastify' {
     uploadsDir: string;
     /** Backups of HQ's database: scheduled, on demand, and reported (docs/07 §3). */
     backups: BackupService;
+    /** The watcher that tells the owner when something in the chain is wrong (docs/17 §5a). */
+    alerts: AlertService;
   }
   interface FastifyRequest {
     branch: ResolvedBranch;
@@ -101,6 +105,8 @@ export type CentralOptions = {
   webDist?: string;
   /** Backups (docs/07 §3). Without a folder there are none. `schedule: false` keeps the timer off (tests). */
   backup?: Omit<BackupSettings, 'uploadsDir'> & { schedule?: boolean };
+  /** Messages to the owner (docs/17 §5a). Without an address nothing is sent, alerts are still kept. `schedule: false` keeps the timer off (tests). */
+  alerts?: AlertsOptions;
 };
 
 /**
@@ -130,7 +136,16 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
   );
   app.decorate('backups', backups);
   if (options.backup?.schedule !== false) backups.start();
-  app.addHook('preClose', async () => backups.stop());
+  const alerts = new AlertService(app.database, backups, options.alerts ?? {}, {
+    info: (o, m) => app.log.info(o, m),
+    error: (o, m) => app.log.error(o, m),
+  });
+  app.decorate('alerts', alerts);
+  if (options.alerts?.schedule !== false) alerts.start();
+  app.addHook('preClose', async () => {
+    backups.stop();
+    alerts.stop();
+  });
   app.addHook('onClose', async () => db.close());
   app.setErrorHandler(errorHandler);
   // The HQ screen is a single-page app: a page address such as /branches belongs to its router, so a browser asking for it gets the app.
@@ -254,6 +269,7 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
       await api.register(customerRoutes);
       await api.register(backupRoutes);
       await api.register(monitoringRoutes);
+      await api.register(alertRoutes);
       await api.register(hrRoutes);
       await api.register(payrollRoutes);
       await api.register(scheduleRoutes);

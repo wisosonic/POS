@@ -4,7 +4,7 @@
 
 ## Progress
 
-Last updated: 2026-12-03 (a branch asks to join the chain; P0 docs fixed)
+Last updated: 2026-12-05 (owner alerts: HQ sends messages to a web address)
 
 | Phase | Status | Notes |
 |---|---|---|
@@ -17,7 +17,7 @@ Last updated: 2026-12-03 (a branch asks to join the chain; P0 docs fixed)
 | P6 HR (6a attendance, 6b payroll engine, 6c payslips) | **6a-1 done (employees, attendance PIN, punches, adjustments, daily view), 6b done (payroll engine, profiles, rules, loans, runs, payslips)**; 6a-2 done (shifts, rosters, holidays, leave, the plan beside attendance), 6c done (HR and payroll roles, payslip page and print link, employee self-service, audit of views)** (all of P6 built) | Detail in `docs/16-hr.md` |
 | P9 Online marketplace (9a-9d) | **9a built and deployed (2026-12-01):** storefront, accounts, zones, availability, placing and cancelling an order; **9b built (2026-12-01, deployed):** the shop accepts, packs, sends out and records the delivery (a cash sale) or failure at its till screen; **9c built (2026-12-01, not deployed):** drivers, delivery runs, the driver's phone page, cash counted with the shortage written down, no-show limit; **9d built (2026-12-01, not deployed):** sign-up puzzle, session and rate limits, password change, order brakes, in-page notices, online reports, load test | `docs/22-marketplace.md`. Live at `/shop/` on the cloud server but nothing to order yet (no rate, shop or area at HQ there) |
 | P8 Move to PostgreSQL | not started | When servers reach real machines |
-| P7 Operations and cut-over | **built on one machine** (HQ backups, monitoring, HQ install scripts, a multi-branch burst test, the rollout runbook); **nothing run on real machines yet** | `docs/17-chain-rollout.md`. Not built: push alerts (#33; the HQ screen itself now exists, `docs/18`), an end-to-end branch provisioning script |
+| P7 Operations and cut-over | **built on one machine** (HQ backups, monitoring, HQ install scripts, a multi-branch burst test, the rollout runbook); **nothing run on real machines yet** | `docs/17-chain-rollout.md`. Owner alerts are built (2026-12-05, `docs/17` §5a: a webhook, grace period, reminders, "over" notice). Not built: e-mail/SMS directly (#33; the HQ screen itself now exists, `docs/18`), an end-to-end branch provisioning script |
 
 ### Log
 - 2026-12-03: **Lost branch, slice 2: an old backup supplies the accounts, HQ the history (`docs/24` §10).** Not a merge: `npm run adopt-backup` copies the backup's users (same ids and hashes), tills (tokens kept), settings, warehouses, payment methods and audit log into a FRESH server, which is then replaced from HQ as in slice 1 (no placeholders for real accounts). Refuses a used server or a backup with no admin. Tests: `adopt-backup.test.ts` (4) and a system test (older backup + a newer sale only HQ has). Not adopted: holds, stocktakes, payment allocations; sales not yet at HQ are lost. **Not deployed** (a branch-side tool; HQ unchanged).

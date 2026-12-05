@@ -106,3 +106,11 @@ export async function branchHealth(
   }
   return out;
 }
+
+/** What HQ's own backup says, as one problem code (null: fine). */
+export function backupProblem(backup: { configured: boolean; stale: boolean; lastRun: { ok: boolean } | null }): string | null {
+  if (!backup.configured) return 'BACKUP_NOT_CONFIGURED';
+  if (backup.stale) return 'BACKUP_STALE';
+  if (backup.lastRun && !backup.lastRun.ok) return 'BACKUP_FAILED';
+  return null;
+}

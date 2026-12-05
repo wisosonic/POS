@@ -61,7 +61,18 @@ A backup is a consistent copy made while the server works (SQLite's online backu
 | `NOT_PULLING` | HQ has changes for it and it has not asked for a while | restart the branch server; look at its log |
 | `MISMATCH` | a day where the branch and HQ hold different amounts | the branch re-sends: `POST /sync/resync`; the branch page "HQ link" shows it |
 
-and `backup.problem` (`BACKUP_NOT_CONFIGURED`, `BACKUP_STALE` after 36 hours, `BACKUP_FAILED`). It is the **Overview** page of the HQ screen (`docs/18`); there is no outbound alert (e-mail, SMS): look at it each morning, or point a monitor at the API. Whether to add messages is an owner decision (`docs/QUESTIONS.md` #33).
+and `backup.problem` (`BACKUP_NOT_CONFIGURED`, `BACKUP_STALE` after 36 hours, `BACKUP_FAILED`). It is the **Overview** page of the HQ screen (`docs/18`); it is also sent as a message (§5a).
+
+## 5a. Alerts to the owner (QUESTIONS #33, option B; built 2026-12-05)
+
+HQ's watcher (`modules/alerts/`) looks at the chain's health every minute and keeps one row per problem going on (`alerts`, migration 0029). It sends a message to **one web address** the operator chose, with a plain POST, so it works with Slack, Discord, Mattermost, ntfy or any service that takes a web hook, and HQ holds no mail or SMS account.
+
+- **Switch on:** `ALERT_WEBHOOK_URL=https://...` in HQ's `service.env` (https only), and `ALERT_FORMAT=json` (default: `{ text, content, alerts }`) or `text` (the message as the body, for ntfy). Restart HQ. Without an address nothing is sent; alerts are still kept and shown on the Overview page.
+- **What is told:** `RESTORE_NEEDED`, `SILENT`, `NOT_PULLING`, `MISMATCH`, `VERSION_TOO_OLD`, `BACKUP_STALE`, `BACKUP_FAILED`. Not told (screen only): a branch never connected, a version merely behind, a restore under way, a backup not configured.
+- **When:** a problem must last **5 minutes** before anyone is told (a restarting branch is not an alarm), is repeated every **12 hours** while it lasts, and is announced again when it is **over**. One message holds everything due that minute. A failed send is tried again the next minute and never affects HQ.
+- **What a message holds:** a branch's name and code and a plain sentence. Never a customer, an amount, a person's name or a secret. **The address is a secret** (it usually carries a key): it is never logged, audited or returned; `GET /alerts` says only whether one is set and how the last attempt went.
+- **Routes:** `GET /alerts` (viewer: channel, open alerts, the last 20 that ended); `POST /alerts/test` (admin: sends one test message, audited without the address; `409 ALERTS_NOT_CONFIGURED` when none is set). The Overview page shows the same.
+- **Not built:** e-mail and SMS (a webhook to a service that forwards them does the job), per-person subscriptions, quiet hours, an on-screen "send a test" button and a screen to set the address (it is a setting file, like the backup folder), a message when a branch's request to join arrives, and till-level alerts (`OFFLINE_WITH_MONEY` and the others, docs/21) as messages.
 
 ## 6. The restore drill (HQ)
 

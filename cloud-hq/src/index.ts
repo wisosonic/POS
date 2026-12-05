@@ -44,6 +44,7 @@ const app = await buildCentral({
     at: config.backupAt,
     keep: config.backupKeep,
   },
+  alerts: { webhookUrl: config.alertWebhookUrl, format: config.alertFormat },
   logger: true,
 });
 if (applied.length) app.log.info({ migrations: applied }, 'HQ database migrated');

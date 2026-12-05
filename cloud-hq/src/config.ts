@@ -27,6 +27,9 @@ export type CentralConfig = {
   backupPassphrase?: string;
   backupAt: string;
   backupKeep: number;
+  /** Where alert messages go (docs/17 §5a). A secret: never logged. */
+  alertWebhookUrl?: string;
+  alertFormat: 'json' | 'text';
 };
 
 /** Read HQ's configuration from the environment. A break-glass token, if set, must be a real one. */
@@ -39,6 +42,18 @@ export function loadCentralConfig(env: NodeJS.ProcessEnv = process.env): Central
   const backupKeep = Number(env.BACKUP_KEEP ?? 30);
   if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error('BACKUP_KEEP must be a whole number of at least 1');
   if (env.BACKUP_PASSPHRASE && env.BACKUP_PASSPHRASE.length < 12) throw new Error('BACKUP_PASSPHRASE must be at least 12 characters');
+  const alertWebhookUrl = env.ALERT_WEBHOOK_URL || undefined;
+  if (alertWebhookUrl) {
+    let u: URL;
+    try {
+      u = new URL(alertWebhookUrl);
+    } catch {
+      throw new Error('ALERT_WEBHOOK_URL must be a web address');
+    }
+    if (u.protocol !== 'https:') throw new Error('ALERT_WEBHOOK_URL must start with https://');
+  }
+  const alertFormat = env.ALERT_FORMAT ?? 'json';
+  if (alertFormat !== 'json' && alertFormat !== 'text') throw new Error('ALERT_FORMAT must be json or text');
   const port = Number(env.PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a port number');
   return {
@@ -56,6 +71,8 @@ export function loadCentralConfig(env: NodeJS.ProcessEnv = process.env): Central
     backupPassphrase: env.BACKUP_PASSPHRASE || undefined,
     backupAt,
     backupKeep,
+    alertWebhookUrl,
+    alertFormat,
     allowedHosts: (env.ALLOWED_HOSTS ?? '')
       .split(',')
       .map((h) => h.trim().toLowerCase())

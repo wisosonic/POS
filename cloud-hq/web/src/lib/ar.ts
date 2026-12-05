@@ -81,6 +81,12 @@ export const AR: Record<string, string> = {
   'Figures are what each branch has sent so far today, in Beirut time. A branch that is not heard from may be behind.':
     'الأرقام هي ما أرسله كل فرع حتى الآن اليوم، بتوقيت بيروت. الفرع الذي لا يصلنا منه شيء قد يكون متأخراً.',
   'Last backup': 'آخر نسخة احتياطية',
+  'Messages to the owner': 'رسائل إلى المالك',
+  'No messages are sent. Set ALERT_WEBHOOK_URL in HQ’s settings file to be told when something is wrong.':
+    'لا تُرسل أي رسائل. اضبط ALERT_WEBHOOK_URL في ملف إعدادات المركز الرئيسي ليصلك تنبيه عند حدوث مشكلة.',
+  'The last message could not be delivered.': 'تعذّر تسليم آخر رسالة.',
+  'A message is sent when a problem lasts more than a few minutes, and when it is over.':
+    'تُرسل رسالة عندما تستمر مشكلة أكثر من بضع دقائق، وعندما تنتهي.',
   ', encrypted': '، مشفّرة',
   ', not encrypted': '، غير مشفّرة',
   ', with a second copy.': '، مع نسخة ثانية.',

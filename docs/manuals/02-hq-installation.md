@@ -219,5 +219,6 @@ To go back: stop the task, put the old folder back, restore the `pre-upgrade` co
 | `HOST` | `0.0.0.0` only with `-BindAll`; otherwise HQ listens on this machine only |
 | `ALLOWED_HOSTS` | The names HQ answers to (from `-PublicName`), comma separated |
 | `BACKUP_DIR`, `BACKUP_COPY_DIR`, `BACKUP_PASSPHRASE`, `BACKUP_AT`, `BACKUP_KEEP` | Backups (Part 7). Without `BACKUP_DIR` there are **no** backups |
+| `ALERT_WEBHOOK_URL`, `ALERT_FORMAT` | Messages to the owner when something is wrong (a Slack, Discord, Mattermost or ntfy web address, https only; `ALERT_FORMAT=text` for ntfy). Treat the address like a password. Without it nothing is sent |
 | `UPLOADS_DIR` | Where product pictures are kept (default: beside the database) |
 | `HQ_ADMIN_TOKEN` | Leave it out (a break-glass key, not needed once accounts exist) |

@@ -36,6 +36,7 @@ export async function startHq(
     allowedHosts?: string[];
     backup?: { dir?: string; copyDir?: string; passphrase?: string; keep?: number };
     webDist?: string;
+    alerts?: import('../src/modules/alerts/service').AlertsOptions;
     /** Online orders one customer may have live at once. The tests place many orders for one customer, so it is high unless a test is about the limit. */
     maxOpenOrders?: number;
   } = {},
@@ -50,6 +51,7 @@ export async function startHq(
     allowedHosts: options.allowedHosts,
     webDist: options.webDist,
     maxOpenOrders: options.maxOpenOrders ?? 1000,
+    alerts: { schedule: false, ...options.alerts },
     backup: options.backup ? { at: '02:00', keep: 30, schedule: false, ...options.backup } : undefined,
   });
   await app.ready();

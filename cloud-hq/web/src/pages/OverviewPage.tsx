@@ -18,6 +18,10 @@ type Health = {
   }[];
 };
 type Totals = { count: number; grossLbp: number; returnsCount: number; returnedLbp: number; netLbp: number; profitLbp: number };
+type Alerts = {
+  channel: { configured: boolean; lastAttempt: { at: string; ok: boolean } | null };
+  open: { id: number; label: string; openedAt: string | null }[];
+};
 type Overview = {
   from: string;
   branches: ({ branchId: number; code: string; name: string; kind: string; active: boolean; openRegisters: number } & Totals)[];
@@ -28,6 +32,7 @@ type Overview = {
 export function OverviewPage() {
   const t = useT();
   const health = useQuery({ queryKey: ['health'], queryFn: () => get<Health>('/monitoring/branches'), refetchInterval: 60_000 });
+  const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => get<Alerts>('/alerts'), refetchInterval: 60_000 });
   const today = useQuery({ queryKey: ['overview'], queryFn: () => get<Overview>('/reports/overview'), refetchInterval: 60_000 });
 
   const h = health.data;
@@ -154,6 +159,26 @@ export function OverviewPage() {
               t('HQ is not making backups.')
             )}
           </p>
+        </section>
+      )}
+
+      {alerts.data && (
+        <section className="card" data-testid="alerts">
+          <h2>{t('Messages to the owner')}</h2>
+          <p>
+            {!alerts.data.channel.configured
+              ? t('No messages are sent. Set ALERT_WEBHOOK_URL in HQ’s settings file to be told when something is wrong.')
+              : alerts.data.channel.lastAttempt && !alerts.data.channel.lastAttempt.ok
+                ? t('The last message could not be delivered.')
+                : t('A message is sent when a problem lasts more than a few minutes, and when it is over.')}
+          </p>
+          {alerts.data.open.length > 0 && (
+            <ul>
+              {alerts.data.open.map((a) => (
+                <li key={a.id}>{a.label}</li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
     </div>
