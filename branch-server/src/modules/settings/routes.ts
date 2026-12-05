@@ -84,6 +84,8 @@ export default async function settingsRoutes(app: FastifyInstance) {
       hqOwnsCatalog: hqOwnsCatalog(db),
       // Connected to HQ: HQ buys centrally, so the branch's own purchase screens say so (docs/15 §6).
       hqOwnsPurchasing: hqOwnsCatalog(db),
+      // Connected to HQ: managers and admins are made there (QUESTIONS #21); the Users screen offers only cashiers.
+      hqOwnsManagers: hqOwnsCatalog(db),
       // A stock branch is a warehouse with no tills (docs/15 §3): its screens show stock work, not the till.
       branchKind: await getBranchKind(app.database),
       // This branch's history is being restored from HQ, or HQ does not recognise this server (docs/24): nothing can be recorded, and the till says so.

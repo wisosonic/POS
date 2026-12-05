@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { get } from '../../lib/api';
 import type { Role } from '../../lib/types';
+import { useSettings } from '../../hooks/useTillData';
 import { useSession } from '../../store/session';
 import { UserDialog } from './UserDialog';
 import { Icon } from '../../components/Icon';
@@ -16,6 +17,8 @@ export type UserRow = {
   hasPin: boolean;
   phone: string | null;
   email: string | null;
+  /** Made and kept at HQ: changed there, not here. */
+  managedByHq?: boolean;
 };
 
 const ROLE: Record<Role, string> = { cashier: 'Cashier', manager: 'Manager', admin: 'Admin' };
@@ -24,6 +27,7 @@ const ROLE: Record<Role, string> = { cashier: 'Cashier', manager: 'Manager', adm
 export function UsersPage() {
   const queryClient = useQueryClient();
   const me = useSession((s) => s.user);
+  const hqManagers = useSettings().data?.hqOwnsManagers === true;
   const [editing, setEditing] = useState<UserRow | 'new' | null>(null);
   const users = useQuery({ queryKey: ['users'], queryFn: () => get<{ data: UserRow[] }>('/users').then((r) => r.data) });
   const rows = users.data ?? [];
@@ -37,6 +41,8 @@ export function UsersPage() {
       <div className="toolbar">
         <p className="muted" style={{ margin: 0 }}>
           Cashiers can also have a PIN for switching at the till. Managers and admins always use their password.
+          {hqManagers &&
+            ' This branch is connected to HQ: managers and admins are made and changed at HQ (Branch accounts); only cashiers are made here.'}
         </p>
         <span className="spacer" />
         <button className="btn primary" onClick={() => setEditing('new')}>
@@ -71,9 +77,13 @@ export function UsersPage() {
                 </td>
                 <td>{u.role === 'cashier' ? (u.hasPin ? 'Yes' : 'No') : ''}</td>
                 <td className="num">
-                  <button className="btn small" onClick={() => setEditing(u)} aria-label={`Edit ${u.username}`}>
-                    Edit
-                  </button>
+                  {u.managedByHq ? (
+                    <span className="muted">Managed at HQ</span>
+                  ) : (
+                    <button className="btn small" onClick={() => setEditing(u)} aria-label={`Edit ${u.username}`}>
+                      Edit
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -85,6 +95,7 @@ export function UsersPage() {
         <UserDialog
           user={editing === 'new' ? null : editing}
           isMe={editing !== 'new' && editing.id === me?.id}
+          cashiersOnly={hqManagers}
           onClose={() => setEditing(null)}
           onSaved={() => queryClient.invalidateQueries({ queryKey: ['users'] })}
         />

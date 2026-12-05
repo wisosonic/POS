@@ -297,6 +297,8 @@ export type PublicSettings = {
   hqOwnsCatalog?: boolean;
   /** Connected to HQ: HQ buys centrally, so the branch's own purchase screens say so (docs/15 §6). */
   hqOwnsPurchasing?: boolean;
+  /** Connected to HQ: managers and admins are made there (QUESTIONS #21); the Users screen offers only cashiers. */
+  hqOwnsManagers?: boolean;
   /** A stock branch is a warehouse with no tills (docs/15 §3). */
   branchKind?: 'sale' | 'stock';
   /** This branch's history is being restored from HQ, or HQ does not recognise this server: nothing can be recorded (docs/24). */

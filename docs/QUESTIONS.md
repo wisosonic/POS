@@ -21,18 +21,6 @@ Context (restore from HQ, 2026-12-03, `docs/24` §2 and §8): the sales, stock a
 **Recommended:** **A for now**; it is the safer default and nothing built makes B harder later.
 Answer:
 
-### 21. Once branches are connected to HQ, who creates the branch staff (cashiers, managers)?
-
-Context (P3d, 2026-11-27): HQ now has its own staff accounts (name, password, role: viewer, catalog, admin). The people who work at a branch (cashiers, branch managers, the branch admin) are still made **at each branch**, in its own database, with ids of its own. The catalog already comes from HQ (P3a to P3c); this is the last thing the old plan said HQ would own.
-
-- **A. Stay local (as now).** Each branch makes and closes its own accounts. Simple, nothing to design, works offline. Cost: HQ cannot see who works where, and a person who leaves must be closed at every branch they could sign in at.
-- **B. HQ owns them and sends them down** (name, role, branch, the password hash, the PIN hash). One place to close an account, and a person can work in two branches. Cost: password hashes travel to every branch (they are already hashes, over HTTPS, but it is a new place they sit); the branch's own ids for users must become HQ's (like the catalog), so a branch must connect with no accounts of its own except one local break-glass admin; a bigger change that touches sign-in at the till.
-- **C. A mix:** HQ owns managers and admins, each branch keeps its own cashiers.
-
-**Recommended:** **A until P6 (HR).** HR needs an `employees` list at HQ anyway (not every employee signs in), and linking an employee to a sign-in is the natural moment to decide B. Nothing built so far makes A harder to leave.
-
-Answer: **Still open.** On 2026-12-03 the owner answered this question with the way a branch joins the chain (see #34 below: the branch asks from its setup wizard, HQ accepts, then the branch is active and can register tills). That does not say who creates the branch's staff, so nothing changed here: cashiers and managers are still made at each branch (option A, the recommendation) until the owner says otherwise.
-
 ## Answered
 
 ### 34. How does a branch join the chain? (answered 2026-12-03, given under #21)
@@ -167,5 +155,14 @@ Which one? If C, also tell me: may a cashier delete a sale made by another cashi
 
 Answer: **Option C** (2026-10-25): delete for real. Built as `POST /sales/{id}/delete`. Two details were left open and I chose the careful default: a cashier may delete only a sale they made, and only with a manager's name and password for that sale (a manager or admin needs no approval). To drop the approval for cashiers, change `deleteSale` in `branch-server/src/modules/sales/delete.ts`.
 
+### 21. Once branches are connected to HQ, who creates the branch staff (cashiers, managers)? (answered 2026-12-05)
 
+Context (P3d, 2026-11-27): HQ now has its own staff accounts (name, password, role: viewer, catalog, admin). The people who work at a branch (cashiers, branch managers, the branch admin) are still made **at each branch**, in its own database, with ids of its own. The catalog already comes from HQ (P3a to P3c); this is the last thing the old plan said HQ would own.
 
+- **A. Stay local (as now).** Each branch makes and closes its own accounts. Simple, nothing to design, works offline. Cost: HQ cannot see who works where, and a person who leaves must be closed at every branch they could sign in at.
+- **B. HQ owns them and sends them down** (name, role, branch, the password hash, the PIN hash). One place to close an account, and a person can work in two branches. Cost: password hashes travel to every branch (they are already hashes, over HTTPS, but it is a new place they sit); the branch's own ids for users must become HQ's (like the catalog), so a branch must connect with no accounts of its own except one local break-glass admin; a bigger change that touches sign-in at the till.
+- **C. A mix:** HQ owns managers and admins, each branch keeps its own cashiers.
+
+**Recommended:** **A until P6 (HR).** HR needs an `employees` list at HQ anyway (not every employee signs in), and linking an employee to a sign-in is the natural moment to decide B. Nothing built so far makes A harder to leave.
+
+Answer: **C (answered 2026-12-05).** HQ owns the managers and admins and sends them to the branches they are assigned to (with the password hash, never a PIN); each branch keeps making its own cashiers. Built the same day: `docs/12` §37.

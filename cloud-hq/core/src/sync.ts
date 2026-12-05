@@ -676,6 +676,25 @@ export const DOWN_TABLES: readonly DownTable[] = [
   { name: 'customer_chain', ids: 'same', columns: [int('id'), int('branch_id'), int('customer_id'), int('others_lbp')] },
   // The employees assigned to THIS branch (P6a-1): enough to clock in and out. No pay data ever goes down.
   { name: 'employees', ids: 'same', columns: [int('id'), text('code'), text('name'), int('active'), text('pin_hash', true)] },
+  // The managers and admins HQ owns, to the branches each is assigned to (QUESTIONS #21, option C; docs/12 §36). Mapped: the branch keeps its OWN user ids
+  // (sales point at them) and HQ's id in `hq_id`. The password hash goes down so a manager can sign in with HQ away; a PIN never does (rule 20).
+  // `password_version` rises when HQ resets the password: the branch replaces its hash only for a higher number (a manager may change their own
+  // password at the branch meanwhile). At HQ this table is `users`: branch staff, not HQ's own staff (`hq_users`).
+  {
+    name: 'users',
+    ids: 'mapped',
+    columns: [
+      int('id'),
+      text('username'),
+      text('name'),
+      text('role'),
+      text('password_hash'),
+      int('password_version'),
+      int('must_reset_password'),
+      int('active'),
+      text('created_at'),
+    ],
+  },
 ];
 export const downTable = (name: string): DownTable | undefined => DOWN_TABLES.find((t) => t.name === name);
 

@@ -1,6 +1,7 @@
 import { downTable, validateRow, type Change } from '@pos/core/sync';
 import { applyPaymentOrders } from '../customers/chain';
 import type { Database, Queryable } from '../../db/adapter';
+import { writeAuditQ } from '../audit/service';
 import { nowIso } from '../../util/time';
 import { hqHeaders } from './hqClient';
 import type { Link } from './service';
@@ -88,9 +89,82 @@ async function applyProduct(q: Queryable, c: Change): Promise<void> {
   );
 }
 
+// A manager or admin that HQ owns (QUESTIONS #21 option C, docs/12 §36). The branch keeps its own user id and HQ's in `hq_id`. A name already used by an
+// account made here is not taken over: the HQ account is skipped and the clash is written to the audit log. A password from HQ replaces the local hash
+// only when its number is higher (a manager may have changed their own here). A switched-off or demoted account ends its sessions. Never deleted.
+async function applyStaff(q: Queryable, c: Change): Promise<void> {
+  if (c.op === 'd') return;
+  const r = c.row!;
+  const username = String(r.username);
+  const active = r.active === 1 ? 1 : 0;
+  const now = nowIso();
+  const own = await q.one<{ id: number; role: string; active: number; password_version: number }>(
+    'SELECT id, role, active, password_version FROM users WHERE hq_id = ?',
+    [c.pk],
+  );
+  const clash = await q.one<{ id: number }>('SELECT id FROM users WHERE username = ? AND id <> ?', [username, own?.id ?? 0]);
+  if (!own) {
+    if (clash) {
+      await writeAuditQ(q, {
+        userId: null,
+        action: 'staff.name-taken',
+        entity: 'user',
+        entityId: clash.id,
+        after: { username, hqId: c.pk },
+      });
+      return;
+    }
+    await q.run(
+      `INSERT INTO users (username, name, role, password_hash, must_reset_password, active, created_at, hq_id, password_version)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        username,
+        r.name ?? null,
+        r.role ?? null,
+        r.password_hash ?? null,
+        r.must_reset_password ?? 0,
+        active,
+        r.created_at ?? now,
+        c.pk,
+        r.password_version ?? 1,
+      ],
+    );
+    await writeAuditQ(q, {
+      userId: null,
+      action: 'user.hq-sync',
+      entity: 'user',
+      after: { username, role: r.role, active: active === 1, created: true },
+    });
+    return;
+  }
+  const newer = Number(r.password_version) > own.password_version;
+  const sets = ['name = ?', 'role = ?', 'active = ?'];
+  const vals: (string | number | null)[] = [(r.name as string) ?? null, (r.role as string) ?? null, active];
+  if (!clash) {
+    sets.push('username = ?');
+    vals.push(username);
+  } else
+    await writeAuditQ(q, { userId: null, action: 'staff.name-taken', entity: 'user', entityId: clash.id, after: { username, hqId: c.pk } });
+  if (newer) {
+    sets.push('password_hash = ?', 'must_reset_password = ?', 'password_version = ?');
+    vals.push(r.password_hash as string, (r.must_reset_password as number) ?? 1, r.password_version as number);
+  }
+  await q.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, own.id]);
+  if (newer || active === 0 || r.role !== own.role)
+    await q.run('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', [now, own.id]);
+  await writeAuditQ(q, {
+    userId: null,
+    action: 'user.hq-sync',
+    entity: 'user',
+    entityId: own.id,
+    after: { role: r.role, active: active === 1, ...(newer && { passwordReset: true }) },
+  });
+}
+
 async function applyChange(q: Queryable, c: Change): Promise<void> {
   // A new table adds itself to DOWN_TABLES; `ids: 'same'` ones are handled above, `mapped` ones need their own case here and an hq_id column.
   if (c.tbl === 'products') return applyProduct(q, c);
+  if (c.tbl === 'users') return applyStaff(q, c);
   if (downTable(c.tbl)?.ids === 'same') return applySameId(q, c);
   if (c.tbl === 'exchange_rates') {
     if (c.op === 'd') {

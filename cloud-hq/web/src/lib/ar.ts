@@ -81,6 +81,15 @@ export const AR: Record<string, string> = {
   'Figures are what each branch has sent so far today, in Beirut time. A branch that is not heard from may be behind.':
     'الأرقام هي ما أرسله كل فرع حتى الآن اليوم، بتوقيت بيروت. الفرع الذي لا يصلنا منه شيء قد يكون متأخراً.',
   'Last backup': 'آخر نسخة احتياطية',
+  'Branch accounts': 'حسابات الفروع',
+  'Account made for {name}. Give them the temporary password; they choose their own at the branch.':
+    'تم إنشاء حساب لـ {name}. أعطِه كلمة المرور المؤقتة؛ يختار كلمة مروره بنفسه في الفرع.',
+  'Managers and admins of the branches are made here and sent to the branches they work at. Cashiers are made at each branch.':
+    'يُنشأ مديرو الفروع ومسؤولوها هنا ويُرسلون إلى الفروع التي يعملون فيها. أما أمناء الصندوق فيُنشَؤون في كل فرع.',
+  'No branch accounts yet.': 'لا توجد حسابات فروع بعد.',
+  Manager: 'مدير',
+  'Add a branch account': 'إضافة حساب فرع',
+  'Add account': 'إضافة الحساب',
   'Messages to the owner': 'رسائل إلى المالك',
   'No messages are sent. Set ALERT_WEBHOOK_URL in HQ’s settings file to be told when something is wrong.':
     'لا تُرسل أي رسائل. اضبط ALERT_WEBHOOK_URL في ملف إعدادات المركز الرئيسي ليصلك تنبيه عند حدوث مشكلة.',

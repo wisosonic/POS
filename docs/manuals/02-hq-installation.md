@@ -119,6 +119,7 @@ HQ speaks plain HTTP. **Before anything outside the building can reach it, put a
    **You should see:** `HQ admin "owner" is ready.` Running it again with the same name **resets that admin's password**. Do not leave `HQ_ADMIN_TOKEN` set in the settings file: it is a break-glass key and should not exist once real accounts do.
 2. Sign in at `https://hq.yourshop.com` (or `http://localhost:4000` on the HQ machine) as the owner. Use this address for everything except the first account.
 3. **Make the other accounts** under **Staff**: one for each person who should use HQ (the owner's own account, a catalog manager, the accountant). Give each a temporary password of at least 12 characters; **each person is made to choose their own at first sign-in**. The roles, from least to most: **viewer** (reads reports), **catalog** (products, prices, the exchange rate), **hr** (people, attendance, schedules), **payroll** (pay), **admin** (everything), and **employee** (a person's own attendance and payslips only).
+   **The managers and admins of the shops are made under Branch accounts, not Staff:** name, role, a temporary password and the branches each works at. They are sent to those branches and sign in there even when HQ is away. Cashiers are made at each shop (Menu → Users); a connected shop's Users screen refuses to make a manager or admin.
 
 ## Part 6 · The first settings
 

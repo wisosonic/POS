@@ -142,15 +142,20 @@ export async function changesAfter(
     if (!table) continue; // a table this version does not send: skip it, but still move the cursor past it
     let row: FactRow | undefined;
     if (e.op === 'u') {
-      // Every column comes from the table itself, except a product's price, which is this branch's own when it has one.
-      const cols = table.columns.map((c) =>
-        e.tbl === 'products' && c.name === 'price_minor' ? 'COALESCE(o.price_minor, t.price_minor) AS price_minor' : `t.${c.name}`,
-      );
+      // Every column comes from the table itself, except a product's price, which is this branch's own when it has one, and a branch account's
+      // `active`, which is off for a branch the account is no longer assigned to (the branch keeps the row: its sales point at it).
+      const params: number[] = [];
+      const cols = table.columns.map((c) => {
+        if (e.tbl === 'products' && c.name === 'price_minor') return 'COALESCE(o.price_minor, t.price_minor) AS price_minor';
+        if (e.tbl === 'users' && c.name === 'active') {
+          params.push(branchId);
+          return 'CASE WHEN t.active = 1 AND EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id = t.id AND ub.branch_id = ?) THEN 1 ELSE 0 END AS active';
+        }
+        return `t.${c.name}`;
+      });
       const join = e.tbl === 'products' ? 'LEFT JOIN branch_prices o ON o.product_id = t.id AND o.branch_id = ?' : '';
-      row = await q.one<FactRow>(`SELECT ${cols.join(', ')} FROM ${table.name} t ${join} WHERE t.id = ?`, [
-        ...(e.tbl === 'products' ? [branchId] : []),
-        e.pk,
-      ]);
+      if (e.tbl === 'products') params.push(branchId);
+      row = await q.one<FactRow>(`SELECT ${cols.join(', ')} FROM ${table.name} t ${join} WHERE t.id = ?`, [...params, e.pk]);
     }
     changes.push(row ? { seq: e.seq, tbl: e.tbl, pk: e.pk, op: 'u', row } : { seq: e.seq, tbl: e.tbl, pk: e.pk, op: 'd' });
   }

@@ -25,6 +25,7 @@ import { OnlineShopPage } from './pages/OnlineShopPage';
 import { RatesPage } from './pages/RatesPage';
 import { RestockPage } from './pages/RestockPage';
 import { SchedulePage } from './pages/SchedulePage';
+import { BranchStaffPage } from './pages/BranchStaffPage';
 import { StaffPage } from './pages/StaffPage';
 
 /** The Branches link, with how many branches are waiting for HQ to accept them (docs/12 §26), so an admin notices without looking. */
@@ -121,6 +122,7 @@ export function App() {
         {canPayroll(me) && <NavLink to="/payroll">{t('Payroll')}</NavLink>}
         {canPayroll(me) && <NavLink to="/pay-setup">{t('Pay setup')}</NavLink>}
         {isAdmin(me) && <NavLink to="/backups">{t('Backups')}</NavLink>}
+        {isAdmin(me) && <NavLink to="/branch-staff">{t('Branch accounts')}</NavLink>}
         {isAdmin(me) && <NavLink to="/staff">{t('Staff')}</NavLink>}
         <div className="spacer" />
         <div className="who">
@@ -149,6 +151,7 @@ export function App() {
           <Route path="/payroll" element={canPayroll(me) ? <PayrollPage /> : <Navigate to="/" replace />} />
           <Route path="/pay-setup" element={canPayroll(me) ? <PaySetupPage /> : <Navigate to="/" replace />} />
           <Route path="/backups" element={isAdmin(me) ? <BackupsPage /> : <Navigate to="/" replace />} />
+          <Route path="/branch-staff" element={isAdmin(me) ? <BranchStaffPage /> : <Navigate to="/" replace />} />
           <Route path="/staff" element={isAdmin(me) ? <StaffPage me={me} /> : <Navigate to="/" replace />} />
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />

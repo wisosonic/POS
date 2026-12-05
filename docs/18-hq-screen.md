@@ -52,3 +52,5 @@ The session token (`POST /auth/login`) is kept in `sessionStorage` (gone when th
 ## 5. Not decided
 
 Arabic and right-to-left for HQ staff (the layout uses logical properties so it can be mirrored); whether the owner wants a message sent when something goes wrong (#33 option B); a mobile layout beyond "it stacks" (the owner will probably read Overview on a phone).
+
+**Branch accounts (docs/12 §37, admin only):** the managers and admins of the branches: add one (name, role, temporary password, the branches they work at), change role, tick or untick branches, set a new temporary password, close or reopen. Cashiers are not here; they are made at each branch.

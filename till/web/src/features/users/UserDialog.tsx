@@ -5,13 +5,13 @@ import type { Role } from '../../lib/types';
 import { toast } from '../../store/toast';
 import type { UserRow } from './UsersPage';
 
-type Props = { user: UserRow | null; isMe: boolean; onClose: () => void; onSaved: () => unknown };
+type Props = { user: UserRow | null; isMe: boolean; cashiersOnly?: boolean; onClose: () => void; onSaved: () => unknown };
 
 /**
  * Add a person, or change one. A first password given here is only a first one: unless the box is unticked, the person is made
  * to choose their own the first time they sign in, so the admin never needs to know it afterwards.
  */
-export function UserDialog({ user, isMe, onClose, onSaved }: Props) {
+export function UserDialog({ user, isMe, cashiersOnly, onClose, onSaved }: Props) {
   const [username, setUsername] = useState(user?.username ?? '');
   const [name, setName] = useState(user?.name ?? '');
   const [role, setRole] = useState<Role>(user?.role ?? 'cashier');
@@ -139,8 +139,12 @@ export function UserDialog({ user, isMe, onClose, onSaved }: Props) {
           Role
           <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="cashier">Cashier: sells, takes payments, opens and closes the register</option>
-            <option value="manager">Manager: also products, purchases, returns, reports, and approves at the till</option>
-            <option value="admin">Admin: also users, settings, exchange rate, backups</option>
+            {(!cashiersOnly || user?.role === 'manager') && (
+              <option value="manager">Manager: also products, purchases, returns, reports, and approves at the till</option>
+            )}
+            {(!cashiersOnly || user?.role === 'admin') && (
+              <option value="admin">Admin: also users, settings, exchange rate, backups</option>
+            )}
           </select>
         </label>
         {user && (

@@ -32,6 +32,7 @@ import customerRoutes from './modules/customers/routes';
 import { BackupService, type BackupSettings } from './backup/service';
 import { AlertService, type AlertsOptions } from './modules/alerts/service';
 import alertRoutes from './modules/alerts/routes';
+import branchStaffRoutes from './modules/branch-staff/routes';
 import backupRoutes from './modules/backup/routes';
 import monitoringRoutes from './modules/monitoring/routes';
 import hrRoutes from './modules/hr/routes';
@@ -270,6 +271,7 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
       await api.register(backupRoutes);
       await api.register(monitoringRoutes);
       await api.register(alertRoutes);
+      await api.register(branchStaffRoutes);
       await api.register(hrRoutes);
       await api.register(payrollRoutes);
       await api.register(scheduleRoutes);

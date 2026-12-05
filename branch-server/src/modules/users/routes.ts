@@ -7,6 +7,7 @@ import { revokeAllRefreshTokens } from '../../auth/sessions';
 import { inWriteTransaction } from '../../db/open';
 import { parse } from '../../util/validate';
 import { writeAudit } from '../audit/service';
+import { hqOwnsCatalog } from '../catalog/hqOwned';
 
 const role = z.enum(['cashier', 'manager', 'admin']);
 const username = z
@@ -51,6 +52,7 @@ type Row = {
   email: string | null;
   pin_hash: string | null;
   created_at: string;
+  hq_id: number | null;
 };
 
 // Never include password_hash or pin_hash. Only whether a PIN exists.
@@ -65,14 +67,24 @@ const toJson = (u: Row) => ({
   email: u.email,
   hasPin: u.pin_hash !== null,
   createdAt: u.created_at,
+  /** Made and kept by HQ (QUESTIONS #21): changed there, not here. */
+  managedByHq: u.hq_id !== null,
 });
 
 const pinCashierOnly = () =>
   E.unprocessable('PIN_CASHIER_ONLY', 'Only cashiers can have a PIN. Managers and admins sign in with their password.');
 
+// Once the branch is connected, HQ makes the managers and admins (QUESTIONS #21 option C, docs/12 §36); the cashiers are still made here.
+const hqOwnsManagers = () =>
+  E.conflict(
+    'HQ_OWNS_MANAGERS',
+    'Managers and admins of a connected branch are made at HQ (Branch accounts). Cashiers are still made here.',
+  );
+const hqOwnsAccount = () => E.conflict('HQ_OWNS_ACCOUNT', 'This account is managed at HQ: change it there.');
+
 const lastAdmin = () => E.unprocessable('LAST_ADMIN', 'There must always be at least one active admin');
 
-const COLUMNS = 'id, username, name, role, active, must_reset_password, phone, email, pin_hash, created_at';
+const COLUMNS = 'id, username, name, role, active, must_reset_password, phone, email, pin_hash, created_at, hq_id';
 
 export default async function userRoutes(app: FastifyInstance) {
   const db = app.db;
@@ -97,6 +109,7 @@ export default async function userRoutes(app: FastifyInstance) {
   app.post('/users', admin, async (req, reply) => {
     const b = parse(createBody, req.body);
     if (b.pin && b.role !== 'cashier') throw pinCashierOnly();
+    if (b.role !== 'cashier' && hqOwnsCatalog(db)) throw hqOwnsManagers();
     if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(b.username))
       throw E.conflict('USERNAME_TAKEN', 'That username is already in use');
     const passwordHash = await hashPassword(b.password);
@@ -125,6 +138,8 @@ export default async function userRoutes(app: FastifyInstance) {
     const b = parse(patchBody, req.body);
     const before = db.prepare(`SELECT ${COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`).get(id) as Row | undefined;
     if (!before) throw E.notFound('User');
+    if (before.hq_id !== null) throw hqOwnsAccount();
+    if (b.role !== undefined && b.role !== 'cashier' && before.role === 'cashier' && hqOwnsCatalog(db)) throw hqOwnsManagers();
 
     // Safety rail: an admin cannot deactivate or demote their own account. Only admins can edit users, so this also
     // guarantees the shop always keeps at least one active admin.
@@ -185,6 +200,7 @@ export default async function userRoutes(app: FastifyInstance) {
     const id = Number((req.params as { id: string }).id);
     const before = db.prepare(`SELECT ${COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`).get(id) as Row | undefined;
     if (!before) throw E.notFound('User');
+    if (before.hq_id !== null) throw hqOwnsAccount();
     if (id === req.auth.id) throw E.unprocessable('CANNOT_DELETE_SELF', 'You cannot delete your own account');
     if (before.role === 'admin' && before.active === 1 && otherActiveAdmins(id) === 0) throw lastAdmin();
 
