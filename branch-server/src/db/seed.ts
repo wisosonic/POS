@@ -78,6 +78,9 @@ export async function seedReferenceQ(db: Database, store: { name?: string; addre
       ]);
 
     await tx.run(`INSERT INTO customers (id, name, is_walk_in) VALUES (?, 'Walk-In', 1) ON CONFLICT (id) DO NOTHING`, [WALK_IN_ID]);
+    // A row given its own id does not move PostgreSQL's id counter (SQLite and MySQL move theirs): without this the next customer would get id 1 again.
+    if (db.engine === 'postgres')
+      await tx.run(`SELECT setval(pg_get_serial_sequence('customers', 'id'), GREATEST((SELECT MAX(id) FROM customers), 1))`);
 
     if (!(await tx.one('SELECT 1 AS x FROM warehouses LIMIT 1'))) await tx.run(`INSERT INTO warehouses (name) VALUES ('Main Stock')`);
 

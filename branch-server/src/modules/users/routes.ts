@@ -92,7 +92,7 @@ export default async function userRoutes(app: FastifyInstance) {
   const admin = { preHandler: app.requireRole('admin') };
 
   app.get('/users', admin, async () => ({
-    data: (await db.all<Row>(`SELECT ${COLUMNS} FROM users WHERE deleted_at IS NULL ORDER BY username`)).map(toJson),
+    data: (await db.all<Row>(`SELECT ${COLUMNS} FROM users WHERE deleted_at IS NULL ORDER BY lower(username)`)).map(toJson),
   }));
 
   const otherActiveAdmins = async (id: number) =>
@@ -114,7 +114,7 @@ export default async function userRoutes(app: FastifyInstance) {
     const b = parse(createBody, req.body);
     if (b.pin && b.role !== 'cashier') throw pinCashierOnly();
     if (b.role !== 'cashier' && (await hqOwnsCatalog(db))) throw hqOwnsManagers();
-    if (await db.one('SELECT 1 FROM users WHERE username = ?', [b.username]))
+    if (await db.one('SELECT 1 FROM users WHERE lower(username) = lower(?)', [b.username]))
       throw E.conflict('USERNAME_TAKEN', 'That username is already in use');
     const passwordHash = await hashPassword(b.password);
     const pinHash = b.pin ? await hashPassword(b.pin) : null;

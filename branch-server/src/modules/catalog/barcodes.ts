@@ -143,7 +143,7 @@ export default async function barcodeRoutes(app: FastifyInstance) {
       const level = (productId: number, w: number, delta: number) =>
         tx.run(
           `INSERT INTO stock_levels (product_id, warehouse_id, qty_milli) VALUES (?, ?, ?)
-           ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli`,
+           ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = stock_levels.qty_milli + excluded.qty_milli`,
           [productId, w, delta],
         );
       for (const id of b.retireIds) {

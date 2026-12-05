@@ -21,7 +21,7 @@ export type Row = Totals & { key: string; label: string };
 type SaleHour = { branch_id: number; h: string; n: number; gross: number; profit: number };
 type ReturnHour = { branch_id: number; h: string; n: number; value_lbp: number; profit_lost: number };
 
-const COST_OF_RETURN = `COALESCE((SELECT SUM(CAST(ROUND(ri.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER))
+const COST_OF_RETURN = `COALESCE((SELECT SUM(((ri.qty_milli * si.unit_cost_lbp + 500) - ((ri.qty_milli * si.unit_cost_lbp + 500) % 1000)) / 1000)
     FROM return_items ri JOIN sale_items si ON si.branch_id = ri.branch_id AND si.id = ri.sale_item_id
     WHERE ri.branch_id = r.branch_id AND ri.return_id = r.id), 0)`;
 
@@ -119,7 +119,7 @@ async function byCategory(q: Queryable, range: Range, branchId?: number): Promis
   const br = branchClause('r', branchId);
   const sold = await q.all<{ cat: number; cat_name: string; n: number; gross: number; profit: number }>(
     `SELECT COALESCE(p.category_id, 0) AS cat, COALESCE(MAX(c.name), 'No category') AS cat_name, COUNT(DISTINCT (s.branch_id || ':' || s.id)) AS n,
-            SUM(si.line_total_lbp) AS gross, SUM(si.line_total_lbp - CAST(ROUND(si.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS profit
+            SUM(si.line_total_lbp) AS gross, SUM(si.line_total_lbp - ((si.qty_milli * si.unit_cost_lbp + 500) - ((si.qty_milli * si.unit_cost_lbp + 500) % 1000)) / 1000) AS profit
      FROM sale_items si JOIN sales s ON s.branch_id = si.branch_id AND s.id = si.sale_id
           LEFT JOIN products p ON p.id = si.product_id LEFT JOIN categories c ON c.id = p.category_id
      WHERE s.created_at >= ? AND s.created_at <= ? AND s.status <> 'void'${bs.sql} GROUP BY cat`,
@@ -127,7 +127,7 @@ async function byCategory(q: Queryable, range: Range, branchId?: number): Promis
   );
   const back = await q.all<{ cat: number; cat_name: string; value: number; profit_lost: number }>(
     `SELECT COALESCE(p.category_id, 0) AS cat, COALESCE(MAX(c.name), 'No category') AS cat_name, SUM(ri.amount_lbp) AS value,
-            SUM(ri.amount_lbp - CAST(ROUND(ri.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS profit_lost
+            SUM(ri.amount_lbp - ((ri.qty_milli * si.unit_cost_lbp + 500) - ((ri.qty_milli * si.unit_cost_lbp + 500) % 1000)) / 1000) AS profit_lost
      FROM return_items ri JOIN returns r ON r.branch_id = ri.branch_id AND r.id = ri.return_id
           JOIN sale_items si ON si.branch_id = ri.branch_id AND si.id = ri.sale_item_id
           LEFT JOIN products p ON p.id = si.product_id LEFT JOIN categories c ON c.id = p.category_id
@@ -173,14 +173,14 @@ export async function productsReport(
   const br = branchClause('r', opts.branchId);
   const sold = await q.all<{ pid: number; item_name: string; sold_milli: number; revenue: number; cost: number }>(
     `SELECT COALESCE(si.product_id, 0) AS pid, MAX(si.name_snap) AS item_name, SUM(si.qty_milli) AS sold_milli, SUM(si.line_total_lbp) AS revenue,
-            SUM(CAST(ROUND(si.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS cost
+            SUM(((si.qty_milli * si.unit_cost_lbp + 500) - ((si.qty_milli * si.unit_cost_lbp + 500) % 1000)) / 1000) AS cost
      FROM sale_items si JOIN sales s ON s.branch_id = si.branch_id AND s.id = si.sale_id
      WHERE s.created_at >= ? AND s.created_at <= ? AND s.status <> 'void'${bs.sql} GROUP BY pid`,
     [range.from, range.to, ...bs.params],
   );
   const back = await q.all<{ pid: number; back_milli: number; value: number; cost: number }>(
     `SELECT COALESCE(si.product_id, 0) AS pid, SUM(ri.qty_milli) AS back_milli, SUM(ri.amount_lbp) AS value,
-            SUM(CAST(ROUND(ri.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS cost
+            SUM(((ri.qty_milli * si.unit_cost_lbp + 500) - ((ri.qty_milli * si.unit_cost_lbp + 500) % 1000)) / 1000) AS cost
      FROM return_items ri JOIN returns r ON r.branch_id = ri.branch_id AND r.id = ri.return_id
           JOIN sale_items si ON si.branch_id = ri.branch_id AND si.id = ri.sale_item_id
      WHERE r.created_at >= ? AND r.created_at <= ?${br.sql} GROUP BY pid`,

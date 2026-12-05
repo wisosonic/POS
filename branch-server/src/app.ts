@@ -9,8 +9,9 @@ import { BackupService, type BackupSettings } from './backup/service';
 import backupRoutes from './modules/backup/routes';
 import authRoutes, { meRoute } from './auth/routes';
 import { loadConfig } from './config';
+import type { Database } from '@pos/core/adapter';
 import { createSqliteDatabase } from './db/drivers/sqlite';
-import { openDatabase } from './db/open';
+import { openDatabase, type Db } from './db/open';
 import { AppError, errorHandler, notFoundHandler, problem } from './errors';
 import { windowsSpoolerPrinter, type ReceiptPrinter } from './modules/printing/driver';
 import auditRoutes from './modules/audit/routes';
@@ -59,7 +60,13 @@ import settingsRoutes from './modules/settings/routes';
 import userRoutes from './modules/users/routes';
 
 export type BuildOptions = {
+  /** The SQLite file, or, when `database` is given, the folder the program keeps its own files beside (pictures). */
   databasePath: string;
+  /**
+   * An already connected database on PostgreSQL or MySQL/MariaDB (`connectDatabase`, docs/25). Without it the program opens `databasePath` as SQLite.
+   * The app closes it on `close()`. Backups of such a database are not made by this program yet (use the engine's own tools).
+   */
+  database?: Database;
   logger?: boolean;
   /** Where log lines go instead of the console. Used by the test that proves no secret reaches the log. */
   logStream?: { write(line: string): void };
@@ -117,7 +124,10 @@ export type BuildOptions = {
  */
 export async function buildApp(options: BuildOptions): Promise<FastifyInstance> {
   const config = loadConfig({ ...process.env, ...(options.jwtSecret ? { JWT_SECRET: options.jwtSecret } : {}) });
-  const db = openDatabase(options.databasePath);
+  if (options.database?.engine === 'sqlite')
+    throw new Error('buildApp opens SQLite itself from databasePath; `database` is for PostgreSQL and MySQL/MariaDB');
+  // SQLITE-ONLY: the raw handle serves the backup and restore code and the reports worker; on another engine there is none.
+  const db = options.database ? (undefined as unknown as Db) : openDatabase(options.databasePath);
 
   const tls =
     options.tls ?? (config.tlsCert && config.tlsKey ? { cert: readFileSync(config.tlsCert), key: readFileSync(config.tlsKey) } : undefined);
@@ -135,7 +145,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   app.decorate('registeredRoutes', registeredRoutes);
   app.decorate('uploadsDir', resolve(options.uploadsDir ?? config.uploadsDir ?? join(dirname(options.databasePath), 'uploads')));
   app.addHook('onClose', async () => {
-    db.close();
+    if (options.database) await options.database.close?.();
+    else db.close();
   });
 
   // The built web app is served by this same server when it exists (see the end of this function).
@@ -202,7 +213,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   if (options.rateLimit ?? config.production) await app.register(rateLimit, { global: false });
   await app.register(authPlugin, { db, jwtSecret: config.jwtSecret });
   app.decorate('dbPath', resolve(options.databasePath));
-  app.decorate('database', createSqliteDatabase(db));
+  app.decorate('database', options.database ?? createSqliteDatabase(db));
   // Which database this is (docs/24 §3): made the first time it runs, sent to HQ with every call. A restore tool clears it, so a database put back from a backup
   // is a NEW identity and HQ will not take its facts until an admin replaces the server.
   await ensureInstanceId(app.database);
@@ -334,7 +345,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     new BackupService(
       db,
       {
-        dir: config.backupDir,
+        // Another engine is backed up with its own tools (pg_dump, mysqldump): the program's backup is SQLite's online copy.
+        dir: options.database ? undefined : config.backupDir,
         copyDir: config.backupCopyDir,
         passphrase: config.backupPassphrase,
         uploadsDir: app.uploadsDir,
@@ -355,7 +367,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     async (api) => {
       api.get('/healthz', async () => ({ status: 'ok' }));
       api.get('/readyz', async () => {
-        const row = db.prepare('SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1').get() as { name: string } | undefined;
+        const row = await app.database.one<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1');
         return { status: 'ready', schema: row?.name ?? null };
       });
 

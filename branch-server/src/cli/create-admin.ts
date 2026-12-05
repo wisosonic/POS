@@ -16,7 +16,7 @@ import { writeAuditQ } from '../modules/audit/service';
 /** Make the admin, or reset the password of the one with this name. The hash is made before: nothing slow runs inside the transaction. */
 export async function createAdmin(db: Database, username: string, hash: string): Promise<'created' | 'reset'> {
   return db.tx(async (tx) => {
-    const existing = await tx.one<{ id: number }>('SELECT id FROM users WHERE username = ?', [username]);
+    const existing = await tx.one<{ id: number }>('SELECT id FROM users WHERE lower(username) = lower(?)', [username]);
     if (existing) {
       await tx.run(`UPDATE users SET password_hash = ?, role = 'admin', active = 1, must_reset_password = 0 WHERE id = ?`, [
         hash,

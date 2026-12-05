@@ -151,14 +151,21 @@ export default async function productRoutes(app: FastifyInstance) {
 
     const text = q.q?.trim();
     if (text) {
-      if ([...text].length >= 3) {
-        // SQLITE-ONLY: the FTS5 trigram index (products_fts) for substring search; other engines need their own text index.
-        // Trigram index: substring match on Latin and Arabic names, receipt names and barcodes.
+      if ([...text].length >= 3 && db.engine === 'sqlite') {
+        // SQLITE-ONLY, by design: SQLite has a trigram index (FTS5, products_fts) that finds a substring of a Latin or Arabic name, receipt name or
+        // barcode without reading every product. The other engines read the products with a case-insensitive LIKE (below): a few ms more for
+        // 8,000 products, the same answers.
         where.push('(p.id IN (SELECT rowid FROM products_fts WHERE products_fts MATCH ?) OR p.barcode = ?)');
         params.push(ftsPhrase(text), text);
+      } else if ([...text].length >= 3) {
+        const like = `%${likeEscape(text.toLowerCase())}%`;
+        where.push(
+          `(lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.receipt_name, '')) LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\')`,
+        );
+        params.push(like, like, `%${likeEscape(text)}%`);
       } else {
-        where.push(`(p.name LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\')`);
-        params.push(`%${likeEscape(text)}%`, `${likeEscape(text)}%`);
+        where.push(`(lower(p.name) LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\')`);
+        params.push(`%${likeEscape(text.toLowerCase())}%`, `${likeEscape(text)}%`);
       }
     }
 

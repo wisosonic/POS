@@ -102,7 +102,7 @@ async function applyStaff(q: Queryable, c: Change): Promise<void> {
     'SELECT id, role, active, password_version FROM users WHERE hq_id = ?',
     [c.pk],
   );
-  const clash = await q.one<{ id: number }>('SELECT id FROM users WHERE username = ? AND id <> ?', [username, own?.id ?? 0]);
+  const clash = await q.one<{ id: number }>('SELECT id FROM users WHERE lower(username) = lower(?) AND id <> ?', [username, own?.id ?? 0]);
   if (!own) {
     // An account already switched off (or taken off this branch) before it ever arrived is not worth a row: it would only hold a name and a hash.
     if (active === 0) return;

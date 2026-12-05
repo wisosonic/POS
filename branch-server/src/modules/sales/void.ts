@@ -89,7 +89,7 @@ export function voidSale(db: Database, actor: Actor, saleId: number, body: VoidB
       );
       await q.run(
         `INSERT INTO stock_levels (product_id, warehouse_id, qty_milli) VALUES (?, ?, ?)
-       ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli`,
+       ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = stock_levels.qty_milli + excluded.qty_milli`,
         [i.product_id, sale.warehouse_id, i.qty_milli],
       );
     }

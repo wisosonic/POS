@@ -6,8 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 // buildApp is created in milestone M1 (see docs/plan.md). The database layer already exists.
 import { buildApp, type BuildOptions } from '../../src/app';
-import { migrate } from '../../src/db/migrate';
-import { seedTestData, type Seed } from '../../src/db/seed-test';
+import type { Database } from '@pos/core/adapter';
+import { migrateDatabase, migrationsDirFor } from '@pos/core/migrate';
+import { MIGRATIONS_DIR, migrate } from '../../src/db/migrate';
+import { seedTestData, seedTestDataQ, type Seed } from '../../src/db/seed-test';
+import { openTestDatabase, testServers } from './databases';
 import type { ReceiptPrinter } from '../../src/modules/printing/driver';
 
 export type TestCtx = {
@@ -15,8 +18,10 @@ export type TestCtx = {
   /** The address the test server listens on, for a test that needs a real client (the print agent). */
   url: string;
   seed: Seed;
-  /** The throwaway database file, for tests that need to look inside (open it read-only). */
+  /** The throwaway database file (SQLite only: on another engine there is no file to open; use `db`). */
   databasePath: string;
+  /** The running app's database through the adapter: how a test looks inside on EVERY engine (`await c.db.one(sql, [params])`). */
+  db: Database;
   /** Every route the server registered (method and URL pattern). */
   routes: { method: string; url: string }[];
   login: (role: 'cashier' | 'manager' | 'admin') => Promise<string>;
@@ -27,7 +32,13 @@ export type TestCtx = {
   close: () => Promise<void>;
 };
 
-/** Each context gets its own throwaway SQLite file, so test files cannot affect each other and no Docker is needed. */
+/**
+ * The engine the tests run on: SQLite unless `POS_TEST_ENGINE` is `postgres`, `mysql` or `mariadb` (then the throwaway server from
+ * `npm run dev:databases -- start` is used: each context gets a database of its own on it, made and dropped here).
+ */
+export const TEST_ENGINE = (process.env.POS_TEST_ENGINE ?? 'sqlite') as 'sqlite' | 'postgres' | 'mysql' | 'mariadb';
+
+/** Each context gets its own throwaway database (a SQLite file, or a database on the test server), so test files cannot affect each other. */
 export async function startCtx(
   options: {
     printer?: ReceiptPrinter;
@@ -45,10 +56,22 @@ export async function startCtx(
 ): Promise<TestCtx> {
   const dir = mkdtempSync(join(tmpdir(), 'pos-it-'));
   const databasePath = join(dir, 'pos.db');
-  migrate(databasePath);
-  const seed = await seedTestData(databasePath); // 3 users (one per role), rate 90000, products below, Walk-In customer id 1
+  let database: Database | undefined;
+  let dropDatabase: () => Promise<void> = async () => undefined;
+  let seed: Seed;
+  if (TEST_ENGINE === 'sqlite') {
+    migrate(databasePath);
+    seed = await seedTestData(databasePath); // 3 users (one per role), rate 90000, products below, Walk-In customer id 1
+  } else {
+    const opened = await openTestDatabase(TEST_ENGINE, await testServers());
+    database = opened.db;
+    dropDatabase = opened.cleanup;
+    await migrateDatabase(database, migrationsDirFor(MIGRATIONS_DIR, database.engine));
+    seed = await seedTestDataQ(database);
+  }
   const app = await buildApp({
     databasePath,
+    database,
     logger: !!options.logStream,
     logStream: options.logStream,
     printer: options.printer,
@@ -72,6 +95,7 @@ export async function startCtx(
     http,
     seed,
     databasePath,
+    db: app.database,
     url,
     app,
     routes: app.registeredRoutes,
@@ -104,6 +128,7 @@ export async function startCtx(
     },
     async close() {
       await app.close();
+      await dropDatabase();
       rmSync(dir, { recursive: true, force: true });
     },
   };

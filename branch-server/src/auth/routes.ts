@@ -99,7 +99,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const wait = await lockoutRemainingSeconds(db, key);
     if (wait > 0) throw locked(wait);
 
-    const user = await db.one<UserRow>(`${SELECT_USER} WHERE username = ?`, [username]);
+    const user = await db.one<UserRow>(`${SELECT_USER} WHERE lower(username) = lower(?)`, [username]);
     const ok = await verifyPassword(user?.password_hash ?? (await timingHash()), password);
     if (!user || user.active !== 1 || !ok) {
       await recordAttempt(db, key, false);
@@ -139,7 +139,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const wait = await lockoutRemainingSeconds(db, key);
     if (wait > 0) throw locked(wait);
 
-    const manager = await db.one<UserRow>(`${SELECT_USER} WHERE username = ?`, [username]);
+    const manager = await db.one<UserRow>(`${SELECT_USER} WHERE lower(username) = lower(?)`, [username]);
     const ok = await verifyPassword(manager?.password_hash ?? (await timingHash()), password);
     // The same answer whether the name is wrong, the password is wrong, or the person is not a manager.
     if (!manager || manager.active !== 1 || !ok || !hasRole(manager.role, 'manager')) {

@@ -325,7 +325,7 @@ export async function dispatchMany(db: Database, userId: number, ids: number[], 
         );
         await tx.run(
           `INSERT INTO stock_levels (product_id, warehouse_id, qty_milli) VALUES (?, ?, ?)
-           ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli`,
+           ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = stock_levels.qty_milli + excluded.qty_milli`,
           [l.productId, warehouse.id, -l.qtyMilli],
         );
       }
@@ -393,7 +393,7 @@ export async function failOrder(db: Database, userId: number, id: number, reason
       );
       await tx.run(
         `INSERT INTO stock_levels (product_id, warehouse_id, qty_milli) VALUES (?, ?, ?)
-         ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli`,
+         ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = stock_levels.qty_milli + excluded.qty_milli`,
         [l.productId, warehouse!.id, l.qtyMilli],
       );
     }

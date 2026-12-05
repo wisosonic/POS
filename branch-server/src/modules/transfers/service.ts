@@ -89,7 +89,7 @@ export async function destinations(q: Queryable) {
 async function putStock(q: Queryable, productId: number, warehouseId: number, delta: number): Promise<void> {
   await q.run(
     `INSERT INTO stock_levels (product_id, warehouse_id, qty_milli) VALUES (?, ?, ?)
-     ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = qty_milli + excluded.qty_milli`,
+     ON CONFLICT (product_id, warehouse_id) DO UPDATE SET qty_milli = stock_levels.qty_milli + excluded.qty_milli`,
     [productId, warehouseId, delta],
   );
 }

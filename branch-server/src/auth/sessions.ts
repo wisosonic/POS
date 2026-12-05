@@ -82,7 +82,7 @@ export async function revokeAllRefreshTokens(q: Queryable, userId: number): Prom
  * Returns the seconds to wait, or 0 when not locked.
  */
 export async function lockoutRemainingSeconds(q: Queryable, key: string, now = Date.now()): Promise<number> {
-  const lastOk = (await q.one<{ at: string | null }>('SELECT max(at) AS at FROM login_attempts WHERE username = ? AND success = 1', [
+  const lastOk = (await q.one<{ at: string | null }>('SELECT max(at) AS at FROM login_attempts WHERE lower(username) = lower(?) AND success = 1', [
     key,
   ])) ?? {
     at: null,
@@ -91,7 +91,7 @@ export async function lockoutRemainingSeconds(q: Queryable, key: string, now = D
   const windowStart = new Date(now - LOCKOUT_MINUTES * 60_000).toISOString();
   const since = lastOk.at && lastOk.at > windowStart ? lastOk.at : windowStart;
   const failures = (await q.one<{ n: number | string; last: string | null }>(
-    'SELECT count(*) AS n, max(at) AS last FROM login_attempts WHERE username = ? AND success = 0 AND at > ?',
+    'SELECT count(*) AS n, max(at) AS last FROM login_attempts WHERE lower(username) = lower(?) AND success = 0 AND at > ?',
     [key, since],
   )) ?? { n: 0, last: null };
   if (Number(failures.n) < MAX_FAILED_ATTEMPTS || !failures.last) return 0;

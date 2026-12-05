@@ -80,6 +80,7 @@ export async function createPostgresDatabase(config: ServerConfig): Promise<Data
     throw connectError(config, err);
   }
 
+  let closed = false;
   const mutex = new Mutex();
   const direct = statements(pool);
   // Per database, not shared: two databases in one process (HQ and a branch in a test) must never join each other's transaction.
@@ -112,6 +113,8 @@ export async function createPostgresDatabase(config: ServerConfig): Promise<Data
       });
     },
     async close() {
+      if (closed) return;
+      closed = true;
       await pool.end();
     },
   };

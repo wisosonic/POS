@@ -110,6 +110,7 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
     throw connectError(config, err);
   }
 
+  let closed = false;
   const mutex = new Mutex();
   // Scripts (migrations) hold several statements, which the ordinary pool refuses on purpose (no stacked statements for values that could be
   // hostile). They run on a pool of one connection of their own that allows it, made when first needed. MySQL commits DDL by itself, so a
@@ -157,6 +158,8 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
       });
     },
     async close() {
+      if (closed) return;
+      closed = true;
       await pool.end();
       if (scriptPool) await scriptPool.end();
     },
