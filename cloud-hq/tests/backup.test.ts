@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BackupError, createBackup, listBackups, restoreBackup, verifyBackupFile } from '../src/backup/backup';
 import { BackupService, STALE_AFTER_MS } from '../src/backup/service';
-import { adminAuth, startHq, type Hq } from './helpers';
+import { adminAuth, startHq, TEST_ENGINE, type Hq } from './helpers';
+
+// Backups of HQ's database FILE are SQLite-only: a server engine is backed up with its own tools (not built yet), so these tests skip elsewhere.
+const SQLITE = TEST_ENGINE === 'sqlite';
 
 // HQ's backups (docs/07 §3, P7): a safe copy while HQ keeps working, checked before it counts, optionally encrypted, restorable, and reported. HQ holds the whole
 // chain, payroll included, so a backup that cannot be restored is the failure to prevent.
@@ -27,6 +30,7 @@ const counts = (path: string) => {
 };
 
 beforeAll(async () => {
+  if (!SQLITE) return;
   root = mkdtempSync(join(tmpdir(), 'hq-backup-'));
   dir = join(root, 'main');
   copy = join(root, 'second');
@@ -35,11 +39,12 @@ beforeAll(async () => {
   expect((await hq.http.post(`${api}/employees`).set(adminAuth).send({ code: 'SAMI', name: 'Sami', branchIds: [] })).status).toBe(201);
 });
 afterAll(async () => {
+  if (!SQLITE) return;
   await hq.close();
   rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-describe('taking a backup of HQ (US-OPS-backup)', () => {
+describe.skipIf(!SQLITE)('taking a backup of HQ (US-OPS-backup)', () => {
   it('is made while HQ runs, encrypted, in two places, and restores into the same HQ', async () => {
     const made = await hq.http.post(`${api}/backups`).set(adminAuth);
     expect(made.status).toBe(201);
@@ -108,7 +113,7 @@ describe('taking a backup of HQ (US-OPS-backup)', () => {
   });
 });
 
-describe('backups in the same second (US-OPS-backup)', () => {
+describe.skipIf(!SQLITE)('backups in the same second (US-OPS-backup)', () => {
   it('the later one is the newest, so it is the one kept when old ones are removed', async () => {
     const folder = join(root, 'same-second');
     const raw = new Database(hq.databasePath, { readonly: true });
@@ -123,14 +128,8 @@ describe('backups in the same second (US-OPS-backup)', () => {
   });
 });
 
-describe('the backup page and its guard (US-OPS-backup)', () => {
-  it('shows the last backup to an admin only, and not configured says so', async () => {
-    const status = await hq.http.get(`${api}/backups`).set(adminAuth);
-    expect(status.status).toBe(200);
-    expect(status.body).toMatchObject({ configured: true, encrypted: true, hasSecondCopy: true, stale: false });
-    expect(status.body.files.length).toBeGreaterThan(0);
-    expect(JSON.stringify(status.body)).not.toContain(PASSPHRASE);
-    expect((await hq.http.get(`${api}/backups`)).status).toBe(401);
+describe('the backup page when nothing is configured (US-OPS-backup)', () => {
+  it('says not configured, and refuses to make a backup', async () => {
     const bare = await startHq();
     try {
       expect((await bare.http.get(`${api}/backups`).set(adminAuth)).body).toMatchObject({ configured: false, files: [] });
@@ -138,6 +137,17 @@ describe('the backup page and its guard (US-OPS-backup)', () => {
     } finally {
       await bare.close();
     }
+  });
+});
+
+describe.skipIf(!SQLITE)('the backup page and its guard (US-OPS-backup)', () => {
+  it('shows the last backup to an admin only', async () => {
+    const status = await hq.http.get(`${api}/backups`).set(adminAuth);
+    expect(status.status).toBe(200);
+    expect(status.body).toMatchObject({ configured: true, encrypted: true, hasSecondCopy: true, stale: false });
+    expect(status.body.files.length).toBeGreaterThan(0);
+    expect(JSON.stringify(status.body)).not.toContain(PASSPHRASE);
+    expect((await hq.http.get(`${api}/backups`)).status).toBe(401);
   });
 
   it('is overdue after 36 hours, due once a day from the chosen time, and catches up after a day off', async () => {

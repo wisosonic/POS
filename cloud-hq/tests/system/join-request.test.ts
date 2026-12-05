@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { openDatabase } from '../../../branch-server/core/src/open';
 import { adminAuth, startHq, type Hq } from '../helpers';
 import { startCtx, type TestCtx } from '../../../branch-server/tests/helpers/app';
 
@@ -164,23 +163,19 @@ describe('the setup wizard: ask, wait, be accepted', () => {
 
   it('keeps the secret out of every answer and out of the audit log', async () => {
     await ask({ name: 'Secret shop' });
-    const db = openDatabase(c.databasePath, { readonly: true });
-    const row = db.prepare('SELECT secret FROM hq_request WHERE id = 1').get() as { secret: string };
-    const audit = JSON.stringify(db.prepare('SELECT action, before_json, after_json FROM audit_log').all());
-    db.close();
+    const row = (await c.app.database.one<{ secret: string }>('SELECT secret FROM hq_request WHERE id = 1'))!;
+    const audit = JSON.stringify(await c.app.database.all('SELECT action, before_json, after_json FROM audit_log'));
     expect(row.secret.length).toBeGreaterThanOrEqual(32);
     expect(audit).not.toContain(row.secret);
     expect(JSON.stringify(await view())).not.toContain(row.secret);
     expect(JSON.stringify(await status())).not.toContain(row.secret);
-    const hqDb = openDatabase(hq.databasePath, { readonly: true });
-    expect(JSON.stringify(hqDb.prepare('SELECT * FROM branch_requests').all())).not.toContain(row.secret); // HQ keeps only a hash
-    hqDb.close();
+    expect(JSON.stringify(await hq.db.all('SELECT * FROM branch_requests'))).not.toContain(row.secret); // HQ keeps only a hash
   });
 
   it('a branch that has already sold cannot ask to be a warehouse', async () => {
-    const db = openDatabase(c.databasePath);
-    db.prepare(`INSERT INTO register_sessions (terminal_id, opened_by) VALUES ('T1', 1)`).run();
-    db.close();
+    await c.app.database.run(`INSERT INTO register_sessions (terminal_id, opened_by) VALUES (?, 1)`, [
+      (await c.app.database.one<{ id: number }>("SELECT id FROM terminals WHERE code = 'T1'"))!.id,
+    ]);
     const res = await ask({ kind: 'stock' });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('BRANCH_HAS_SALES');

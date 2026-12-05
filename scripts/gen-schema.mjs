@@ -36,10 +36,17 @@ const last = files.at(-1).slice(0, 4);
 const NOW_DEFAULT = PG
   ? `(to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`
   : `(CONCAT(SUBSTRING(DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%dT%H:%i:%s.%f'), 1, 23), 'Z'))`;
-const MYSQL_RESERVED_COLUMNS = new Set(['key']); // a column called a reserved word: quoted in the DDL (the program quotes it too)
+const MYSQL_RESERVED_COLUMNS = new Set(['key', 'rank']); // a column called a reserved word: quoted in the DDL (the program quotes it too)
 const fail = (what, text) => {
   throw new Error(`gen-schema: ${what}\n${text}`);
 };
+
+/** MySQL: a column that is called a reserved word is double-quoted wherever the table's own text mentions it (outside string literals). */
+function quoteReserved(text, table) {
+  if (PG) return text;
+  const cols = new Set(db.prepare(`SELECT name FROM pragma_table_info('${table}')`).all().map((c) => c.name));
+  return text.replace(/'(?:[^']|'')*'|"[^"]*"|\b[A-Za-z_]\w*\b/g, (t) => (MYSQL_RESERVED_COLUMNS.has(t) && cols.has(t) ? `"${t}"` : t));
+}
 
 /** Split `a, b(c, d), 'e,f'` on the commas that are not inside brackets or quotes. */
 function splitTop(body) {
@@ -144,6 +151,17 @@ for (const t of tables) {
   foreignKeys.set(t.name, fks);
   for (const fk of fks) bump(fk.from, 1);
 }
+// MySQL (and MariaDB) cannot index lower(col) (MariaDB has no functional indexes at all). A unique index on lower(name) becomes a plain index on a
+// column with a case-insensitive collation: the same rule for the ASCII names these are.
+const ciColumns = new Set();
+for (const i of indexes) {
+  const m = /\(\s*lower\((\w+)\)\s*\)/i.exec(i.sql);
+  if (m) {
+    ciColumns.add(`${i.tbl_name}.${m[1]}`);
+    // SQLite lists an expression index with no column name: the column it holds is indexed all the same (so it is a VARCHAR here)
+    if (!indexedText.has(`${i.tbl_name}.${m[1]}`)) indexedText.set(`${i.tbl_name}.${m[1]}`, 1);
+  }
+}
 const varcharLength = (table, col) => Math.min(255, Math.floor(3000 / 4 / (indexedText.get(`${table}.${col}`) ?? 1)));
 
 function column(def, table, extraIndexes, hoisted) {
@@ -182,6 +200,7 @@ function column(def, table, extraIndexes, hoisted) {
   }
   d = d.replace(/DEFAULT \(strftime\('%Y-%m-%dT%H:%M:%fZ', 'now'\)\)/i, `DEFAULT ${NOW_DEFAULT}`);
   if (/strftime|datetime\(|julianday|GLOB|typeof|json_/i.test(d)) fail(`a SQLite-only construct in ${table}`, d);
+  if (!PG && ciColumns.has(`${table}.${name}`) && !/COLLATE/i.test(d)) d = d.replace(/^("?\w+"?\s+VARCHAR\(\d+\))/i, '$1 COLLATE utf8mb4_general_ci');
   if (!PG && MYSQL_RESERVED_COLUMNS.has(name)) d = d.replace(new RegExp(`^"?${name}"?`), `"${name}"`);
   return `  ${condition(d)}`;
 }
@@ -220,14 +239,13 @@ for (const name of ordered) {
           continue;
         }
         text = rest;
-        if (name === 'idempotency_keys') text = text.replace(/\bkey\b/g, '"key"');
       }
-      parts.push(`  ${condition(text)}`);
+      parts.push(`  ${quoteReserved(condition(text), name)}`);
     } else parts.push(column(p, name, extra, hoisted));
   }
   if (!PG) {
     // a column that is really a one-row table's id (CHECK id = 1) must not be AUTO_INCREMENT: handled in column(); here only the extra constraints
-    for (const c of hoisted) parts.push(`  ${c}`);
+    for (const c of hoisted) parts.push(`  ${quoteReserved(c, name)}`);
     for (const fk of foreignKeys.get(name) ?? []) {
       const action = (what, v) => (v && v !== 'NO ACTION' ? ` ON ${what} ${v}` : '');
       const to = fk.to ?? db.prepare(`SELECT name FROM pragma_table_info('${fk.table}') WHERE pk = 1`).get().name;
@@ -240,18 +258,25 @@ const mysqlTriggers = []; // what a partial index that MySQL cannot hold becomes
 for (const i of indexes) {
   let sql = i.sql.replace(/\s+/g, ' ');
   if (/COLLATE/i.test(sql)) fail(`an index with a collation: ${i.name}`, sql);
+  if (!PG) sql = quoteReserved(sql.replace(/\(\s*lower\((\w+)\)\s*\)/gi, '($1)'), i.tbl_name);
   if (!PG) {
     // a partial unique index on "col IS NOT NULL" is a plain unique index here (NULLs never clash); any other condition has no MySQL form
     const partial = /^(.*)\s+WHERE\s+"?\w+"?\s+IS\s+NOT\s+NULL$/i.exec(sql);
-    const single = /^CREATE UNIQUE INDEX (\w+) ON (\w+) \((\w+)\) WHERE (\w+) = (\d+|'[^']*')$/i.exec(sql);
+    const unique = /^CREATE UNIQUE INDEX (\w+) ON (\w+) \(([^)]*)\) WHERE (.+)$/i.exec(sql);
     if (partial) sql = partial[1];
-    else if (single) {
-      // "at most one row per key where col = value": two triggers say it (the program is the only writer and its transactions never overlap). The error is
-      // MySQL's own duplicate-entry error (1062), so the program recognises it like any unique violation.
-      const [, ixName, tbl, key, col, val] = single;
+    else if (unique) {
+      // "at most one row per key where <condition>": two triggers say it (the program is the only writer and its transactions never overlap). The
+      // error is MySQL's own duplicate-entry error (1062), so the program recognises it like any unique violation.
+      const [, ixName, tbl, keysText, cond] = unique;
+      const keys = keysText.split(',').map((k) => k.trim());
+      const columns = new Set(db.prepare(`SELECT name FROM pragma_table_info('${tbl}')`).all().map((c) => c.name));
+      // the condition for the NEW row: every column name outside a string literal gets the NEW. prefix
+      const forNew = cond.replace(/'[^']*'|\b[A-Za-z_]\w*\b/g, (t) => (t.startsWith("'") || !columns.has(t) ? t : `NEW.${t}`));
+      const q = (c) => (MYSQL_RESERVED_COLUMNS.has(c) ? `"${c}"` : c);
+      const same = keys.map((k) => `${q(k)} = NEW.${q(k)}`).join(' AND ');
       for (const [event, other] of [['INSERT', ''], ['UPDATE', ' AND id <> NEW.id']])
         mysqlTriggers.push(
-          `CREATE TRIGGER ${ixName}_${event.slice(0, 3).toLowerCase()} BEFORE ${event} ON ${tbl} FOR EACH ROW BEGIN IF NEW.${col} = ${val} AND EXISTS (SELECT 1 FROM ${tbl} WHERE ${key} = NEW.${key} AND ${col} = ${val}${other}) THEN SIGNAL SQLSTATE '23000' SET MYSQL_ERRNO = 1062, MESSAGE_TEXT = 'Duplicate entry for ${ixName}'; END IF; END;`,
+          `CREATE TRIGGER ${ixName}_${event.slice(0, 3).toLowerCase()} BEFORE ${event} ON ${tbl} FOR EACH ROW BEGIN IF ${forNew} AND EXISTS (SELECT 1 FROM ${tbl} WHERE ${same} AND (${cond})${other}) THEN SIGNAL SQLSTATE '23000' SET MYSQL_ERRNO = 1062, MESSAGE_TEXT = 'Duplicate entry for ${ixName}'; END IF; END;`,
         );
       continue;
     } else if (!/^CREATE UNIQUE/i.test(sql) && /\sWHERE\s/i.test(sql)) {

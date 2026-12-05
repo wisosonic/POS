@@ -1,6 +1,5 @@
 import { randomBytes } from 'node:crypto';
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { openDatabase } from '../../branch-server/core/src/open';
 import { MAX_PENDING_PER_ADDRESS } from '../src/modules/branches/requests';
 import { adminAuth, branchAuth, startHq, type Hq } from './helpers';
 
@@ -17,7 +16,6 @@ const accept = (id: number, body: Record<string, unknown> = {}) =>
     .post(`${api}/branch-requests/${id}/accept`)
     .set(adminAuth)
     .send({ code: 'HAM', name: 'Hamra', kind: 'sale', ...body });
-const readDb = () => openDatabase(hq.databasePath, { readonly: true });
 
 beforeAll(async () => {
   hq = await startHq();
@@ -138,9 +136,7 @@ describe('an admin decides', () => {
   });
 
   it('is audited without any secret', async () => {
-    const db = readDb();
-    const rows = db.prepare('SELECT action, detail_json FROM hq_audit').all() as { action: string; detail_json: string | null }[];
-    db.close();
+    const rows = await hq.db.all<{ action: string; detail_json: string | null }>('SELECT action, detail_json FROM hq_audit');
     const actions = rows.map((r) => r.action);
     expect(actions).toEqual(
       expect.arrayContaining(['branch.request', 'branch.request-accept', 'branch.request-decline', 'branch.request-cancel']),
@@ -151,10 +147,8 @@ describe('an admin decides', () => {
   it('stores only a hash of the secret', async () => {
     const s = secret();
     await ask(s);
-    const db = readDb();
     const dump =
-      JSON.stringify(db.prepare('SELECT * FROM branch_requests').all()) + JSON.stringify(db.prepare('SELECT * FROM branches').all());
-    db.close();
+      JSON.stringify(await hq.db.all('SELECT * FROM branch_requests')) + JSON.stringify(await hq.db.all('SELECT * FROM branches'));
     expect(dump).not.toContain(s);
   });
 });
@@ -178,9 +172,10 @@ describe('the open door is bounded', () => {
     try {
       const s = secret();
       const id = (await own.http.post(`${api}/sync/requests`).send({ secret: s, name: 'Old' })).body.id as number;
-      const db = openDatabase(own.databasePath);
-      db.prepare('UPDATE branch_requests SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 15 * 86_400_000).toISOString(), id);
-      db.close();
+      await own.db.run('UPDATE branch_requests SET created_at = ? WHERE id = ?', [
+        new Date(Date.now() - 15 * 86_400_000).toISOString(),
+        id,
+      ]);
       expect((await own.http.post(`${api}/sync/requests/status`).send({ id, secret: s })).body).toEqual({ status: 'expired' });
       expect(
         (await own.http.post(`${api}/branch-requests/${id}/accept`).set(adminAuth).send({ code: 'OLD', name: 'Old', kind: 'sale' })).status,

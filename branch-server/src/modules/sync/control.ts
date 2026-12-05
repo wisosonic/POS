@@ -15,8 +15,13 @@ export type ControlOutcome =
 
 export type ControlOptions = { fetchImpl?: typeof fetch; signal?: AbortSignal; today?: string; days?: number };
 
+/**
+ * The newest outbox sequence number (0 when the outbox is empty). A control is only made when the outbox is empty to begin with, and a record captured
+ * meanwhile gets a number above anything there, so "the same before and after" means nothing was captured. (SQLite's private `sqlite_sequence` table
+ * said the same thing but exists on no other engine.)
+ */
 const outboxSeq = async (db: Database): Promise<number> =>
-  (await db.one<{ seq: number }>(`SELECT COALESCE((SELECT seq FROM sqlite_sequence WHERE name = 'sync_outbox'), 0) AS seq`))?.seq ?? 0;
+  (await db.one<{ seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM sync_outbox'))?.seq ?? 0;
 
 async function caughtUp(db: Database): Promise<boolean> {
   const control = await db.one<{ capture: number }>('SELECT capture FROM sync_control WHERE id = 1');
@@ -51,7 +56,9 @@ export async function computeControls(
 /** Compute the controls and send them to HQ. Never throws. */
 export async function runControl(db: Database, link: Link, opts: ControlOptions = {}): Promise<ControlOutcome> {
   try {
-    const computed = await computeControls(db, opts);
+    // a failure of the branch's own counting is not "HQ cannot be reached": say which it is
+    const computed = await computeControls(db, opts).catch(() => null);
+    if (computed === null) return { error: 'The branch could not work out its figures' };
     if ('skipped' in computed) return computed;
     const res = await (opts.fetchImpl ?? fetch)(`${link.hqUrl}/api/v1/sync/control`, {
       method: 'POST',

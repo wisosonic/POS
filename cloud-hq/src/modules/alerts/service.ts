@@ -243,7 +243,7 @@ export class AlertService {
         const row = byKey.get(c.key);
         if (!row) {
           // Something that is not a fault (a branch asking to join) is announced at once: there is nothing to wait out.
-          await tx.run('INSERT INTO alerts (key, code, branch_id, label, first_seen_at, opened_at) VALUES (?, ?, ?, ?, ?, ?)', [
+          await tx.run('INSERT INTO alerts ("key", code, branch_id, label, first_seen_at, opened_at) VALUES (?, ?, ?, ?, ?, ?)', [
             c.key,
             c.code,
             c.branchId,

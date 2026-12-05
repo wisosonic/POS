@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { openDatabase } from '../../branch-server/src/db/open';
 import { adminAuth, startHq, type Hq } from './helpers';
 
 // HQ staff accounts (docs/12 §21, P3d): people sign in with their own name and password and a role; every audit row says who; the break-glass
@@ -25,16 +24,10 @@ async function signedIn(username: string, role: string): Promise<string> {
   expect(changed.status, JSON.stringify(changed.body)).toBe(200);
   return changed.body.token as string;
 }
-const audit = () => {
-  const db = openDatabase(hq.databasePath, { readonly: true });
-  const rows = db.prepare('SELECT action, actor, detail_json FROM hq_audit ORDER BY id').all() as {
-    action: string;
-    actor: string | null;
-    detail_json: string | null;
-  }[];
-  db.close();
-  return rows;
-};
+const audit = () =>
+  hq.db.all<{ action: string; actor: string | null; detail_json: string | null }>(
+    'SELECT action, actor, detail_json FROM hq_audit ORDER BY id',
+  );
 
 beforeAll(async () => {
   hq = await startHq({ rateLimit: false });
@@ -111,7 +104,7 @@ describe('signing in', () => {
     const id = (await hq.http.get(`${api}/users`).set(adminAuth)).body.data.find((u: { username: string }) => u.username === 'locky').id;
     expect((await hq.http.post(`${api}/users/${id}/password`).set(adminAuth).send({ password: PASS })).status).toBe(204);
     expect((await login('locky', PASS)).status).toBe(200); // reset clears the lock (and asks for a new password)
-    expect(audit().some((r) => r.action === 'user.locked')).toBe(true);
+    expect((await audit()).some((r) => r.action === 'user.locked')).toBe(true);
   });
 
   it('signing out ends the session', async () => {
@@ -197,7 +190,7 @@ describe('the audit log says who, and never a secret', () => {
     await hq.http.post(`${api}/categories`).set(adminAuth).send({ name: 'Audited by the token' });
     const code = (await hq.http.post(`${api}/branches`).set(adminAuth).send({ code: 'AUD', name: 'Audit' })).body.enrolCode as string;
     expect((await hq.http.post(`${api}/sync/enrol`).send({ code })).status).toBe(200);
-    const rows = audit();
+    const rows = await audit();
     expect(rows.find((r) => r.action === 'category.create' && r.detail_json?.includes('Audited by a person'))?.actor).toBe(
       'user:auditor.cat',
     );
@@ -208,12 +201,10 @@ describe('the audit log says who, and never a secret', () => {
   });
 
   it('no password, hash or token is in the audit, in an answer, or in the database in plain', async () => {
-    const dump = JSON.stringify(audit());
+    const dump = JSON.stringify(await audit());
     for (const secret of [PASS, STRONG, 'argon2']) expect(dump).not.toContain(secret);
-    const db = openDatabase(hq.databasePath, { readonly: true });
-    const stored = JSON.stringify(db.prepare('SELECT password_hash FROM hq_users').all());
-    const sessions = (db.prepare('SELECT token_hash FROM hq_sessions').all() as { token_hash: string }[]).map((r) => r.token_hash);
-    db.close();
+    const stored = JSON.stringify(await hq.db.all('SELECT password_hash FROM hq_users'));
+    const sessions = (await hq.db.all<{ token_hash: string }>('SELECT token_hash FROM hq_sessions')).map((r) => r.token_hash);
     expect(stored).toContain('$argon2id$');
     expect(stored).not.toContain(PASS);
     const token = (await login('maya.admin', 'wrong-wrong-wrong')).body.token;

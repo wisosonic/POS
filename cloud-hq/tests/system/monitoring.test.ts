@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { adminAuth, startHq, type Hq } from '../helpers';
+import { adminAuth, startHq, TEST_ENGINE, type Hq } from '../helpers';
 import { startCtx, type TestCtx } from '../../../branch-server/tests/helpers/app';
 
 // Monitoring (docs/12 §32, P7): is the chain healthy? A real branch that is connected and caught up is fine; a branch that never connected, went silent, stopped
@@ -100,7 +100,8 @@ describe('the chain at a glance (US-OPS-monitoring)', () => {
   });
 });
 
-describe('with a backup configured', () => {
+// HQ's own backup is a copy of the database FILE (SQLite); backups of a server engine are made with the engine's own tools (not built yet).
+describe.skipIf(TEST_ENGINE !== 'sqlite')('with a backup configured', () => {
   it('a recent backup clears the backup problem', async () => {
     const withBackup = await startHq({ backup: { dir: backupDir } });
     try {

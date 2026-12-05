@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { openDatabase } from '../../branch-server/src/db/open';
 import { adminAuth, branchAuth, startHq, type Hq } from './helpers';
 
 // What HQ owns and sends down (docs/12-sync-and-hq.md P2c): the exchange rate is set at HQ, written to a change log in the same transaction,
@@ -50,9 +49,8 @@ describe('the exchange rate at HQ', () => {
     expect(res.body).toMatchObject({ rateLbpPerUsd: 89500 });
     const list = (await hq.http.get(`${api}/exchange-rates`).set(adminAuth)).body.data;
     expect(list[0]).toMatchObject({ rateLbpPerUsd: 89500 });
-    const db = openDatabase(hq.databasePath, { readonly: true });
-    expect(db.prepare(`SELECT COUNT(*) AS n FROM hq_audit WHERE action = 'rate.add'`).get()).toEqual({ n: 1 });
-    db.close();
+    const n = await hq.db.one<{ n: number | string }>(`SELECT COUNT(*) AS n FROM hq_audit WHERE action = 'rate.add'`);
+    expect(Number(n?.n)).toBe(1);
   });
 });
 
@@ -102,10 +100,8 @@ describe('the change log a branch reads', () => {
     expect((await hq.http.get(`${api}/sync/changes?cursor=0&limit=100000`).set(branchAuth(token))).status).toBe(400);
   });
 
-  it('the log is append-only: the database refuses an edit or a delete', () => {
-    const db = openDatabase(hq.databasePath);
-    expect(() => db.prepare('UPDATE change_log SET pk = 9').run()).toThrow(/append-only/);
-    expect(() => db.prepare('DELETE FROM change_log').run()).toThrow(/append-only/);
-    db.close();
+  it('the log is append-only: the database refuses an edit or a delete', async () => {
+    await expect(hq.db.run('UPDATE change_log SET pk = 9')).rejects.toThrow(/append-only/);
+    await expect(hq.db.run('DELETE FROM change_log')).rejects.toThrow(/append-only/);
   });
 });

@@ -180,8 +180,9 @@ describe('shutting down', () => {
     await aHq.stop(); // HQ is gone: the loop is now busy failing and waiting
     await new Promise((r) => setTimeout(r, 200));
     const started = Date.now();
-    await own.close();
+    await own.app.close(); // the program's own shutdown is what is timed (dropping the throwaway database is not)
     expect(Date.now() - started).toBeLessThan(3000);
+    await own.close();
     await aHq.close();
-  }, 20_000);
+  }, 60_000); // two databases are made and migrated first; on a server engine that takes a while
 });

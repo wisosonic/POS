@@ -3,8 +3,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import request from 'supertest';
+import type { Database } from '@pos/core/adapter';
+import { migrateDatabase, migrationsDirFor } from '@pos/core/migrate';
 import { buildCentral } from '../src/app';
-import { migrateCentral } from '../src/db/migrate';
+import { MIGRATIONS_DIR, migrateCentral } from '../src/db/migrate';
+import { TEST_ENGINE, openTestDatabase, testServers } from './databases';
+
+export { TEST_ENGINE };
 
 /** The interim HQ admin credential used by the tests. */
 export const ADMIN_TOKEN = 'test-hq-admin-token-0123456789abcdef';
@@ -16,7 +21,10 @@ export type Hq = {
   /** http://127.0.0.1:<port> */
   url: string;
   port: number;
+  /** The SQLite file. On another engine it is a name (`postgres:pos_t_...`) that `startHq({ databasePath })` turns back into the same database; use `db` to look inside. */
   databasePath: string;
+  /** HQ's database through the adapter: how a test looks inside on EVERY engine (`await hq.db.one(sql, [params])`). */
+  db: Database;
   http: ReturnType<typeof request>;
   /** Stop listening and close the database (the data stays, so `startHq({ databasePath, port })` brings the same HQ back). */
   stop: () => Promise<void>;
@@ -41,11 +49,28 @@ export async function startHq(
     maxOpenOrders?: number;
   } = {},
 ): Promise<Hq> {
-  const dir = options.databasePath ? undefined : mkdtempSync(join(tmpdir(), 'pos-hq-'));
-  const databasePath = options.databasePath ?? join(dir!, 'hq.db');
-  migrateCentral(databasePath);
+  // SQLite (the default): a file of its own. Another engine (POS_TEST_ENGINE): a database of its own on the throwaway server, brought back by name.
+  const onServer = TEST_ENGINE !== 'sqlite';
+  const dir = options.databasePath && !onServer ? undefined : mkdtempSync(join(tmpdir(), 'pos-hq-'));
+  let database: Database | undefined;
+  let dropDatabase: () => Promise<void> = async () => undefined;
+  let databasePath: string;
+  if (onServer) {
+    const prefix = `${TEST_ENGINE}:`;
+    const existing = options.databasePath?.startsWith(prefix) ? options.databasePath.slice(prefix.length) : undefined;
+    const opened = await openTestDatabase(TEST_ENGINE, await testServers(), existing);
+    database = opened.db;
+    dropDatabase = opened.cleanup;
+    if (!existing) await migrateDatabase(database, migrationsDirFor(MIGRATIONS_DIR, database.engine));
+    databasePath = `${prefix}${opened.name}`;
+  } else {
+    databasePath = options.databasePath ?? join(dir!, 'hq.db');
+    migrateCentral(databasePath);
+  }
   const app = await buildCentral({
-    databasePath,
+    databasePath: onServer ? join(dir!, 'hq.db') : databasePath,
+    database,
+    uploadsDir: onServer ? join(dir!, 'uploads') : undefined,
     adminToken: ADMIN_TOKEN,
     rateLimit: options.rateLimit,
     allowedHosts: options.allowedHosts,
@@ -69,10 +94,12 @@ export async function startHq(
     url: `http://127.0.0.1:${port}`,
     port,
     databasePath,
+    db: app.database,
     http: request(app.server),
     stop,
     async close() {
       await stop();
+      await dropDatabase();
       if (dir) rmSync(dir, { recursive: true, force: true });
     },
   };

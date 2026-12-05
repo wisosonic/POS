@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { openDatabase } from '../../branch-server/core/src/open';
 import { startHq, type Hq } from './helpers';
 
 // First run of a new HQ (docs/23-first-run.md §7): the first admin is made once, from the HQ machine only, and then the door is shut for good.
@@ -14,12 +13,7 @@ afterAll(() => hq.close());
 
 const inject = (remoteAddress: string, body: Record<string, unknown> = admin, headers: Record<string, string> = {}) =>
   hq.app.inject({ method: 'POST', url: `${api}/setup/admin`, remoteAddress, payload: body, headers });
-const read = <T>(sql: string): T[] => {
-  const db = openDatabase(hq.databasePath, { readonly: true });
-  const rows = db.prepare(sql).all() as T[];
-  db.close();
-  return rows;
-};
+const read = <T>(sql: string): Promise<T[]> => hq.db.all<T>(sql);
 const users = () =>
   read<{ username: string; role: string; active: number; must_reset_password: number; password_hash: string }>('SELECT * FROM hq_users');
 
@@ -38,7 +32,7 @@ describe('first run of HQ: the first admin (US-HQ-setup)', () => {
     expect((await inject('127.0.0.1', admin, { 'x-forwarded-for': '203.0.113.9' })).statusCode).toBe(403);
     expect((await inject('127.0.0.1', admin, { forwarded: 'for=203.0.113.9' })).statusCode).toBe(403);
     expect((await inject('127.0.0.1', admin, { 'x-real-ip': '203.0.113.9' })).statusCode).toBe(403);
-    expect(users()).toEqual([]);
+    expect(await users()).toEqual([]);
     const state = await hq.app.inject({ method: 'GET', url: `${api}/setup/state`, remoteAddress: '203.0.113.7' });
     expect(state.json()).toEqual({ needsSetup: true, fromThisMachine: false });
   });
@@ -56,7 +50,7 @@ describe('first run of HQ: the first admin (US-HQ-setup)', () => {
       const res = await hq.http.post(`${api}/setup/admin`).send(body);
       expect([400, 422], JSON.stringify(body)).toContain(res.status);
     }
-    expect(users()).toEqual([]);
+    expect(await users()).toEqual([]);
   });
 
   it('makes the admin once: it signs in, has to change nothing, and the password is stored only as a hash', async () => {
@@ -65,7 +59,7 @@ describe('first run of HQ: the first admin (US-HQ-setup)', () => {
     expect(res.body).toMatchObject({ username: 'owner', name: 'The Owner', role: 'admin' }); // the name is made lower case, like every HQ name
     expect(JSON.stringify(res.body)).not.toContain(admin.password);
 
-    const rows = users();
+    const rows = await users();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ username: 'owner', role: 'admin', active: 1, must_reset_password: 0 });
     expect(rows[0]!.password_hash).toMatch(/^\$argon2id\$/);
@@ -77,7 +71,7 @@ describe('first run of HQ: the first admin (US-HQ-setup)', () => {
   });
 
   it('is audited as the first run, with no secret in the audit log', async () => {
-    const rows = read<{ action: string; actor: string | null; detail_json: string | null }>(
+    const rows = await read<{ action: string; actor: string | null; detail_json: string | null }>(
       `SELECT action, actor, detail_json FROM hq_audit WHERE action = 'user.create'`,
     );
     expect(rows).toHaveLength(1);
@@ -92,11 +86,9 @@ describe('first run of HQ: the first admin (US-HQ-setup)', () => {
     expect(again.body.code).toBe('ALREADY_SET_UP');
     expect((await hq.http.get(`${api}/setup/state`)).body).toEqual({ needsSetup: false, fromThisMachine: true });
 
-    const db = openDatabase(hq.databasePath);
-    db.prepare('UPDATE hq_users SET active = 0').run();
-    db.close();
+    await hq.db.run('UPDATE hq_users SET active = 0');
     expect((await hq.http.post(`${api}/setup/admin`).send({ ...admin, username: 'third' })).status).toBe(409);
-    expect(users().map((u) => u.username)).toEqual(['owner']);
+    expect((await users()).map((u) => u.username)).toEqual(['owner']);
   });
 });
 

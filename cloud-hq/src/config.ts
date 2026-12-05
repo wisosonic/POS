@@ -1,4 +1,9 @@
+import { loadDbConfig, type DbConfig } from '@pos/core/dbconfig';
+
 export type CentralConfig = {
+  /** Which database and how to reach it (docs/25-database-engines.md §1): SQLite unless `DB_ENGINE` says otherwise. */
+  db: DbConfig;
+  /** The SQLite file, or, on another engine, the folder HQ keeps its own files beside (pictures). */
   databasePath: string;
   host: string;
   port: number;
@@ -56,8 +61,11 @@ export function loadCentralConfig(env: NodeJS.ProcessEnv = process.env): Central
   if (alertFormat !== 'json' && alertFormat !== 'text') throw new Error('ALERT_FORMAT must be json or text');
   const port = Number(env.PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a port number');
+  const fileDefault = env.DATABASE_PATH ?? './data/hq/hq.db';
+  const db = loadDbConfig(env, fileDefault); // a wrong setting stops HQ here, naming it
   return {
-    databasePath: env.DATABASE_PATH ?? './data/hq/hq.db',
+    db,
+    databasePath: db.engine === 'sqlite' ? db.file : fileDefault,
     host: env.HOST ?? '127.0.0.1', // localhost only unless told otherwise
     port,
     adminToken,

@@ -5,7 +5,7 @@ import type { Database } from '@pos/core/adapter';
 import { safeEqual } from '@pos/core/credentials';
 import type { Queryable } from '@pos/core/adapter';
 import { AppError, errorHandler, notFoundHandler, problem } from '@pos/core/errors';
-import { openDatabase } from '@pos/core/open';
+import { openDatabase, type Db } from '@pos/core/open';
 import {
   INSTANCE_HEADER,
   MIN_BRANCH_PROTOCOL,
@@ -83,7 +83,10 @@ export const BRANCH_HEADER = 'x-branch-token';
 export const MARKET_HEADER = 'x-market-token';
 
 export type CentralOptions = {
+  /** The SQLite file, or, when `database` is given, the folder HQ keeps its own files beside (pictures). */
   databasePath: string;
+  /** An already connected database on PostgreSQL or MySQL/MariaDB (`connectDatabase`, docs/25). Without it HQ opens `databasePath` as SQLite. HQ closes it on `close()`. */
+  database?: Database;
   /**
    * A break-glass credential: a long random value that works as an admin, for a first start or an emergency. It is not a person and is audited as
    * `token`. Leave it unset once the admins have accounts (`npm run create-admin`).
@@ -118,7 +121,10 @@ export type CentralOptions = {
 export async function buildCentral(options: CentralOptions): Promise<FastifyInstance> {
   if (options.adminToken !== undefined && options.adminToken.length < 24)
     throw new Error('The HQ admin token must be at least 24 characters');
-  const db = openDatabase(options.databasePath);
+  if (options.database?.engine === 'sqlite')
+    throw new Error('buildCentral opens SQLite itself from databasePath; `database` is for PostgreSQL and MySQL/MariaDB');
+  // SQLITE-ONLY: the raw handle serves HQ's backup code; on another engine there is none (the engine's own tools back it up).
+  const db = options.database ? (undefined as unknown as Db) : openDatabase(options.databasePath);
   const app = Fastify({
     logger: options.logger ? (options.logStream ? { stream: options.logStream } : true) : false,
     trustProxy: options.trustProxy ?? false,
@@ -128,11 +134,17 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
     for (const method of [route.method].flat()) registeredRoutes.push({ method, url: route.url });
   });
   app.decorate('registeredRoutes', registeredRoutes);
-  app.decorate('database', createSqliteDatabase(db));
+  app.decorate('database', options.database ?? createSqliteDatabase(db));
   app.decorate('uploadsDir', resolve(options.uploadsDir ?? join(dirname(options.databasePath), 'uploads')));
   const backups = new BackupService(
     db,
-    { at: '02:00', keep: 30, ...options.backup, uploadsDir: resolve(options.uploadsDir ?? join(dirname(options.databasePath), 'uploads')) },
+    {
+      at: '02:00',
+      keep: 30,
+      ...options.backup,
+      ...(options.database ? { dir: undefined, copyDir: undefined } : {}),
+      uploadsDir: resolve(options.uploadsDir ?? join(dirname(options.databasePath), 'uploads')),
+    },
     { info: (o, m) => app.log.info(o, m), error: (o, m) => app.log.error(o, m) },
   );
   app.decorate('backups', backups);
@@ -147,7 +159,10 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
     backups.stop();
     alerts.stop();
   });
-  app.addHook('onClose', async () => db.close());
+  app.addHook('onClose', async () => {
+    if (options.database) await options.database.close?.();
+    else db.close();
+  });
   app.setErrorHandler(errorHandler);
   // The HQ screen is a single-page app: a page address such as /branches belongs to its router, so a browser asking for it gets the app.
   // The API keeps its JSON 404s.

@@ -63,7 +63,7 @@ async function candidates(
   const routes = (
     await q.all<{ stock_branch_id: number }>(
       `SELECT r.stock_branch_id FROM supply_routes r JOIN branch_directory d ON d.id = r.stock_branch_id AND d.active = 1 AND d.kind = 'stock'
-       WHERE r.sale_branch_id = ? ORDER BY r.rank`,
+       WHERE r.sale_branch_id = ? ORDER BY r."rank"`,
       [shopId],
     )
   ).map((r) => r.stock_branch_id);
@@ -205,7 +205,7 @@ export type SupplyRoute = { rank: number; stockBranchId: number; code: string; n
 
 export async function getRoutes(q: Queryable, shopId: number): Promise<SupplyRoute[]> {
   const rows = await q.all<{ rank: number; id: number; code: string; name: string; active: number }>(
-    `SELECT r.rank, d.id, d.code, d.name, d.active FROM supply_routes r JOIN branch_directory d ON d.id = r.stock_branch_id WHERE r.sale_branch_id = ? ORDER BY r.rank`,
+    `SELECT r."rank", d.id, d.code, d.name, d.active FROM supply_routes r JOIN branch_directory d ON d.id = r.stock_branch_id WHERE r.sale_branch_id = ? ORDER BY r."rank"`,
     [shopId],
   );
   return rows.map((r) => ({ rank: r.rank, stockBranchId: r.id, code: r.code, name: r.name, active: r.active === 1 }));
@@ -228,7 +228,7 @@ export async function setRoutes(q: Queryable, shopId: number, stockBranchIds: nu
   }
   await q.run('DELETE FROM supply_routes WHERE sale_branch_id = ?', [shopId]);
   for (const [i, id] of stockBranchIds.entries())
-    await q.run('INSERT INTO supply_routes (sale_branch_id, stock_branch_id, rank) VALUES (?, ?, ?)', [shopId, id, i + 1]);
+    await q.run('INSERT INTO supply_routes (sale_branch_id, stock_branch_id, "rank") VALUES (?, ?, ?)', [shopId, id, i + 1]);
   await writeAudit(q, 'supply-routes.set', 'branch', shopId, { stockBranchIds });
   // A request that had no list to follow, or whose lines ran out, may now be routed.
   for (const r of await q.all<{ request_id: number }>(

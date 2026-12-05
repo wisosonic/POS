@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { openDatabase } from '../../branch-server/core/src/open';
 import { loadCentralConfig } from '../src/config';
 import { ADMIN_TOKEN, adminAuth, branchAuth, startHq, type Hq } from './helpers';
 
@@ -10,7 +9,6 @@ const api = '/api/v1';
 const addBranch = (code: string, name = `Branch ${code}`) => hq.http.post(`${api}/branches`).set(adminAuth).send({ code, name });
 const enrol = (code: string) => hq.http.post(`${api}/sync/enrol`).send({ code });
 const ping = (token: string) => hq.http.get(`${api}/sync/ping`).set(branchAuth(token));
-const readDb = () => openDatabase(hq.databasePath, { readonly: true });
 
 beforeAll(async () => {
   hq = await startHq();
@@ -69,9 +67,7 @@ describe('connecting a branch', () => {
   it('refuses a wrong code and an expired one', async () => {
     expect((await enrol('AAAAA-BBBBB')).status).toBe(422);
     const fresh = (await addBranch('B4')).body.enrolCode as string;
-    const db = openDatabase(hq.databasePath);
-    db.prepare(`UPDATE branches SET enrol_expires_at = '2020-01-01T00:00:00.000Z' WHERE code = 'B4'`).run();
-    db.close();
+    await hq.db.run(`UPDATE branches SET enrol_expires_at = '2020-01-01T00:00:00.000Z' WHERE code = 'B4'`);
     expect((await enrol(fresh)).status).toBe(422);
   });
 
@@ -141,12 +137,7 @@ describe('connecting a branch', () => {
 
 describe('what HQ writes down', () => {
   it('audits every change to a branch, and never a code or a token', async () => {
-    const db = readDb();
-    const rows = db.prepare('SELECT action, detail_json FROM hq_audit ORDER BY id').all() as {
-      action: string;
-      detail_json: string | null;
-    }[];
-    db.close();
+    const rows = await hq.db.all<{ action: string; detail_json: string | null }>('SELECT action, detail_json FROM hq_audit ORDER BY id');
     const actions = rows.map((r) => r.action);
     expect(actions).toEqual(
       expect.arrayContaining(['branch.create', 'branch.enrol', 'branch.revoke', 'branch.enrol-code', 'branch.update']),
@@ -156,19 +147,15 @@ describe('what HQ writes down', () => {
     expect(all).not.toMatch(/[A-Za-z0-9_-]{40,}/); // no token-sized secret
   });
 
-  it('the audit log cannot be changed or deleted', () => {
-    const db = openDatabase(hq.databasePath);
-    expect(() => db.prepare(`UPDATE hq_audit SET action = 'x'`).run()).toThrow(/append-only/);
-    expect(() => db.prepare('DELETE FROM hq_audit').run()).toThrow(/append-only/);
-    db.close();
+  it('the audit log cannot be changed or deleted', async () => {
+    await expect(hq.db.run(`UPDATE hq_audit SET action = 'x'`)).rejects.toThrow(/append-only/);
+    await expect(hq.db.run('DELETE FROM hq_audit')).rejects.toThrow(/append-only/);
   });
 
   it('stores only hashes: no code and no token is in the database', async () => {
     const code = (await addBranch('B6')).body.enrolCode as string;
     const token = (await enrol(code)).body.token as string;
-    const db = readDb();
-    const dump = JSON.stringify(db.prepare('SELECT * FROM branches').all());
-    db.close();
+    const dump = JSON.stringify(await hq.db.all('SELECT * FROM branches'));
     expect(dump).not.toContain(token);
     expect(dump).not.toContain(code);
     expect(dump).not.toContain(code.replace('-', ''));

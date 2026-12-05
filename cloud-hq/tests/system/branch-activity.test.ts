@@ -98,8 +98,8 @@ describe('US-activity: the board at HQ follows the branch by itself', () => {
   it('a till that needs a look at the branch makes the branch need a look at HQ, and clearing it clears it', async () => {
     const till = (await c.app.database.one<{ id: number }>("SELECT id FROM terminals WHERE code = 'T1'"))!.id;
     await c.app.database.run(
-      `INSERT INTO print_jobs (terminal_id, kind, bytes, status, error, created_at) VALUES (?, 'receipt', x'00', 'failed', 'out of paper', ?)`,
-      [till, new Date().toISOString()],
+      `INSERT INTO print_jobs (terminal_id, kind, bytes, status, error, created_at) VALUES (?, 'receipt', ?, 'failed', 'out of paper', ?)`,
+      [till, Buffer.from([0]), new Date().toISOString()],
     );
     expect(await until(async () => (await mine()).reasons.includes('TILL_ALERTS'))).toBe(true);
     expect((await mine()).report!.tills[0]!.alerts).toContain('PRINT_FAILING');

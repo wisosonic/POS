@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { buildApp } from '../../../branch-server/src/app';
-import { openDatabase } from '../../../branch-server/src/db/open';
-import { adminAuth, startHq, type Hq } from '../helpers';
+import type { Database } from '@pos/core/adapter';
+import { adminAuth, startHq, TEST_ENGINE, type Hq } from '../helpers';
 import { startCtx, type TestCtx } from '../../../branch-server/tests/helpers/app';
 
 // P2d (docs/12-sync-and-hq.md §16): HQ and TWO real branches, real HTTP, throwaway files. Both branches are seeded the same way, so they
@@ -63,25 +63,20 @@ const inSync = async (br: Branch) => (await br.ctx.http.get(`${api}/sync/verify`
 const bothInSync = async () => (await inSync(a)) && (await inSync(b));
 
 /** What a database holds of the sale cluster: row counts and sums that must agree between a branch and HQ's copy of it. */
-const figures = (path: string, branchId?: number) => {
-  const db = openDatabase(path, { readonly: true });
+const figures = async (db: Database, branchId?: number) => {
   const where = branchId === undefined ? '' : `WHERE branch_id = ${branchId}`;
-  const one = (sql: string) => db.prepare(sql).get() as Record<string, number>;
-  const out = {
-    sales: one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_lbp), 0) AS total FROM sales ${where}`),
-    items: one(`SELECT COUNT(*) AS n, COALESCE(SUM(line_total_lbp), 0) AS total FROM sale_items ${where}`),
-    payments: one(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM payments ${where}`),
-    moves: one(`SELECT COUNT(*) AS n, COALESCE(SUM(qty_milli_delta), 0) AS total FROM stock_movements ${where}`),
+  const one = async (sql: string) => {
+    const r = (await db.one<Record<string, unknown>>(sql))!;
+    return { n: Number(r.n), total: Number(r.total) };
   };
-  db.close();
-  return out;
+  return {
+    sales: await one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_lbp), 0) AS total FROM sales ${where}`),
+    items: await one(`SELECT COUNT(*) AS n, COALESCE(SUM(line_total_lbp), 0) AS total FROM sale_items ${where}`),
+    payments: await one(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total FROM payments ${where}`),
+    moves: await one(`SELECT COUNT(*) AS n, COALESCE(SUM(qty_milli_delta), 0) AS total FROM stock_movements ${where}`),
+  };
 };
-const hqBranchId = (code: string) => {
-  const db = openDatabase(hq.databasePath, { readonly: true });
-  const row = db.prepare('SELECT id FROM branches WHERE code = ?').get(code) as { id: number };
-  db.close();
-  return row.id;
-};
+const hqBranchId = async (code: string) => (await hq.db.one<{ id: number }>('SELECT id FROM branches WHERE code = ?', [code]))!.id;
 
 beforeAll(async () => {
   hq = await startHq();
@@ -100,12 +95,12 @@ describe('two branches and HQ', () => {
     await sell(a, 3);
     await sell(b, 2);
     expect(await until(bothInSync)).toBe(true);
-    const fa = figures(a.ctx.databasePath);
-    const fb = figures(b.ctx.databasePath);
-    expect(figures(hq.databasePath, hqBranchId('CA'))).toEqual(fa);
-    expect(figures(hq.databasePath, hqBranchId('CB'))).toEqual(fb);
+    const fa = await figures(a.ctx.db);
+    const fb = await figures(b.ctx.db);
+    expect(await figures(hq.db, await hqBranchId('CA'))).toEqual(fa);
+    expect(await figures(hq.db, await hqBranchId('CB'))).toEqual(fb);
     // and HQ as a whole is the sum of the branches
-    const all = figures(hq.databasePath);
+    const all = await figures(hq.db);
     expect(all.sales.n).toBe(fa.sales.n! + fb.sales.n!);
     expect(all.sales.total).toBe(fa.sales.total! + fb.sales.total!);
     expect(all.moves.total).toBe(fa.moves.total! + fb.moves.total!);
@@ -129,8 +124,8 @@ describe('two branches and HQ', () => {
     expect((await a.ctx.http.get(`${api}/sync/status`).set(auth(a.admin))).body.progress.pending).toBeGreaterThan(0);
     hq = await startHq({ databasePath, port });
     expect(await until(bothInSync)).toBe(true);
-    expect(figures(hq.databasePath, hqBranchId('CA'))).toEqual(figures(a.ctx.databasePath));
-    expect(figures(hq.databasePath, hqBranchId('CB'))).toEqual(figures(b.ctx.databasePath));
+    expect(await figures(hq.db, await hqBranchId('CA'))).toEqual(await figures(a.ctx.db));
+    expect(await figures(hq.db, await hqBranchId('CB'))).toEqual(await figures(b.ctx.db));
   });
 
   it('with the network failing and losing answers at random while both sell, HQ still ends up with each row once', async () => {
@@ -139,44 +134,48 @@ describe('two branches and HQ', () => {
     chaos.failRate = 0;
     chaos.dropRate = 0;
     expect(await until(bothInSync, 60_000)).toBe(true);
-    expect(figures(hq.databasePath, hqBranchId('CA'))).toEqual(figures(a.ctx.databasePath));
-    expect(figures(hq.databasePath, hqBranchId('CB'))).toEqual(figures(b.ctx.databasePath));
+    expect(await figures(hq.db, await hqBranchId('CA'))).toEqual(await figures(a.ctx.db));
+    expect(await figures(hq.db, await hqBranchId('CB'))).toEqual(await figures(b.ctx.db));
   }, 90_000);
 
-  it('a branch server that is stopped and started again in the middle of a backlog carries on where it stopped', async () => {
-    const { databasePath, port } = hq;
-    await hq.stop();
-    await sell(b, 7);
-    const pending = (await b.ctx.http.get(`${api}/sync/status`).set(auth(b.admin))).body.progress.pending;
-    expect(pending).toBeGreaterThan(0);
+  // The restart reopens the branch's database by its file; on a server engine the test has no way to reconnect to that database yet.
+  it.skipIf(TEST_ENGINE !== 'sqlite')(
+    'a branch server that is stopped and started again in the middle of a backlog carries on where it stopped',
+    async () => {
+      const { databasePath, port } = hq;
+      await hq.stop();
+      await sell(b, 7);
+      const pending = (await b.ctx.http.get(`${api}/sync/status`).set(auth(b.admin))).body.progress.pending;
+      expect(pending).toBeGreaterThan(0);
 
-    // stop branch B (a power cut at the branch) and start it again on the same database
-    await b.ctx.app.close();
-    const again = await buildApp({
-      databasePath: b.ctx.databasePath,
-      logger: false,
-      reports: { worker: false },
-      sync: { ...FAST, fetchImpl: flaky },
-    });
-    await again.ready();
-    await again.listen({ host: '127.0.0.1', port: 0 });
-    const addr = again.server.address();
-    const url = typeof addr === 'object' && addr ? `http://127.0.0.1:${addr.port}` : '';
-    const login = await fetch(`${url}${api}/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: b.ctx.seed.users.admin.username, password: b.ctx.seed.users.admin.password }),
-    });
-    const token = ((await login.json()) as { accessToken: string }).accessToken;
-    expect(((await (await fetch(`${url}${api}/sync/status`, { headers: auth(token) })).json()) as { linked: boolean }).linked).toBe(true); // still connected
+      // stop branch B (a power cut at the branch) and start it again on the same database
+      await b.ctx.app.close();
+      const again = await buildApp({
+        databasePath: b.ctx.databasePath,
+        logger: false,
+        reports: { worker: false },
+        sync: { ...FAST, fetchImpl: flaky },
+      });
+      await again.ready();
+      await again.listen({ host: '127.0.0.1', port: 0 });
+      const addr = again.server.address();
+      const url = typeof addr === 'object' && addr ? `http://127.0.0.1:${addr.port}` : '';
+      const login = await fetch(`${url}${api}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: b.ctx.seed.users.admin.username, password: b.ctx.seed.users.admin.password }),
+      });
+      const token = ((await login.json()) as { accessToken: string }).accessToken;
+      expect(((await (await fetch(`${url}${api}/sync/status`, { headers: auth(token) })).json()) as { linked: boolean }).linked).toBe(true); // still connected
 
-    hq = await startHq({ databasePath, port });
-    const verified = async () =>
-      ((await (await fetch(`${url}${api}/sync/verify`, { headers: auth(token) })).json()) as { inSync: boolean }).inSync === true;
-    expect(await until(verified)).toBe(true);
-    expect(figures(hq.databasePath, hqBranchId('CB'))).toEqual(figures(b.ctx.databasePath));
-    await again.close();
-    // (the first app was already closed: give the context a harmless second close)
-    b.ctx.close = async () => {};
-  });
+      hq = await startHq({ databasePath, port });
+      const verified = async () =>
+        ((await (await fetch(`${url}${api}/sync/verify`, { headers: auth(token) })).json()) as { inSync: boolean }).inSync === true;
+      expect(await until(verified)).toBe(true);
+      expect(await figures(hq.db, await hqBranchId('CB'))).toEqual(await figures(again.database));
+      await again.close();
+      // (the first app was already closed: give the context a harmless second close)
+      b.ctx.close = async () => {};
+    },
+  );
 });
