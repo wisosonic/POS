@@ -190,7 +190,7 @@ export default async function syncRoutes(app: FastifyInstance) {
       }),
       req.body,
     );
-    await db.tx((tx) => completeRestore(tx, req.branch.id, b.digests));
+    await completeRestore(db, req.branch.id, b.digests);
     return { ok: true };
   });
 

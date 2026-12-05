@@ -207,17 +207,21 @@ async function main() {
   const login = (await call(BR, 'POST', '/auth/login', undefined, { username: 'admin', password: BRANCH_PASSWORD })).body.accessToken as string;
 
   // while it restores, how does HQ answer an ordinary request?
+  let restoreStart = 0;
   const latencies: number[] = [];
+  const slow: string[] = []; // when HQ was slow to answer, in seconds from the start of the restore, and for how long
   let watching = true;
   const watcher = (async () => {
     while (watching) {
       const s = Date.now();
       await fetch(`${HQ}/healthz`).catch(() => undefined);
       latencies.push(Date.now() - s);
+      if (Date.now() - s > 500) slow.push(`at ${secs(s - restoreStart)} for ${Date.now() - s} ms`);
       await sleep(250);
     }
   })();
   const t2 = Date.now();
+  restoreStart = t2;
   const connect = await call(BR, 'POST', '/sync/connect', login, { url: HQ.replace(/\/api\/v1$/, ''), code: replace.body.enrolCode });
   must(connect.status === 200, `the fresh server connected (${connect.status} ${JSON.stringify(connect.body).slice(0, 200)})`);
   let last = '';
@@ -238,7 +242,7 @@ async function main() {
   const restoreMs = Date.now() - t2;
   watching = false;
   await watcher;
-  say(`the restore took ${secs(restoreMs)} (${Math.round(loaded / (restoreMs / 1000))} rows/s); HQ answered /healthz meanwhile: p50 ${pct(latencies, 0.5)} ms, p95 ${pct(latencies, 0.95)} ms, worst ${Math.max(...latencies)} ms (${latencies.length} calls)`);
+  say(`the restore took ${secs(restoreMs)} (${Math.round(loaded / (restoreMs / 1000))} rows/s); HQ answered /healthz meanwhile: p50 ${pct(latencies, 0.5)} ms, p95 ${pct(latencies, 0.95)} ms, worst ${Math.max(...latencies)} ms (${latencies.length} calls)${slow.length ? `; slow answers: ${slow.join(', ')}` : ''}`);
   must(state !== 'failed', 'the restore ended without failing (HQ accepted every table\'s fingerprint)');
 
   // ---- 4. check -----------------------------------------------------------------------------------------------------------------------------------

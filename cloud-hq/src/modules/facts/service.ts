@@ -82,15 +82,38 @@ export async function applyFacts(q: Queryable, branchId: number, facts: Fact[]):
   return facts.length;
 }
 
-/** The fingerprint of everything HQ holds of one table for one branch (compare with the branch's own: `digestRows`). */
+const DIGEST_PAGE = 2000;
+const MOD = 2 ** 48; // the same modulus as `digestRows` (core/sync.ts): the checksum is a sum, so pages can be added together
+
+/**
+ * The fingerprint of everything HQ holds of one table for one branch (compare with the branch's own: `digestRows`). Read a page at a time with a
+ * turn given back to the event loop between pages, so a big table never holds up every other request (a restore's final check took seconds on a
+ * year of sales). Call it OUTSIDE a transaction: the pause would roll one back (`TX_YIELDED`).
+ */
 export async function tableDigest(q: Queryable, branchId: number, tableName: string): Promise<Digest> {
   const table = syncTable(tableName);
   if (!table) throw new AppError(422, 'FACTS_INVALID', `HQ does not take the table "${tableName}"`);
-  const rows = await q.all<FactRow>(
-    `SELECT ${table.columns.map((c) => c.name).join(', ')} FROM ${table.name} WHERE branch_id = ? ORDER BY id`,
-    [branchId],
-  );
-  return digestRows(table, rows);
+  const cols = table.columns.map((c) => c.name).join(', ');
+  let count = 0;
+  let maxPk = 0;
+  let sum = 0;
+  let after = 0;
+  for (;;) {
+    const rows = await q.all<FactRow>(`SELECT ${cols} FROM ${table.name} WHERE branch_id = ? AND id > ? ORDER BY id LIMIT ?`, [
+      branchId,
+      after,
+      DIGEST_PAGE,
+    ]);
+    if (rows.length === 0) break;
+    const part = digestRows(table, rows);
+    count += part.count;
+    maxPk = Math.max(maxPk, part.maxPk);
+    sum = (sum + parseInt(part.checksum, 16)) % MOD;
+    after = Number(rows[rows.length - 1]!.id);
+    if (rows.length < DIGEST_PAGE) break;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  return { count, maxPk, checksum: sum.toString(16).padStart(12, '0') };
 }
 
 // ------------------------------------------------------------------ going down: what HQ owns (docs/12 §5, §15)

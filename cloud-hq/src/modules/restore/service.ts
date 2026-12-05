@@ -1,4 +1,4 @@
-import type { Queryable } from '@pos/core/adapter';
+import type { Database, Queryable } from '@pos/core/adapter';
 import { AppError } from '@pos/core/errors';
 import { RESTORE_ORDER, SYNC_TABLES, syncTable, userColumns, warehouseColumns, type Digest, type FactRow } from '@pos/core/sync';
 import { hqAudit, type RestoreState } from '../branches/service';
@@ -94,17 +94,21 @@ export async function startRestore(q: Queryable, branchId: number): Promise<void
  * The branch says it has put everything back and sends its own fingerprint of every table. HQ compares each with its mirror's (the same comparison as the
  * daily control): only when ALL agree does the restore end and HQ accept the branch's facts again. Otherwise nothing changes and the answer names the tables.
  */
-export async function completeRestore(q: Queryable, branchId: number, digests: Record<string, Digest>): Promise<void> {
-  const state = await requireRestore(q, branchId);
+export async function completeRestore(db: Database, branchId: number, digests: Record<string, Digest>): Promise<void> {
+  const state = await requireRestore(db, branchId);
   if (state !== 'running') throw new AppError(409, 'RESTORE_NOT_STARTED', 'The restore has not started.');
+  // The fingerprints are worked out BEFORE the transaction, a page at a time, so the rest of HQ keeps answering meanwhile.
   const differ: string[] = [];
   for (const table of SYNC_TABLES) {
-    const mine = await tableDigest(q, branchId, table.name);
+    const mine = await tableDigest(db, branchId, table.name);
     const theirs = digests[table.name];
     if (!theirs || theirs.count !== mine.count || theirs.maxPk !== mine.maxPk || theirs.checksum !== mine.checksum) differ.push(table.name);
   }
   if (differ.length > 0)
     throw new AppError(422, 'RESTORE_MISMATCH', `What the branch holds does not match HQ in: ${differ.join(', ')}.`, { tables: differ });
-  await q.run('UPDATE branches SET restore_state = NULL, restore_at = ? WHERE id = ?', [nowIso(), branchId]);
-  await hqAudit(q, 'branch.restore-done', 'branch', branchId);
+  await db.tx(async (tx) => {
+    if ((await requireRestore(tx, branchId)) !== 'running') throw new AppError(409, 'RESTORE_NOT_STARTED', 'The restore has not started.');
+    await tx.run('UPDATE branches SET restore_state = NULL, restore_at = ? WHERE id = ?', [nowIso(), branchId]);
+    await hqAudit(tx, 'branch.restore-done', 'branch', branchId);
+  });
 }
