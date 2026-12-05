@@ -23,9 +23,10 @@ export async function applyPaymentOrders(q: Queryable): Promise<number> {
         'INSERT INTO customer_payments (customer_id, session_id, user_id, amount_lbp, idempotency_key, created_at) VALUES (?, NULL, NULL, ?, ?, ?) RETURNING id',
         [o.customer_id, apply, `chain-order:${o.id}`, new Date().toISOString()],
       );
+      // status first: MySQL's SET sees the NEW value of a column assigned before it (SQLite and PostgreSQL the old one), so what reads rest_lbp goes before it changes
       await q.run(
-        `UPDATE sales SET paid_lbp = paid_lbp + ?, rest_lbp = rest_lbp - ?,
-                status = CASE WHEN rest_lbp - ? = 0 THEN 'paid' ELSE 'partial' END WHERE id = ?`,
+        `UPDATE sales SET status = CASE WHEN rest_lbp - ? = 0 THEN 'paid' ELSE 'partial' END,
+                paid_lbp = paid_lbp + ?, rest_lbp = rest_lbp - ? WHERE id = ?`,
         [apply, apply, apply, o.sale_id],
       );
       await q.run('INSERT INTO payment_allocations (customer_payment_id, sale_id, amount_lbp) VALUES (?, ?, ?)', [

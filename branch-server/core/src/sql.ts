@@ -102,8 +102,12 @@ export function toMysql(sql: string, keepReturning: boolean): { sql: string; ret
     const head = text.slice(0, conflict.index);
     const tail = text.slice(conflict.index + conflict[0].length).trim();
     const target = /^\(([^)]*)\)\s*(.*)$/is.exec(tail);
-    const rest = (target ? target[2]! : tail).trim();
-    if (/^WHERE\b/i.test(rest)) throw new UnsupportedSqlError('ON CONFLICT with a WHERE (a partial unique index) has no MySQL form');
+    let rest = (target ? target[2]! : tail).trim();
+    // `WHERE col IS NOT NULL` names a partial unique index. MySQL has none, but a plain unique index lets any number of NULLs through, which is
+    // the same rule: the MySQL schema makes those indexes plain, so the clause can go. Any other WHERE has no MySQL form.
+    const partial = /^WHERE\s+"?\w+"?\s+IS\s+NOT\s+NULL\s+(DO\b.*)$/is.exec(rest);
+    if (partial) rest = partial[1]!;
+    if (/^WHERE\b/i.test(rest)) throw new UnsupportedSqlError('ON CONFLICT with a WHERE other than "col IS NOT NULL" has no MySQL form');
     if (/^DO\s+NOTHING$/i.test(rest)) {
       const cols = /^insert\s+into\s+\S+\s*\(([^)]*)\)/i.exec(head);
       if (!cols) throw new UnsupportedSqlError('ON CONFLICT DO NOTHING needs an INSERT with a column list');

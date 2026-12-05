@@ -30,6 +30,8 @@
     "check:copies": "node scripts/check-copies.mjs",
     "dev:databases": "node scripts/dev-databases.mjs",
     "test:postgres": "node scripts/test-engine.mjs postgres",
+    "test:mysql": "node scripts/test-engine.mjs mysql",
+    "test:mariadb": "node scripts/test-engine.mjs mariadb",
     "test:copies": "node --test scripts/check-copies.test.mjs",
     "stress": "npm --prefix stress-lab run start",
     "pack:project": "node scripts/pack-project.mjs",

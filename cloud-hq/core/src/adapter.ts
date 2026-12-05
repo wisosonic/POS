@@ -8,6 +8,8 @@
  * - Upsert with `ON CONFLICT (cols) DO UPDATE SET x = excluded.x` or `DO NOTHING`, never `INSERT OR ...` and never with a WHERE.
  *   Change a number with `UPDATE t SET x = x + ?`, never read-then-write.
  * - An identifier that is a reserved word on some engine (`key`, `rank`) is written in double quotes ("key"); MySQL runs in ANSI_QUOTES mode.
+ * - In `UPDATE t SET a = ..., b = ...` an assignment that READS a column goes BEFORE the one that changes it: MySQL gives a later assignment the
+ *   NEW value of an earlier one, SQLite and PostgreSQL the old one.
  * - Timestamps are written by the application as ISO-8601 UTC text. Booleans are 0/1. Money, quantities and minutes are integers.
  * - Inside `tx()` only `await` calls on the transaction itself. Hashing, file or network work happens BEFORE `tx()`.
  *   (The SQLite driver enforces this: a transaction that waits on the event loop is rolled back with TX_YIELDED.)

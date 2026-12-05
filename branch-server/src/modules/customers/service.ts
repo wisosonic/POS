@@ -130,9 +130,10 @@ export function receiveCustomerPayment(
     for (const sale of open) {
       if (remaining === 0) break;
       const apply = Math.min(sale.rest_lbp, remaining);
+      // status first: MySQL's SET sees the NEW value of a column assigned before it (SQLite and PostgreSQL the old one), so what reads rest_lbp goes before it changes
       await q.run(
-        `UPDATE sales SET paid_lbp = paid_lbp + ?, rest_lbp = rest_lbp - ?,
-                status = CASE WHEN rest_lbp - ? = 0 THEN 'paid' ELSE 'partial' END WHERE id = ?`,
+        `UPDATE sales SET status = CASE WHEN rest_lbp - ? = 0 THEN 'paid' ELSE 'partial' END,
+                paid_lbp = paid_lbp + ?, rest_lbp = rest_lbp - ? WHERE id = ?`,
         [apply, apply, apply, sale.id],
       );
       await q.run('INSERT INTO payment_allocations (customer_payment_id, sale_id, amount_lbp) VALUES (?, ?, ?)', [

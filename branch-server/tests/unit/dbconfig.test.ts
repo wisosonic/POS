@@ -107,9 +107,16 @@ describe('the rewrites that keep one SQL for every engine', () => {
     expect(toMysql('INSERT INTO s (p, w) VALUES (?, ?) ON CONFLICT DO NOTHING', false).sql).toBe(
       'INSERT INTO s (p, w) VALUES (?, ?) ON DUPLICATE KEY UPDATE p = p',
     );
-    expect(() =>
-      toMysql('INSERT INTO s (p) VALUES (?) ON CONFLICT (p) WHERE hq_id IS NOT NULL DO UPDATE SET p = excluded.p', false),
-    ).toThrow(UnsupportedSqlError);
+    // a partial unique index "WHERE col IS NOT NULL" is a plain unique index in the MySQL schema: the WHERE goes
+    expect(toMysql('INSERT INTO s (p, h) VALUES (?, ?) ON CONFLICT (h) WHERE h IS NOT NULL DO UPDATE SET p = excluded.p', false).sql).toBe(
+      'INSERT INTO s (p, h) VALUES (?, ?) ON DUPLICATE KEY UPDATE p = VALUES(p)',
+    );
+    expect(toMysql('INSERT INTO s (p, h) VALUES (?, ?) ON CONFLICT WHERE h IS NOT NULL DO NOTHING', false).sql).toBe(
+      'INSERT INTO s (p, h) VALUES (?, ?) ON DUPLICATE KEY UPDATE p = p',
+    );
+    expect(() => toMysql('INSERT INTO s (p) VALUES (?) ON CONFLICT (p) WHERE p > 3 DO UPDATE SET p = excluded.p', false)).toThrow(
+      UnsupportedSqlError,
+    );
     expect(() => toMysql('INSERT INTO s (p) VALUES (?) ON CONFLICT (p) DO UPDATE SET p = excluded.p WHERE s.p < 3', false)).toThrow(
       UnsupportedSqlError,
     );

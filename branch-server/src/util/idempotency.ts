@@ -47,8 +47,8 @@ export async function rememberResponseQ(
 }
 
 type ReplayRow = { request_hash: string; status_code: number; response_json: string };
-const FIND_REPLAY = 'SELECT request_hash, status_code, response_json FROM idempotency_keys WHERE scope = ? AND key = ?';
-const REMEMBER = 'INSERT INTO idempotency_keys (key, scope, request_hash, status_code, response_json) VALUES (?, ?, ?, ?, ?)';
+const FIND_REPLAY = 'SELECT request_hash, status_code, response_json FROM idempotency_keys WHERE scope = ? AND "key" = ?';
+const REMEMBER = 'INSERT INTO idempotency_keys ("key", scope, request_hash, status_code, response_json) VALUES (?, ?, ?, ?, ?)';
 
 function replayOf(row: ReplayRow | undefined, requestHash: string): StoredResponse | null {
   if (!row) return null;

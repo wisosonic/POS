@@ -191,9 +191,10 @@ export function createReturn(db: Database, actor: Actor, terminal: Terminal, bod
     if (balanceReducedLbp > 0) {
       // The sale counts the credited value as settled, so paid + rest still equals its total and the customer's
       // balance still equals the sum of their open sales.
+      // status first: MySQL's SET sees the NEW value of a column assigned before it (SQLite and PostgreSQL the old one), so what reads rest_lbp goes before it changes
       await q.run(
-        `UPDATE sales SET paid_lbp = paid_lbp + ?, rest_lbp = rest_lbp - ?,
-                status = CASE WHEN rest_lbp - ? = 0 THEN 'paid' ELSE 'partial' END WHERE id = ?`,
+        `UPDATE sales SET status = CASE WHEN rest_lbp - ? = 0 THEN 'paid' ELSE 'partial' END,
+                paid_lbp = paid_lbp + ?, rest_lbp = rest_lbp - ? WHERE id = ?`,
         [balanceReducedLbp, balanceReducedLbp, balanceReducedLbp, sale.id],
       );
       await q.run('UPDATE customers SET balance_lbp = balance_lbp - ? WHERE id = ?', [balanceReducedLbp, sale.customer_id]);

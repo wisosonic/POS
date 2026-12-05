@@ -35,7 +35,7 @@ const pageQuery = z.object({
   cursor: z.coerce.number().int().positive().optional(),
 });
 
-const likeEscape = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+const likeEscape = (text: string) => text.replace(/[!%_]/g, (c) => `!${c}`); // escape character `!`: a backslash means something else in MySQL
 
 export default async function customerRoutes(app: FastifyInstance) {
   const db = app.database;
@@ -49,7 +49,7 @@ export default async function customerRoutes(app: FastifyInstance) {
     const params: Param[] = [];
     if (q.q) {
       // LOWER() on both sides keeps the search case-insensitive on every database engine.
-      where.push(`(LOWER(name) LIKE LOWER(?) ESCAPE '\\' OR LOWER(phone) LIKE LOWER(?) ESCAPE '\\')`);
+      where.push(`(LOWER(name) LIKE LOWER(?) ESCAPE '!' OR LOWER(phone) LIKE LOWER(?) ESCAPE '!')`);
       params.push(`%${likeEscape(q.q)}%`, `%${likeEscape(q.q)}%`);
     }
     if (q.withBalance === 'true') where.push('balance_lbp > 0');

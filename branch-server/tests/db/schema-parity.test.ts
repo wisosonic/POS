@@ -96,68 +96,125 @@ async function postgresShape(db: Database): Promise<Shape> {
   return shape;
 }
 
+async function mysqlShape(db: Database): Promise<Shape> {
+  const shape: Shape = { columns: {}, foreignKeys: [], unique: [], indexes: [], triggers: [] };
+  const cols = await db.all<{ t: string; c: string; nn: string }>(
+    'SELECT table_name AS t, column_name AS c, is_nullable AS nn FROM information_schema.columns WHERE table_schema = DATABASE() ORDER BY table_name, ordinal_position',
+  );
+  for (const c of cols) (shape.columns[c.t] ??= []).push(`${c.c}:${c.nn === 'NO' ? 'NOT NULL' : 'NULL'}`);
+  for (const t of Object.keys(shape.columns)) shape.columns[t]!.sort();
+  for (const fk of await db.all<{ t: string; c: string; ft: string; fc: string }>(
+    'SELECT table_name AS t, column_name AS c, referenced_table_name AS ft, referenced_column_name AS fc FROM information_schema.key_column_usage WHERE table_schema = DATABASE() AND referenced_table_name IS NOT NULL',
+  ))
+    shape.foreignKeys.push(`${fk.t}.${fk.c} -> ${fk.ft}.${fk.fc}`);
+  // a UNIQUE rule written on a column or as a constraint (not an index the migrations made by hand: those are named ix_ / ux_)
+  const idx = await db.all<{ t: string; i: string; nonu: number; c: string }>(
+    "SELECT table_name AS t, index_name AS i, non_unique AS nonu, GROUP_CONCAT(column_name ORDER BY seq_in_index SEPARATOR ',') AS c FROM information_schema.statistics WHERE table_schema = DATABASE() AND index_name <> 'PRIMARY' GROUP BY table_name, index_name, non_unique",
+  );
+  for (const x of idx) {
+    if (/^(ix|ux)_/.test(x.i)) shape.indexes.push(x.i);
+    else if (x.nonu === 0) shape.unique.push(`${x.t}(${x.c})`);
+  }
+  shape.indexes.sort();
+  shape.triggers = (
+    await db.all<{ n: string }>(
+      'SELECT trigger_name AS n FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name',
+    )
+  ).map((r) => r.n);
+  return shape;
+}
+
 // What differs ON PURPOSE (each with its reason):
-// - the case-insensitive unique names (SQLite: COLLATE NOCASE on the column) are a unique index on lower(name) on PostgreSQL
-const BY_DESIGN_UNIQUE = ['users(username)'];
-const BY_DESIGN_INDEXES = ['ux_users_username_lower'];
+// - PostgreSQL: the case-insensitive unique names (SQLite: COLLATE NOCASE on the column) are a unique index on lower(name)
+// - MySQL/MariaDB have no partial unique index with a condition: "one Walk-In customer" and "one open register per till" are two triggers each
+//   (a trigger per insert and per update), so they are triggers here and not indexes
+const PG_UNIQUE = ['users(username)'];
+const PG_INDEXES = ['ux_users_username_lower'];
+const MYSQL_NOT_INDEXES = ['ux_customers_one_walk_in', 'ux_register_one_open_per_terminal'];
+const MYSQL_EXTRA_TRIGGERS = [
+  'ux_customers_one_walk_in_ins',
+  'ux_customers_one_walk_in_upd',
+  'ux_register_one_open_per_terminal_ins',
+  'ux_register_one_open_per_terminal_upd',
+];
 
 describe('the migration folders agree (US-OPS-db)', () => {
   const sqlite = readdirSync(MIGRATIONS_DIR)
     .filter((f) => /^\d{4}_.+\.sql$/.test(f))
     .sort();
-  it('PostgreSQL has a baseline that stands for the SQLite migrations up to a number, and a twin for every later one', () => {
-    const pg = readdirSync(join(MIGRATIONS_DIR, 'postgres'))
-      .filter((f) => /^\d{4}_.+\.sql$/.test(f))
-      .sort();
-    const baseline = pg.find((f) => /_baseline\.sql$/.test(f));
-    expect(baseline, 'a baseline migration in migrations/postgres').toBeDefined();
-    const upTo = Number(baseline!.slice(0, 4));
-    const later = sqlite.filter((f) => Number(f.slice(0, 4)) > upTo).map((f) => f.slice(0, 4));
-    const have = pg.filter((f) => f !== baseline).map((f) => f.slice(0, 4));
-    expect(have, `every SQLite migration after ${upTo} needs a PostgreSQL migration with the same number`).toEqual(later);
-  });
+  for (const engine of ['postgres', 'mysql']) {
+    it(`${engine} has a baseline that stands for the SQLite migrations up to a number, and a twin for every later one`, () => {
+      const own = readdirSync(join(MIGRATIONS_DIR, engine))
+        .filter((f) => /^\d{4}_.+\.sql$/.test(f))
+        .sort();
+      const baseline = own.find((f) => /_baseline\.sql$/.test(f));
+      expect(baseline, `a baseline migration in migrations/${engine}`).toBeDefined();
+      const upTo = Number(baseline!.slice(0, 4));
+      const later = sqlite.filter((f) => Number(f.slice(0, 4)) > upTo).map((f) => f.slice(0, 4));
+      const have = own.filter((f) => f !== baseline).map((f) => f.slice(0, 4));
+      expect(have, `every SQLite migration after ${upTo} needs a ${engine} migration with the same number`).toEqual(later);
+    });
+  }
 });
 
-(servers.postgres ? describe : describe.skip)('PostgreSQL builds the same schema as SQLite (US-OPS-db)', () => {
-  let lite: Shape;
-  let pg: Shape;
-  const cleanups: (() => Promise<void>)[] = [];
+const targets = [
+  { name: 'PostgreSQL', flavour: 'postgres' as const, dir: 'postgres', shape: postgresShape },
+  { name: 'MySQL 8', flavour: 'mysql' as const, dir: 'mysql', shape: mysqlShape },
+  { name: 'MariaDB', flavour: 'mariadb' as const, dir: 'mysql', shape: mysqlShape },
+];
 
-  beforeAll(async () => {
-    const a = await openTestDatabase('sqlite', servers);
-    cleanups.push(a.cleanup);
-    await migrateDatabase(a.db, migrationsDirFor(MIGRATIONS_DIR, 'sqlite'));
-    lite = await sqliteShape(a.db);
-    const b = await openTestDatabase('postgres', servers);
-    cleanups.push(b.cleanup);
-    await migrateDatabase(b.db, migrationsDirFor(MIGRATIONS_DIR, 'postgres'));
-    pg = await postgresShape(b.db);
-  });
-  afterAll(async () => {
-    for (const c of cleanups) await c();
-  });
+describe.each(targets)('$name builds the same schema as SQLite (US-OPS-db)', ({ flavour, dir, shape }) => {
+  (servers[flavour] ? describe : describe.skip)('shape', () => {
+    let lite: Shape;
+    let other: Shape;
+    const cleanups: (() => Promise<void>)[] = [];
+    const isPg = flavour === 'postgres';
 
-  it('the same tables, and in each the same columns with the same NOT NULLs', () => {
-    expect(Object.keys(pg.columns).sort()).toEqual(Object.keys(lite.columns).sort());
-    for (const t of Object.keys(lite.columns)) expect(pg.columns[t], t).toEqual(lite.columns[t]);
-  });
+    beforeAll(async () => {
+      const a = await openTestDatabase('sqlite', servers);
+      cleanups.push(a.cleanup);
+      await migrateDatabase(a.db, migrationsDirFor(MIGRATIONS_DIR, 'sqlite'));
+      lite = await sqliteShape(a.db);
+      const b = await openTestDatabase(flavour, servers);
+      cleanups.push(b.cleanup);
+      await migrateDatabase(b.db, join(MIGRATIONS_DIR, dir));
+      other = await shape(b.db);
+    });
+    afterAll(async () => {
+      for (const c of cleanups) await c();
+    });
 
-  it('the same foreign keys', () => {
-    const norm = (l: string[]) => l.map((x) => x.replace('(pk)', 'id')).sort();
-    expect(norm(pg.foreignKeys)).toEqual(norm(lite.foreignKeys));
-  });
+    it('the same tables, and in each the same columns with the same NOT NULLs', () => {
+      expect(Object.keys(other.columns).sort()).toEqual(Object.keys(lite.columns).sort());
+      for (const t of Object.keys(lite.columns)) expect(other.columns[t], t).toEqual(lite.columns[t]);
+    });
 
-  it('the same unique rules (except the case-insensitive names, which are an index on lower(name) here)', () => {
-    expect([...pg.unique].sort()).toEqual(lite.unique.filter((u) => !BY_DESIGN_UNIQUE.includes(u)).sort());
-  });
+    it('the same foreign keys', () => {
+      const norm = (l: string[]) => l.map((x) => x.replace('(pk)', 'id')).sort();
+      expect(norm(other.foreignKeys)).toEqual(norm(lite.foreignKeys));
+    });
 
-  it('the same hand-made indexes', () => {
-    expect(pg.indexes.filter((i) => !BY_DESIGN_INDEXES.includes(i))).toEqual(lite.indexes);
-    for (const i of BY_DESIGN_INDEXES) expect(pg.indexes).toContain(i);
-  });
+    it('the same unique rules' + (isPg ? ' (except the case-insensitive names, which are an index on lower(name) there)' : ''), () => {
+      expect([...other.unique].sort()).toEqual(lite.unique.filter((u) => !(isPg && PG_UNIQUE.includes(u))).sort());
+    });
 
-  it('the same 173 triggers: every append-only guard and every sync-capture trigger', () => {
-    expect(pg.triggers).toEqual(lite.triggers);
-    expect(pg.triggers.length).toBeGreaterThan(150);
+    it('the same hand-made indexes', () => {
+      if (isPg) {
+        expect(other.indexes.filter((i) => !PG_INDEXES.includes(i))).toEqual(lite.indexes);
+        for (const i of PG_INDEXES) expect(other.indexes).toContain(i);
+      } else {
+        expect(other.indexes).toEqual(lite.indexes.filter((i) => !MYSQL_NOT_INDEXES.includes(i)));
+      }
+    });
+
+    it(
+      'the same triggers: every append-only guard and every sync-capture trigger' +
+        (isPg ? '' : ' (and the four that stand for two partial unique indexes)'),
+      () => {
+        const expected = isPg ? lite.triggers : [...lite.triggers, ...MYSQL_EXTRA_TRIGGERS].sort();
+        expect([...other.triggers].sort()).toEqual([...expected].sort());
+        expect(other.triggers.length).toBeGreaterThan(150);
+      },
+    );
   });
 });

@@ -115,7 +115,8 @@ const getRow = (q: Queryable, id: number) => q.one<Row>(`${SELECT_PRODUCT} WHERE
 
 /** Quote user text as one FTS5 phrase so operators and punctuation in it are plain characters. */
 const ftsPhrase = (text: string) => `"${text.replaceAll('"', '""')}"`;
-const likeEscape = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+/** Escape what LIKE treats as wild. The escape character is `!`, not a backslash: a backslash inside a string literal means something else in MySQL. */
+const likeEscape = (text: string) => text.replace(/[!%_]/g, (c) => `!${c}`);
 
 function priceSnapshot(r: Row) {
   return { priceMinor: r.price_minor, costMinor: r.cost_minor, currency: r.currency };
@@ -160,11 +161,11 @@ export default async function productRoutes(app: FastifyInstance) {
       } else if ([...text].length >= 3) {
         const like = `%${likeEscape(text.toLowerCase())}%`;
         where.push(
-          `(lower(p.name) LIKE ? ESCAPE '\\' OR lower(COALESCE(p.receipt_name, '')) LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\')`,
+          `(lower(p.name) LIKE ? ESCAPE '!' OR lower(COALESCE(p.receipt_name, '')) LIKE ? ESCAPE '!' OR p.barcode LIKE ? ESCAPE '!')`,
         );
         params.push(like, like, `%${likeEscape(text)}%`);
       } else {
-        where.push(`(lower(p.name) LIKE ? ESCAPE '\\' OR p.barcode LIKE ? ESCAPE '\\')`);
+        where.push(`(lower(p.name) LIKE ? ESCAPE '!' OR p.barcode LIKE ? ESCAPE '!')`);
         params.push(`%${likeEscape(text.toLowerCase())}%`, `${likeEscape(text)}%`);
       }
     }

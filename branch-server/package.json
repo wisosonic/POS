@@ -23,6 +23,8 @@
     "test:db": "vitest run --project db",
     "test:integration": "vitest run --project integration --no-file-parallelism",
     "test:integration:postgres": "node ../scripts/test-engine.mjs postgres",
+    "test:integration:mysql": "node ../scripts/test-engine.mjs mysql",
+    "test:integration:mariadb": "node ../scripts/test-engine.mjs mariadb",
     "test:migration": "vitest run --project migration",
     "test:load": "tsx tests/load/run.ts",
     "lint": "eslint .",
