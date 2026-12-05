@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { buildApp } from './app';
 import { applyPendingRestore } from './backup/pending';
+import { describeDb } from '@pos/core/dbconfig';
 import { loadConfig } from './config';
 import { migrate } from './db/migrate';
 import { seedReference } from './db/seed';
@@ -11,6 +12,13 @@ const RESTART_EXIT_CODE = 75;
 
 // Server entry point: `npm run dev -w @pos/api` (watch) or `npm run start -w @pos/api`.
 const config = loadConfig();
+if (config.db.engine !== 'sqlite') {
+  // The settings are read and checked already; the program itself still opens SQLite directly until the legacy code is converted (docs/25 §3).
+  process.stderr.write(
+    `This program cannot run on ${describeDb(config.db)} yet: only SQLite works so far (docs/25-database-engines.md, stage 3 adds the others). Remove DB_ENGINE to use SQLite.\n`,
+  );
+  process.exit(1);
+}
 const databasePath = resolve(config.databasePath);
 mkdirSync(dirname(databasePath), { recursive: true });
 

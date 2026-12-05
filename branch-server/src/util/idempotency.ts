@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { E } from '../errors';
 import type { Queryable } from '../db/adapter';
-import type { Db } from '../db/open';
 
 /** JSON with sorted keys, so the same request always hashes the same however the client ordered its fields. */
 function stable(value: unknown): string {
@@ -30,20 +29,6 @@ export function requireIdempotencyKey(req: FastifyRequest): string {
 }
 
 export type StoredResponse = { statusCode: number; body: unknown };
-
-/**
- * Look up a previous answer for this key. Same key and same request → that answer (replay).
- * Same key and a different request → 422 IDEMPOTENCY_CONFLICT. Must run inside the write transaction that would
- * otherwise create the record, so two parallel duplicates cannot both get past it.
- */
-export function findReplay(db: Db, scope: string, key: string, requestHash: string): StoredResponse | null {
-  const row = db.prepare(FIND_REPLAY).get(scope, key) as ReplayRow | undefined;
-  return replayOf(row, requestHash);
-}
-
-export function rememberResponse(db: Db, scope: string, key: string, requestHash: string, statusCode: number, body: unknown): void {
-  db.prepare(REMEMBER).run(key, scope, requestHash, statusCode, JSON.stringify(body));
-}
 
 /** `findReplay` for code on the database adapter (same rules; run it inside the transaction that would create the record). */
 export async function findReplayQ(q: Queryable, scope: string, key: string, requestHash: string): Promise<StoredResponse | null> {

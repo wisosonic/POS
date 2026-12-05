@@ -1,12 +1,12 @@
 import { Worker } from 'node:worker_threads';
 import { AppError } from '../../errors';
-import type { Db } from '../../db/open';
+import type { Queryable } from '../../db/adapter';
 import { runReport, type ReportJob } from './compute';
 
 export type ReportRunnerOptions = {
   databasePath: string;
-  /** The server's own connection, used when `worker` is false. */
-  db: Db;
+  /** The server's own database (`app.database`), used when `worker` is false. */
+  database?: Queryable;
   /** Run reports in a worker thread with a read-only connection (default). False runs them on the server's own thread. */
   worker?: boolean;
   /** Flags for the worker. By default it inherits the parent's, which is what lets it load TypeScript under `tsx`. */
@@ -38,7 +38,7 @@ export class ReportRunner {
   run<T>(job: ReportJob): Promise<T> {
     if (!this.usesWorker) {
       // Small shops and tests: same code on the server's own connection.
-      return Promise.resolve().then(() => runReport(this.opts.db, job) as T);
+      return Promise.resolve().then(() => runReport(this.inline(), job) as Promise<T>);
     }
     if (this.closed) return Promise.reject(new AppError(503, 'REPORTS_UNAVAILABLE', 'The server is shutting down'));
     const worker = this.start();
@@ -50,6 +50,11 @@ export class ReportRunner {
       this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
       worker.postMessage({ id, job });
     });
+  }
+
+  private inline(): Queryable {
+    if (!this.opts.database) throw new Error('ReportRunner needs `database` to run a report on the server thread');
+    return this.opts.database;
   }
 
   private start(): Worker {

@@ -1,9 +1,9 @@
 import { parseCsv, parseDecimalMinor, toReceiptName } from '@pos/shared';
 import { z } from 'zod';
-import { inWriteTransaction, type Db } from '../../db/open';
+import type { Database, Param, Queryable } from '../../db/adapter';
 import { AppError } from '../../errors';
 import { nowIso } from '../../util/time';
-import { writeAudit } from '../audit/service';
+import { writeAuditQ } from '../audit/service';
 
 // Product import from a spreadsheet's CSV (US-15). Nothing is guessed: every row is checked, a file with any problem writes
 // nothing, and the answer names the row and the reason. A first call with dryRun shows what would happen; the same file sent
@@ -131,14 +131,14 @@ function readFile(csv: string) {
 }
 
 /** Check the file against the catalog and say what each row would do. Reads only. */
-function plan(db: Db, input: ImportBody) {
+async function plan(db: Queryable, input: ImportBody) {
   const { index, body, ignored, width } = readFile(input.csv);
 
   // The lists a name can point at, by lower-case name.
   const lookups = {} as Record<LookupKind, Map<string, number[]>>;
   for (const kind of Object.keys(TABLE) as LookupKind[]) {
     const map = new Map<string, number[]>();
-    for (const r of db.prepare(`SELECT id, name FROM ${TABLE[kind]} ORDER BY id`).all() as { id: number; name: string }[]) {
+    for (const r of await db.all<{ id: number; name: string }>(`SELECT id, name FROM ${TABLE[kind]} ORDER BY id`)) {
       const key = r.name.trim().toLowerCase();
       map.set(key, [...(map.get(key) ?? []), r.id]);
     }
@@ -162,16 +162,16 @@ function plan(db: Db, input: ImportBody) {
     return undefined;
   };
 
-  const byBarcode = db.prepare('SELECT * FROM products WHERE barcode = ? ORDER BY id');
-  const byName = db.prepare('SELECT * FROM products WHERE name = ? COLLATE NOCASE ORDER BY id');
-  const sameName = db.prepare('SELECT 1 FROM products WHERE name = ? COLLATE NOCASE LIMIT 1');
+  const byBarcode = (code: string) => db.all<Existing>('SELECT * FROM products WHERE barcode = ? ORDER BY id', [code]);
+  const byName = (n: string) => db.all<Existing>('SELECT * FROM products WHERE lower(name) = lower(?) ORDER BY id', [n]);
+  const sameName = (n: string) => db.one('SELECT 1 FROM products WHERE lower(name) = lower(?) LIMIT 1', [n]);
 
   const seenBarcode = new Map<string, number>();
   const seenName = new Map<string, number>();
   const seenProduct = new Map<number, number>();
   const planned: Planned[] = [];
 
-  body.forEach((cells, i) => {
+  const processRow = async (cells: string[], i: number): Promise<void> => {
     const rowNo = i + 2;
     const cell = (c: Column) => {
       const at = index.get(c);
@@ -209,11 +209,11 @@ function plan(db: Db, input: ImportBody) {
     // Which product this row is about: its barcode, else its name.
     let existing: Existing | undefined;
     if (barcode !== '') {
-      const found = byBarcode.all(barcode) as Existing[];
+      const found = await byBarcode(barcode);
       if (found.length > 1) errors.push(`${found.length} products already share the barcode ${barcode} (an old duplicate); fix that first`);
       else existing = found[0];
     } else if (name !== '') {
-      const found = byName.all(name) as Existing[];
+      const found = await byName(name);
       if (found.length > 1) errors.push(`${found.length} products are called "${name}", and this row has no barcode to tell them apart`);
       else existing = found[0];
     }
@@ -287,7 +287,7 @@ function plan(db: Db, input: ImportBody) {
     if (errors.length) return void planned.push(out('error'));
 
     if (!existing) {
-      if ((sameName.get(name) as unknown) !== undefined)
+      if ((await sameName(name)) !== undefined)
         warnings.push(`A product called "${name}" already exists (with another barcode); this adds a second one`);
       changes.push('new product');
       return void planned.push(out('create', { wanted }));
@@ -317,7 +317,8 @@ function plan(db: Db, input: ImportBody) {
       if (next !== existing.receipt_name || existing.receipt_name_manual === 0) changes.push(`receipt name → ${next}`);
     }
     planned.push(out(changes.length ? 'update' : 'unchanged', { wanted, existing }));
-  });
+  };
+  for (const [i, cells] of body.entries()) await processRow(cells, i);
 
   return { planned, ignored };
 }
@@ -336,9 +337,9 @@ const publicRow = ({ row, action, name, barcode, changes, errors, warnings }: Pl
  * Check, and if asked, apply. A file with any error is never applied. Applying is one transaction: every product, every new
  * list entry and the audit rows commit together, or none do.
  */
-export function importProducts(db: Db, actorId: number, input: ImportBody): ImportResult {
-  const run = (): ImportResult => {
-    const { planned, ignored } = plan(db, input);
+export async function importProducts(db: Database, actorId: number, input: ImportBody): Promise<ImportResult> {
+  const run = async (q: Queryable): Promise<ImportResult> => {
+    const { planned, ignored } = await plan(q, input);
     const summary = { create: 0, update: 0, unchanged: 0, errors: 0 };
     for (const p of planned) {
       if (p.action === 'error') summary.errors++;
@@ -363,9 +364,15 @@ export function importProducts(db: Db, actorId: number, input: ImportBody): Impo
     // ---- write
     const ids = new Map<string, number>();
     for (const [key, l] of newLookups) {
-      const id = Number(db.prepare(`INSERT INTO ${TABLE[l.kind]} (name) VALUES (?)`).run(l.name).lastInsertRowid);
+      const id = (await q.one<{ id: number }>(`INSERT INTO ${TABLE[l.kind]} (name) VALUES (?) RETURNING id`, [l.name]))!.id;
       ids.set(key, id);
-      writeAudit(db, { userId: actorId, action: `${l.kind}.create`, entity: l.kind, entityId: id, after: { name: l.name, via: 'import' } });
+      await writeAuditQ(q, {
+        userId: actorId,
+        action: `${l.kind}.create`,
+        entity: l.kind,
+        entityId: id,
+        after: { name: l.name, via: 'import' },
+      });
     }
     const idOf = (v: Resolved) => (isPending(v) ? ids.get(`${v.pending}:${v.name.toLowerCase()}`)! : v);
 
@@ -380,29 +387,26 @@ export function importProducts(db: Db, actorId: number, input: ImportBody): Impo
       if (p.action === 'create') {
         const manual = w.receiptName !== undefined;
         const currency = w.currency ?? 'LBP';
-        const newId = Number(
-          db
-            .prepare(
-              `INSERT INTO products (name, receipt_name, receipt_name_manual, barcode, cost_minor, price_minor, currency, category_id, brand_id,
+        const newId = (await q.one<{ id: number }>(
+          `INSERT INTO products (name, receipt_name, receipt_name_manual, barcode, cost_minor, price_minor, currency, category_id, brand_id,
                                      unit_id, supplier_id, stock_alert_milli)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            )
-            .run(
-              w.name,
-              toReceiptName({ name: w.name, receiptName: w.receiptName }),
-              manual ? 1 : 0,
-              w.barcode ?? '',
-              w.cost ?? 0,
-              w.price!,
-              currency,
-              cat,
-              brand,
-              unit,
-              supplier,
-              w.stockAlertMilli ?? null,
-            ).lastInsertRowid,
-        );
-        writeAudit(db, {
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+          [
+            w.name,
+            toReceiptName({ name: w.name, receiptName: w.receiptName }),
+            manual ? 1 : 0,
+            w.barcode ?? '',
+            w.cost ?? 0,
+            w.price!,
+            currency,
+            cat,
+            brand,
+            unit,
+            supplier,
+            w.stockAlertMilli ?? null,
+          ],
+        ))!.id;
+        await writeAuditQ(q, {
           userId: actorId,
           action: 'product.create',
           entity: 'product',
@@ -415,8 +419,8 @@ export function importProducts(db: Db, actorId: number, input: ImportBody): Impo
       // update: only the cells that were filled in
       const before = p.existing!;
       const sets: string[] = [];
-      const vals: unknown[] = [];
-      const set = (col: string, v: unknown) => {
+      const vals: Param[] = [];
+      const set = (col: string, v: Param) => {
         sets.push(`${col} = ?`);
         vals.push(v);
       };
@@ -435,12 +439,12 @@ export function importProducts(db: Db, actorId: number, input: ImportBody): Impo
         set('receipt_name_manual', 1);
       } else if (w.name !== before.name && before.receipt_name_manual === 0) set('receipt_name', toReceiptName({ name: w.name }));
       set('updated_at', nowIso());
-      db.prepare(`UPDATE products SET ${sets.join(', ')} WHERE id = ?`).run(...vals, before.id);
+      await q.run(`UPDATE products SET ${sets.join(', ')} WHERE id = ?`, [...vals, before.id]);
 
-      const after = db.prepare('SELECT * FROM products WHERE id = ?').get(before.id) as Existing;
+      const after = (await q.one<Existing>('SELECT * FROM products WHERE id = ?', [before.id]))!;
       const money = (r: Existing) => ({ priceMinor: r.price_minor, costMinor: r.cost_minor, currency: r.currency });
       if (JSON.stringify(money(before)) !== JSON.stringify(money(after))) {
-        writeAudit(db, {
+        await writeAuditQ(q, {
           userId: actorId,
           action: 'product.price.update',
           entity: 'product',
@@ -460,7 +464,7 @@ export function importProducts(db: Db, actorId: number, input: ImportBody): Impo
         stockAlert: r.stock_alert_milli === null ? null : r.stock_alert_milli / 1000,
       });
       if (JSON.stringify(other(before)) !== JSON.stringify(other(after))) {
-        writeAudit(db, {
+        await writeAuditQ(q, {
           userId: actorId,
           action: 'product.update',
           entity: 'product',
@@ -470,11 +474,16 @@ export function importProducts(db: Db, actorId: number, input: ImportBody): Impo
         });
       }
     }
-    writeAudit(db, { userId: actorId, action: 'product.import', entity: 'product', after: { ...summary, newLookups: newLookups.size } });
+    await writeAuditQ(q, {
+      userId: actorId,
+      action: 'product.import',
+      entity: 'product',
+      after: { ...summary, newLookups: newLookups.size },
+    });
     result.applied = true;
     return result;
   };
 
   // A dry run only reads. Applying checks and writes inside one transaction, so what was checked is what is written.
-  return input.dryRun ? run() : inWriteTransaction(db, run);
+  return input.dryRun ? run(db) : db.tx(run);
 }

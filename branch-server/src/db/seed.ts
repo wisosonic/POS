@@ -1,3 +1,4 @@
+import type { Database } from '@pos/core/adapter';
 import { openDatabase, type Db } from './open';
 
 export const WALK_IN_ID = 1;
@@ -50,4 +51,50 @@ export function seedReference(target: string | Db, store: { name?: string; addre
   } finally {
     if (owned) db.close();
   }
+}
+
+/**
+ * `seedReference` through the adapter, so it runs on any engine (docs/25 §3). Same data, same rules, and idempotent.
+ * A test (`tests/db/seed-engines.test.ts`) keeps the two the same until the synchronous one is retired.
+ */
+export async function seedReferenceQ(db: Database, store: { name?: string; address?: string; phone?: string } = {}): Promise<void> {
+  await db.tx(async (tx) => {
+    await tx.run('INSERT INTO store_settings (id, name, address, phone) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO NOTHING', [
+      store.name ?? 'Darwish Market',
+      store.address ?? 'lebanon , Beirut',
+      store.phone ?? '71479893',
+    ]);
+
+    for (const [code, name, sort, holder] of [
+      ['cash', 'Cash', 1, 'till'],
+      ['whish', 'Whish Money', 2, 'branch'],
+      ['omt', 'OMT', 3, 'branch'],
+    ] as const)
+      await tx.run('INSERT INTO payment_methods (code, name, sort, holder) VALUES (?, ?, ?, ?) ON CONFLICT (code) DO NOTHING', [
+        code,
+        name,
+        sort,
+        holder,
+      ]);
+
+    await tx.run(`INSERT INTO customers (id, name, is_walk_in) VALUES (?, 'Walk-In', 1) ON CONFLICT (id) DO NOTHING`, [WALK_IN_ID]);
+
+    if (!(await tx.one('SELECT 1 AS x FROM warehouses LIMIT 1'))) await tx.run(`INSERT INTO warehouses (name) VALUES ('Main Stock')`);
+
+    if (!(await tx.one('SELECT 1 AS x FROM units LIMIT 1')))
+      for (const [name, fractional] of [
+        ['Piece', 0],
+        ['KG', 1],
+        ['Box', 0],
+      ] as const)
+        await tx.run('INSERT INTO units (name, fractional) VALUES (?, ?)', [name, fractional]);
+
+    if (!(await tx.one('SELECT 1 AS x FROM exchange_rates LIMIT 1')))
+      await tx.run(`INSERT INTO exchange_rates (rate_lbp_per_usd, effective_from) VALUES (?, '2000-01-01T00:00:00.000Z')`, [
+        DEFAULT_RATE_LBP_PER_USD,
+      ]);
+
+    for (const name of ['sale_ref', 'return_ref', 'purchase_ref'])
+      await tx.run('INSERT INTO counters (name, value) VALUES (?, 0) ON CONFLICT (name) DO NOTHING', [name]);
+  });
 }

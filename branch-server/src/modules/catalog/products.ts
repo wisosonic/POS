@@ -2,13 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { normalizeBarcode, toReceiptName } from '@pos/shared';
 import { z } from 'zod';
 import { E } from '../../errors';
-import { inWriteTransaction, type Db } from '../../db/open';
+import type { Param, Queryable } from '../../db/adapter';
 import { milliToQty, qtyNumberToMilli } from '../../util/qty';
 import { nowIso } from '../../util/time';
 import { parse } from '../../util/validate';
-import { writeAudit } from '../audit/service';
+import { writeAuditQ } from '../audit/service';
 import { MAX_IMAGE_BYTES, storeImage } from './images';
-import { refuseIfHqOwnsCatalog } from './hqOwned';
+import { refuseIfHqOwnsCatalogQ } from './hqOwned';
 import { importBody, importProducts, MAX_IMPORT_BYTES } from './import';
 
 // ------------------------------------------------------------------ shapes
@@ -111,7 +111,7 @@ const listQuery = z.object({
 
 // ------------------------------------------------------------------ helpers
 
-const getRow = (db: Db, id: number) => db.prepare(`${SELECT_PRODUCT} WHERE p.id = ?`).get(id) as Row | undefined;
+const getRow = (q: Queryable, id: number) => q.one<Row>(`${SELECT_PRODUCT} WHERE p.id = ?`, [id]);
 
 /** Quote user text as one FTS5 phrase so operators and punctuation in it are plain characters. */
 const ftsPhrase = (text: string) => `"${text.replaceAll('"', '""')}"`;
@@ -122,7 +122,7 @@ function priceSnapshot(r: Row) {
 }
 
 export default async function productRoutes(app: FastifyInstance) {
-  const db = app.db;
+  const db = app.database;
   const read = { preHandler: app.authenticate };
   const write = { preHandler: app.requireRole('manager') };
 
@@ -137,9 +137,9 @@ export default async function productRoutes(app: FastifyInstance) {
   app.get('/products', read, async (req) => {
     const q = parse(listQuery, req.query);
     const where: string[] = [];
-    const params: unknown[] = [];
+    const params: Param[] = [];
 
-    const filter = (sql: string, value: unknown) => {
+    const filter = (sql: string, value: Param) => {
       where.push(sql);
       params.push(value);
     };
@@ -152,6 +152,7 @@ export default async function productRoutes(app: FastifyInstance) {
     const text = q.q?.trim();
     if (text) {
       if ([...text].length >= 3) {
+        // SQLITE-ONLY: the FTS5 trigram index (products_fts) for substring search; other engines need their own text index.
         // Trigram index: substring match on Latin and Arabic names, receipt names and barcodes.
         where.push('(p.id IN (SELECT rowid FROM products_fts WHERE products_fts MATCH ?) OR p.barcode = ?)');
         params.push(ftsPhrase(text), text);
@@ -161,9 +162,10 @@ export default async function productRoutes(app: FastifyInstance) {
       }
     }
 
-    const rows = db
-      .prepare(`${SELECT_PRODUCT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY p.id LIMIT ?`)
-      .all(...params, q.limit + 1) as Row[];
+    const rows = await db.all<Row>(`${SELECT_PRODUCT} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY p.id LIMIT ?`, [
+      ...params,
+      q.limit + 1,
+    ]);
     const page = rows.slice(0, q.limit);
     return { data: page.map(productJson), nextCursor: rows.length > q.limit ? (page[page.length - 1]?.id ?? null) : null };
   });
@@ -174,7 +176,7 @@ export default async function productRoutes(app: FastifyInstance) {
    */
   app.get('/products/by-barcode/:code', read, async (req) => {
     const code = normalizeBarcode((req.params as { code: string }).code);
-    const rows = code ? (db.prepare(`${SELECT_PRODUCT} WHERE p.barcode = ? AND p.active = 1 ORDER BY p.id`).all(code) as Row[]) : [];
+    const rows = code ? await db.all<Row>(`${SELECT_PRODUCT} WHERE p.barcode = ? AND p.active = 1 ORDER BY p.id`, [code]) : [];
     if (rows.length === 0) throw E.notFound('Barcode');
     return { data: rows.map(productJson) };
   });
@@ -198,10 +200,11 @@ export default async function productRoutes(app: FastifyInstance) {
     const since = q.since ?? '';
     // (updated_at, id) > (since, afterId) is the same as "later, or the same moment with a higher id", and uses the updated_at index.
     const after = q.afterId === undefined ? 'p.updated_at > ?' : '(p.updated_at, p.id) > (?, ?)';
-    const params = q.afterId === undefined ? [since] : [since, q.afterId];
-    const rows = db
-      .prepare(`${SELECT_PRODUCT} WHERE ${after} ORDER BY p.updated_at, p.id ${q.limit ? 'LIMIT ?' : ''}`)
-      .all(...params, ...(q.limit ? [q.limit + 1] : [])) as Row[];
+    const params: Param[] = q.afterId === undefined ? [since] : [since, q.afterId];
+    const rows = await db.all<Row>(`${SELECT_PRODUCT} WHERE ${after} ORDER BY p.updated_at, p.id ${q.limit ? 'LIMIT ?' : ''}`, [
+      ...params,
+      ...(q.limit ? [q.limit + 1] : []),
+    ]);
     const page = q.limit ? rows.slice(0, q.limit) : rows;
     const last = page[page.length - 1];
     const next = q.limit && rows.length > q.limit && last ? { since: last.updated_at, afterId: last.id } : null;
@@ -209,50 +212,47 @@ export default async function productRoutes(app: FastifyInstance) {
   });
 
   app.get('/products/:id', read, async (req) => {
-    const row = getRow(db, Number((req.params as { id: string }).id));
+    const row = await getRow(db, Number((req.params as { id: string }).id));
     if (!row) throw E.notFound('Product');
     return productJson(row);
   });
 
   // Products from a spreadsheet's CSV. dryRun (the default) only says what would happen; a file with any error writes nothing.
   app.post('/products/import', { ...write, bodyLimit: MAX_IMPORT_BYTES + 4096 }, async (req) => {
-    refuseIfHqOwnsCatalog(db, 'the product list');
+    await refuseIfHqOwnsCatalogQ(db, 'the product list');
     const body = parse(importBody, req.body);
     return importProducts(db, req.auth.id, body);
   });
 
   app.post('/products', write, async (req, reply) => {
-    refuseIfHqOwnsCatalog(db, 'the product list');
+    await refuseIfHqOwnsCatalogQ(db, 'the product list');
     const b = parse(createBody, req.body);
     const manual = !!b.receiptName;
     const receiptName = toReceiptName({ name: b.name, receiptName: b.receiptName });
-    const duplicate = b.barcode ? !!db.prepare('SELECT 1 FROM products WHERE barcode = ? LIMIT 1').get(b.barcode) : false;
+    const duplicate = b.barcode ? !!(await db.one('SELECT 1 FROM products WHERE barcode = ? LIMIT 1', [b.barcode])) : false;
 
-    const id = inWriteTransaction(db, () => {
-      const newId = Number(
-        db
-          .prepare(
-            `INSERT INTO products (name, receipt_name, receipt_name_manual, barcode, cost_minor, price_minor, currency, category_id, brand_id,
+    const id = await db.tx(async (tx) => {
+      const newId = (await tx.one<{ id: number }>(
+        `INSERT INTO products (name, receipt_name, receipt_name_manual, barcode, cost_minor, price_minor, currency, category_id, brand_id,
                                    unit_id, supplier_id, stock_alert_milli, expiry_date)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            b.name,
-            receiptName,
-            manual ? 1 : 0,
-            b.barcode,
-            b.costMinor,
-            b.priceMinor,
-            b.currency,
-            b.categoryId ?? null,
-            b.brandId ?? null,
-            b.unitId ?? null,
-            b.supplierId ?? null,
-            b.stockAlert === undefined || b.stockAlert === null ? null : qtyNumberToMilli(b.stockAlert),
-            b.expiryDate ?? null,
-          ).lastInsertRowid,
-      );
-      writeAudit(db, {
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+        [
+          b.name,
+          receiptName,
+          manual ? 1 : 0,
+          b.barcode,
+          b.costMinor,
+          b.priceMinor,
+          b.currency,
+          b.categoryId ?? null,
+          b.brandId ?? null,
+          b.unitId ?? null,
+          b.supplierId ?? null,
+          b.stockAlert === undefined || b.stockAlert === null ? null : qtyNumberToMilli(b.stockAlert),
+          b.expiryDate ?? null,
+        ],
+      ))!.id;
+      await writeAuditQ(tx, {
         userId: req.auth.id,
         action: 'product.create',
         entity: 'product',
@@ -261,19 +261,19 @@ export default async function productRoutes(app: FastifyInstance) {
       });
       return newId;
     });
-    return reply.status(201).send({ ...productJson(getRow(db, id)!), warnings: duplicate ? ['DUPLICATE_BARCODE'] : [] });
+    return reply.status(201).send({ ...productJson((await getRow(db, id))!), warnings: duplicate ? ['DUPLICATE_BARCODE'] : [] });
   });
 
   app.patch('/products/:id', write, async (req) => {
-    refuseIfHqOwnsCatalog(db, 'a product');
+    await refuseIfHqOwnsCatalogQ(db, 'a product');
     const id = Number((req.params as { id: string }).id);
     const b = parse(patchBody, req.body);
-    const before = getRow(db, id);
+    const before = await getRow(db, id);
     if (!before) throw E.notFound('Product');
 
     const sets: string[] = [];
-    const vals: unknown[] = [];
-    const set = (col: string, v: unknown) => {
+    const vals: Param[] = [];
+    const set = (col: string, v: Param) => {
       sets.push(`${col} = ?`);
       vals.push(v);
     };
@@ -304,15 +304,15 @@ export default async function productRoutes(app: FastifyInstance) {
     if (sets.length === 0) return productJson(before);
     set('updated_at', nowIso());
 
-    inWriteTransaction(db, () => {
-      db.prepare(`UPDATE products SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
-      const after = getRow(db, id)!;
+    await db.tx(async (tx) => {
+      await tx.run(`UPDATE products SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+      const after = (await getRow(tx, id))!;
 
       const priceBefore = priceSnapshot(before);
       const priceAfter = priceSnapshot(after);
       const priceChanged = JSON.stringify(priceBefore) !== JSON.stringify(priceAfter);
       if (priceChanged) {
-        writeAudit(db, {
+        await writeAuditQ(tx, {
           userId: req.auth.id,
           action: 'product.price.update',
           entity: 'product',
@@ -335,7 +335,7 @@ export default async function productRoutes(app: FastifyInstance) {
         active: r.active === 1,
       });
       if (JSON.stringify(other(before)) !== JSON.stringify(other(after))) {
-        writeAudit(db, {
+        await writeAuditQ(tx, {
           userId: req.auth.id,
           action: 'product.update',
           entity: 'product',
@@ -345,14 +345,14 @@ export default async function productRoutes(app: FastifyInstance) {
         });
       }
     });
-    return productJson(getRow(db, id)!);
+    return productJson((await getRow(db, id))!);
   });
 
   // Set or replace a product's picture. The file is kept under a name made from its content and the product just points at it.
   app.post('/products/:id/image', write, async (req) => {
-    refuseIfHqOwnsCatalog(db, 'a product picture');
+    await refuseIfHqOwnsCatalogQ(db, 'a product picture');
     const id = Number((req.params as { id: string }).id);
-    const before = getRow(db, id);
+    const before = await getRow(db, id);
     if (!before) throw E.notFound('Product');
     const bytes = req.body;
     if (!Buffer.isBuffer(bytes) || bytes.length === 0) throw E.validation('Send the picture file as the body of the request');
@@ -363,9 +363,9 @@ export default async function productRoutes(app: FastifyInstance) {
         'That file is not a picture the shop can use. Use a JPEG, PNG, GIF, WebP or AVIF picture.',
       );
 
-    inWriteTransaction(db, () => {
-      db.prepare('UPDATE products SET image_path = ?, updated_at = ? WHERE id = ?').run(stored.path, nowIso(), id);
-      writeAudit(db, {
+    await db.tx(async (tx) => {
+      await tx.run('UPDATE products SET image_path = ?, updated_at = ? WHERE id = ?', [stored.path, nowIso(), id]);
+      await writeAuditQ(tx, {
         userId: req.auth.id,
         action: 'product.image.update',
         entity: 'product',
@@ -374,19 +374,19 @@ export default async function productRoutes(app: FastifyInstance) {
         after: { imagePath: stored.path },
       });
     });
-    return productJson(getRow(db, id)!);
+    return productJson((await getRow(db, id))!);
   });
 
   // Take the picture off a product. The file stays in the folder: another product may use the same one.
   app.delete('/products/:id/image', write, async (req) => {
-    refuseIfHqOwnsCatalog(db, 'a product picture');
+    await refuseIfHqOwnsCatalogQ(db, 'a product picture');
     const id = Number((req.params as { id: string }).id);
-    const before = getRow(db, id);
+    const before = await getRow(db, id);
     if (!before) throw E.notFound('Product');
     if (before.image_path !== null) {
-      inWriteTransaction(db, () => {
-        db.prepare('UPDATE products SET image_path = NULL, updated_at = ? WHERE id = ?').run(nowIso(), id);
-        writeAudit(db, {
+      await db.tx(async (tx) => {
+        await tx.run('UPDATE products SET image_path = NULL, updated_at = ? WHERE id = ?', [nowIso(), id]);
+        await writeAuditQ(tx, {
           userId: req.auth.id,
           action: 'product.image.remove',
           entity: 'product',
@@ -396,18 +396,18 @@ export default async function productRoutes(app: FastifyInstance) {
         });
       });
     }
-    return productJson(getRow(db, id)!);
+    return productJson((await getRow(db, id))!);
   });
 
   // Soft delete: sales history keeps pointing at the product.
   app.delete('/products/:id', write, async (req, reply) => {
-    refuseIfHqOwnsCatalog(db, 'a product');
+    await refuseIfHqOwnsCatalogQ(db, 'a product');
     const id = Number((req.params as { id: string }).id);
-    const before = getRow(db, id);
+    const before = await getRow(db, id);
     if (!before) throw E.notFound('Product');
-    inWriteTransaction(db, () => {
-      db.prepare('UPDATE products SET active = 0, updated_at = ? WHERE id = ?').run(nowIso(), id);
-      writeAudit(db, {
+    await db.tx(async (tx) => {
+      await tx.run('UPDATE products SET active = 0, updated_at = ? WHERE id = ?', [nowIso(), id]);
+      await writeAuditQ(tx, {
         userId: req.auth.id,
         action: 'product.deactivate',
         entity: 'product',

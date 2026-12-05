@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { migrateFrom, type MigrateOptions } from '@pos/core/migrate';
 import type { Db } from './open';
 
-const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
+export const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
 
 /**
  * Apply any pending `migrations/NNNN_name.sql` files in order, each in its own transaction.

@@ -38,7 +38,7 @@ export function connectError(config: ServerConfig, err: unknown): Error {
   );
 }
 
-function statements(runner: Runner, nativeReturning: boolean): Queryable {
+function statements(runner: Runner, nativeReturning: boolean, script: (sql: string) => Promise<void>): Queryable {
   const exec = async (sql: string, params: Param[] = []) => {
     const t = toMysql(sql, nativeReturning);
     const [result] = await runner.query(bindValues(t.sql, toValues(params), (v) => mysql.escape(v as string | number | null)));
@@ -59,6 +59,7 @@ function statements(runner: Runner, nativeReturning: boolean): Queryable {
       const { result } = await exec(sql, params);
       return { changes: (result as { affectedRows?: number }).affectedRows ?? 0 };
     },
+    script,
   };
 }
 
@@ -67,7 +68,7 @@ function statements(runner: Runner, nativeReturning: boolean): Queryable {
  * `FOUND_ROWS` makes `changes` the rows an UPDATE matched, as on the other engines (not only the ones whose value changed).
  */
 export async function createMysqlDatabase(config: ServerConfig): Promise<Database> {
-  const pool = mysql.createPool({
+  const poolOptions = (extra: Partial<mysql.PoolOptions> = {}): mysql.PoolOptions => ({
     host: config.host,
     port: config.port,
     user: config.user,
@@ -81,7 +82,9 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
     dateStrings: true,
     flags: ['+FOUND_ROWS'],
     multipleStatements: false,
+    ...extra,
   });
+  const pool = mysql.createPool(poolOptions());
   // Every new connection gets the session rules BEFORE the program's first statement uses it.
   const rawPool = pool.pool as unknown as {
     on: (e: string, f: (c: { query: (s: string, cb: (err: unknown) => void) => void }) => void) => void;
@@ -108,7 +111,23 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
   }
 
   const mutex = new Mutex();
-  const direct = statements(pool as unknown as Runner, nativeReturning);
+  // Scripts (migrations) hold several statements, which the ordinary pool refuses on purpose (no stacked statements for values that could be
+  // hostile). They run on a pool of one connection of their own that allows it, made when first needed. MySQL commits DDL by itself, so a
+  // script is not atomic here whatever transaction asked for it.
+  let scriptPool: mysql.Pool | null = null;
+  const script = async (sql: string) => {
+    if (!scriptPool) {
+      scriptPool = mysql.createPool(poolOptions({ multipleStatements: true, connectionLimit: 1 }));
+      (scriptPool.pool as unknown as { on: (e: string, f: (c: { query: (s: string, cb: (err: unknown) => void) => void }) => void) => void }).on(
+        'connection',
+        (conn) => {
+          for (const stmt of SESSION.split('; ')) conn.query(stmt, () => undefined);
+        },
+      );
+    }
+    await scriptPool.query(sql);
+  };
+  const direct = statements(pool as unknown as Runner, nativeReturning, script);
   const txStore = new AsyncLocalStorage<Queryable>();
   const current = (): Queryable | undefined => txStore.getStore();
 
@@ -117,6 +136,7 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
     one: (sql, params) => (current() ?? direct).one(sql, params),
     all: (sql, params) => (current() ?? direct).all(sql, params),
     run: (sql, params) => (current() ?? direct).run(sql, params),
+    script: (sql) => (current() ?? direct).script(sql),
     async tx<T>(fn: (tx: Queryable) => Promise<T>): Promise<T> {
       const joined = current();
       if (joined) return fn(joined);
@@ -124,7 +144,7 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
         const conn = await pool.getConnection();
         try {
           await conn.beginTransaction();
-          const q = statements(conn as unknown as Runner, nativeReturning);
+          const q = statements(conn as unknown as Runner, nativeReturning, script);
           const result = await txStore.run(q, () => fn(q));
           await conn.commit();
           return result;
@@ -138,6 +158,7 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
     },
     async close() {
       await pool.end();
+      if (scriptPool) await scriptPool.end();
     },
   };
 }

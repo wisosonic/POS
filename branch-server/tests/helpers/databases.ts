@@ -1,7 +1,10 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import net from 'node:net';
+import type { Database } from '@pos/core/adapter';
+import { connectDatabase } from '@pos/core/connect';
 import type { ServerConfig } from '@pos/core/dbconfig';
 
 // The throwaway database servers `npm run dev:databases` starts (scripts/dev-databases.mjs, docs/25 §3). A test that wants them asks here; an engine whose
@@ -26,4 +29,38 @@ export async function testServers(): Promise<Partial<Record<TestServer['flavour'
   for (const [flavour, s] of Object.entries(all))
     if (await reachable(s.host, s.port)) out[flavour as TestServer['flavour']] = { ...s, flavour: flavour as TestServer['flavour'] };
   return out;
+}
+
+/** A fresh, empty database on one engine, and the way to throw it away. SQLite: a temp file. A server engine: a new database made and dropped by the test user. */
+export async function openTestDatabase(
+  flavour: 'sqlite' | TestServer['flavour'],
+  servers: Partial<Record<TestServer['flavour'], TestServer>>,
+): Promise<{ db: Database; cleanup: () => Promise<void> }> {
+  if (flavour === 'sqlite') {
+    const folder = mkdtempSync(join(tmpdir(), 'pos-engine-'));
+    const db = await connectDatabase({ engine: 'sqlite', file: join(folder, 'x.db') });
+    return {
+      db,
+      cleanup: async () => {
+        await db.close?.();
+        rmSync(folder, { recursive: true, force: true });
+      },
+    };
+  }
+  const server = servers[flavour];
+  if (!server) throw new Error(`the ${flavour} test server is not running`);
+  const dbName = `pos_t_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6)}`;
+  const admin = await connectDatabase(server);
+  await admin.run(
+    server.engine === 'postgres' ? `CREATE DATABASE ${dbName}` : `CREATE DATABASE ${dbName} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`,
+  );
+  const db = await connectDatabase({ ...server, database: dbName });
+  return {
+    db,
+    cleanup: async () => {
+      await db.close?.();
+      await admin.run(`DROP DATABASE ${dbName}`);
+      await admin.close?.();
+    },
+  };
 }

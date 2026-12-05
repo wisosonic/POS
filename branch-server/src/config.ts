@@ -1,6 +1,10 @@
 import { randomBytes } from 'node:crypto';
+import { loadDbConfig, type DbConfig } from '@pos/core/dbconfig';
 
 export type Config = {
+  /** Which database and how to reach it (docs/25-database-engines.md §1): SQLite unless `DB_ENGINE` says otherwise. */
+  db: DbConfig;
+  /** The SQLite file, or, on another engine, where the program keeps its own files (pictures, backups folder default) beside which nothing else is stored. */
   databasePath: string;
   host: string;
   port: number;
@@ -48,8 +52,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error('BACKUP_KEEP must be a whole number of at least 1');
   if (env.BACKUP_PASSPHRASE && env.BACKUP_PASSPHRASE.length < 12) throw new Error('BACKUP_PASSPHRASE must be at least 12 characters');
 
+  const fileDefault = env.DATABASE_PATH ?? './data/pos.db';
+  const db = loadDbConfig(env, fileDefault); // a wrong setting stops the program here, naming it
   return {
-    databasePath: env.DATABASE_PATH ?? './data/pos.db',
+    db,
+    databasePath: db.engine === 'sqlite' ? db.file : fileDefault,
     host: env.HOST ?? '127.0.0.1', // localhost only by default (docs/04-architecture.md §6)
     port: Number(env.PORT ?? 3000),
     jwtSecret,

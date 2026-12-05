@@ -1,7 +1,10 @@
-import type { Db } from '../../db/open';
+import type { Queryable } from '../../db/adapter';
 import { milliToQty } from '../../util/qty';
 import { localHour } from '../../util/time';
 
+// SQLITE-ONLY: the cost rounding `CAST(ROUND(qty_milli * unit_cost_lbp / 1000.0) AS INTEGER)` (CAST AS INTEGER is not valid in MySQL, and
+// PostgreSQL would return a numeric). It is the same figure the till stores; a non-SQLite engine needs it rewritten (or summed in JS) with the
+// same half-away-from-zero rounding. Everything else here is portable SQL, and the shop day is folded in JS (util/time), not in SQL.
 // Read-only figures for the owner. Sales count on the day they were made and returns on the day they were taken back, so a
 // day's net figure is what the till actually gained that day. Voided sales never count. Lira throughout (every sale is
 // stored in lira at its own rate), so nothing here depends on today's exchange rate.
@@ -18,19 +21,16 @@ const RETURN_SELECT = `
          s.user_id AS user_id, u.name AS user_name
   FROM returns r JOIN sales s ON s.id = r.sale_id LEFT JOIN users u ON u.id = s.user_id`;
 
-export const salesIn = (db: Db, range: Range) =>
-  db
-    .prepare(
-      `SELECT s.created_at, s.total_lbp, s.profit_lbp, s.user_id, u.name AS user_name
+export const salesIn = (db: Queryable, range: Range) =>
+  db.all<SaleRow>(
+    `SELECT s.created_at, s.total_lbp, s.profit_lbp, s.user_id, u.name AS user_name
        FROM sales s LEFT JOIN users u ON u.id = s.user_id
        WHERE s.created_at >= ? AND s.created_at <= ? AND s.status <> 'void' ORDER BY s.created_at`,
-    )
-    .all(range.from, range.to) as SaleRow[];
+    [range.from, range.to],
+  );
 
-export const returnsIn = (db: Db, range: Range) =>
-  db
-    .prepare(`${RETURN_SELECT} WHERE r.created_at >= ? AND r.created_at <= ? ORDER BY r.created_at`)
-    .all(range.from, range.to) as ReturnRow[];
+export const returnsIn = (db: Queryable, range: Range) =>
+  db.all<ReturnRow>(`${RETURN_SELECT} WHERE r.created_at >= ? AND r.created_at <= ? ORDER BY r.created_at`, [range.from, range.to]);
 
 export type Totals = { count: number; grossLbp: number; returnedLbp: number; netLbp: number; profitLbp: number };
 export const emptyTotals = (): Totals => ({ count: 0, grossLbp: 0, returnedLbp: 0, netLbp: 0, profitLbp: 0 });
@@ -73,26 +73,24 @@ export function groupBy(
 }
 
 /** Sales by product category, net of returns. A sale with lines in two categories counts once in each. */
-export function byCategory(db: Db, range: Range): GroupRow[] {
-  const sold = db
-    .prepare(
-      `SELECT COALESCE(p.category_id, 0) AS cat, COALESCE(MAX(c.name), 'No category') AS cat_name, COUNT(DISTINCT s.id) AS n,
+export async function byCategory(db: Queryable, range: Range): Promise<GroupRow[]> {
+  const sold = await db.all<{ cat: number; cat_name: string; n: number; gross: number; profit: number }>(
+    `SELECT COALESCE(p.category_id, 0) AS cat, COALESCE(MAX(c.name), 'No category') AS cat_name, COUNT(DISTINCT s.id) AS n,
               SUM(si.line_total_lbp) AS gross,
               SUM(si.line_total_lbp - CAST(ROUND(si.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS profit
        FROM sale_items si JOIN sales s ON s.id = si.sale_id LEFT JOIN products p ON p.id = si.product_id LEFT JOIN categories c ON c.id = p.category_id
        WHERE s.created_at >= ? AND s.created_at <= ? AND s.status <> 'void' GROUP BY cat`,
-    )
-    .all(range.from, range.to) as { cat: number; cat_name: string; n: number; gross: number; profit: number }[];
-  const back = db
-    .prepare(
-      `SELECT COALESCE(p.category_id, 0) AS cat, COALESCE(MAX(c.name), 'No category') AS cat_name,
+    [range.from, range.to],
+  );
+  const back = await db.all<{ cat: number; cat_name: string; value: number; profit_lost: number }>(
+    `SELECT COALESCE(p.category_id, 0) AS cat, COALESCE(MAX(c.name), 'No category') AS cat_name,
               SUM(ri.amount_lbp) AS value,
               SUM(ri.amount_lbp - CAST(ROUND(ri.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS profit_lost
        FROM return_items ri JOIN returns r ON r.id = ri.return_id JOIN sale_items si ON si.id = ri.sale_item_id
             LEFT JOIN products p ON p.id = si.product_id LEFT JOIN categories c ON c.id = p.category_id
        WHERE r.created_at >= ? AND r.created_at <= ? GROUP BY cat`,
-    )
-    .all(range.from, range.to) as { cat: number; cat_name: string; value: number; profit_lost: number }[];
+    [range.from, range.to],
+  );
 
   const rows = new Map<number, GroupRow>();
   const row = (cat: number, name: string) => {
@@ -127,23 +125,27 @@ export type ProductRow = {
  * What sold, per product, net of returns. Values are the line values before any discount on the whole sale, so
  * the profit here can differ slightly from the sales report for a discounted sale.
  */
-export function productSales(db: Db, range: Range, sort: 'qty' | 'revenue' | 'profit', order: 'desc' | 'asc', limit: number): ProductRow[] {
-  const sold = db
-    .prepare(
-      `SELECT COALESCE(si.product_id, 0) AS pid, MAX(si.name_snap) AS item_name, SUM(si.qty_milli) AS sold_milli, SUM(si.line_total_lbp) AS revenue,
+export async function productSales(
+  db: Queryable,
+  range: Range,
+  sort: 'qty' | 'revenue' | 'profit',
+  order: 'desc' | 'asc',
+  limit: number,
+): Promise<ProductRow[]> {
+  const sold = await db.all<{ pid: number; item_name: string; sold_milli: number; revenue: number; cost: number }>(
+    `SELECT COALESCE(si.product_id, 0) AS pid, MAX(si.name_snap) AS item_name, SUM(si.qty_milli) AS sold_milli, SUM(si.line_total_lbp) AS revenue,
               SUM(CAST(ROUND(si.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS cost
        FROM sale_items si JOIN sales s ON s.id = si.sale_id
        WHERE s.created_at >= ? AND s.created_at <= ? AND s.status <> 'void' GROUP BY pid`,
-    )
-    .all(range.from, range.to) as { pid: number; item_name: string; sold_milli: number; revenue: number; cost: number }[];
-  const back = db
-    .prepare(
-      `SELECT COALESCE(si.product_id, 0) AS pid, SUM(ri.qty_milli) AS back_milli, SUM(ri.amount_lbp) AS value,
+    [range.from, range.to],
+  );
+  const back = await db.all<{ pid: number; back_milli: number; value: number; cost: number }>(
+    `SELECT COALESCE(si.product_id, 0) AS pid, SUM(ri.qty_milli) AS back_milli, SUM(ri.amount_lbp) AS value,
               SUM(CAST(ROUND(ri.qty_milli * si.unit_cost_lbp / 1000.0) AS INTEGER)) AS cost
        FROM return_items ri JOIN returns r ON r.id = ri.return_id JOIN sale_items si ON si.id = ri.sale_item_id
        WHERE r.created_at >= ? AND r.created_at <= ? GROUP BY pid`,
-    )
-    .all(range.from, range.to) as { pid: number; back_milli: number; value: number; cost: number }[];
+    [range.from, range.to],
+  );
   const returned = new Map(back.map((b) => [b.pid, b]));
 
   const rows = sold.map((s) => {
@@ -167,14 +169,13 @@ export function productSales(db: Db, range: Range, sort: 'qty' | 'revenue' | 'pr
 }
 
 /** Today's best sellers by takings, for the dashboard. */
-export function topItems(db: Db, since: string, limit = 5) {
-  const rows = db
-    .prepare(
-      `SELECT COALESCE(si.product_id, 0) AS pid, MAX(si.name_snap) AS item_name, SUM(si.qty_milli) AS sold_milli, SUM(si.line_total_lbp) AS revenue
+export async function topItems(db: Queryable, since: string, limit = 5) {
+  const rows = await db.all<{ pid: number; item_name: string; sold_milli: number; revenue: number }>(
+    `SELECT COALESCE(si.product_id, 0) AS pid, MAX(si.name_snap) AS item_name, SUM(si.qty_milli) AS sold_milli, SUM(si.line_total_lbp) AS revenue
        FROM sale_items si JOIN sales s ON s.id = si.sale_id WHERE s.created_at >= ? AND s.status <> 'void'
        GROUP BY pid ORDER BY revenue DESC, item_name LIMIT ?`,
-    )
-    .all(since, limit) as { pid: number; item_name: string; sold_milli: number; revenue: number }[];
+    [since, limit],
+  );
   return rows.map((r) => ({
     productId: r.pid === 0 ? null : r.pid,
     name: r.item_name.trim(),

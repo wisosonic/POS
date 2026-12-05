@@ -33,6 +33,9 @@ function statements(handle: Db): Queryable {
     async run(sql: string, params: Param[] = []): Promise<RunResult> {
       return { changes: prepare(sql).run(...params).changes };
     },
+    async script(sql: string) {
+      handle.exec(sql);
+    },
   };
 }
 
@@ -67,6 +70,10 @@ export function createSqliteDatabase(handle: Db): Database {
     run: (sql, params) => {
       const q = current();
       return (q ?? ({ run: (s, p) => mutex.run(() => direct.run(s, p)) } as Queryable)).run(sql, params);
+    },
+    script: (sql) => {
+      const q = current();
+      return (q ?? ({ script: (s) => mutex.run(() => direct.script(s)) } as Queryable)).script(sql);
     },
     async tx<T>(fn: (tx: Queryable) => Promise<T>): Promise<T> {
       const joined = current();

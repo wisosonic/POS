@@ -75,7 +75,14 @@ export default tseslint.config(
       'src/modules/terminals/**/*.ts',
       'src/modules/onlineOrders/**/*.ts',
       'src/modules/setup/**/*.ts',
-      'src/auth/approvals.ts',
+      'src/auth/**/*.ts',
+      'src/modules/catalog/**/*.ts',
+      'src/modules/users/**/*.ts',
+      'src/modules/settings/**/*.ts',
+      'src/modules/audit/**/*.ts',
+      'src/modules/reports/**/*.ts',
+      'src/modules/backup/**/*.ts',
+      'src/util/**/*.ts',
     ],
     rules: {
       'no-restricted-imports': [

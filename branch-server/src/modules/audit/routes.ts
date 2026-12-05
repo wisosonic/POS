@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { Param } from '../../db/adapter';
 import { parse } from '../../util/validate';
 
 const query = z.object({
@@ -28,8 +29,8 @@ export default async function auditRoutes(app: FastifyInstance) {
   app.get('/audit', { preHandler: app.requireRole('admin') }, async (req) => {
     const q = parse(query, req.query);
     const where: string[] = [];
-    const params: unknown[] = [];
-    const add = (sql: string, v: unknown) => {
+    const params: Param[] = [];
+    const add = (sql: string, v: Param | undefined) => {
       if (v === undefined) return;
       where.push(sql);
       params.push(v);
@@ -42,9 +43,10 @@ export default async function auditRoutes(app: FastifyInstance) {
     add('created_at <= ?', q.to);
     add('id < ?', q.cursor);
 
-    const rows = app.db
-      .prepare(`SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`)
-      .all(...params, q.limit + 1) as Row[];
+    const rows = await app.database.all<Row>(
+      `SELECT * FROM audit_log ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT ?`,
+      [...params, q.limit + 1],
+    );
     const page = rows.slice(0, q.limit);
     return {
       data: page.map((r) => ({

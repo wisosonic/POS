@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import type { Param } from '../../db/adapter';
 import { E } from '../../errors';
-import { inWriteTransaction } from '../../db/open';
 import { parse } from '../../util/validate';
-import { writeAudit } from '../audit/service';
-import { refuseIfHqOwnsCatalog } from './hqOwned';
+import { writeAuditQ } from '../audit/service';
+import { refuseIfHqOwnsCatalogQ } from './hqOwned';
 
 // Categories, brands, units and suppliers: small lists a manager edits and the product form picks from.
 // No delete: a product may still point at one, and renaming covers the real need.
@@ -66,42 +66,41 @@ const toJson = (kind: Kind, r: Row) => {
 };
 
 export default async function lookupRoutes(app: FastifyInstance) {
-  const db = app.db;
+  const db = app.database;
   const read = { preHandler: app.authenticate };
   const write = { preHandler: app.requireRole('manager') };
 
   for (const kind of KINDS) {
     const createBody = z.object({ name, ...kind.extra });
     const patchBody = z.object({ name, ...kind.extra }).partial();
-    const get = (id: number) => db.prepare(`SELECT * FROM ${kind.table} WHERE id = ?`).get(id) as Row | undefined;
-    const taken = (n: string, exceptId = 0) =>
-      !!db.prepare(`SELECT 1 FROM ${kind.table} WHERE lower(name) = lower(?) AND id <> ? LIMIT 1`).get(n, exceptId);
-    const dbValue = (field: string, v: unknown) => (field === 'fractional' ? (v ? 1 : 0) : (v ?? null));
+    const get = (id: number) => db.one<Row>(`SELECT * FROM ${kind.table} WHERE id = ?`, [id]);
+    const taken = async (n: string, exceptId = 0) =>
+      !!(await db.one(`SELECT 1 FROM ${kind.table} WHERE lower(name) = lower(?) AND id <> ? LIMIT 1`, [n, exceptId]));
+    const dbValue = (field: string, v: unknown): Param => (field === 'fractional' ? (v ? 1 : 0) : ((v ?? null) as Param));
 
     app.get(kind.path, read, async () => {
-      const rows = db.prepare(`SELECT * FROM ${kind.table} ORDER BY name COLLATE NOCASE, id`).all() as Row[];
+      const rows = await db.all<Row>(`SELECT * FROM ${kind.table} ORDER BY lower(name), id`);
       return { data: rows.map((r) => toJson(kind, r)) };
     });
 
     // Once connected, these four lists are HQ's (docs/12 §15, P3a): a second source would fight the one that comes down.
     const hqOwned = ['categories', 'brands', 'units', 'suppliers'].includes(kind.table);
-    const refuseIfConnected = () => {
-      if (hqOwned) refuseIfHqOwnsCatalog(db, 'categories, brands, units and suppliers');
+    const refuseIfConnected = async () => {
+      if (hqOwned) await refuseIfHqOwnsCatalogQ(db, 'categories, brands, units and suppliers');
     };
 
     app.post(kind.path, write, async (req, reply) => {
-      refuseIfConnected();
+      await refuseIfConnected();
       const b = parse(createBody, req.body) as Record<string, unknown> & { name: string };
-      if (taken(b.name)) throw E.conflict('DUPLICATE_NAME', duplicateMessage(kind, b.name));
+      if (await taken(b.name)) throw E.conflict('DUPLICATE_NAME', duplicateMessage(kind, b.name));
       const fields = Object.keys(kind.columns);
-      const id = inWriteTransaction(db, () => {
+      const id = await db.tx(async (tx) => {
         const cols = ['name', ...fields.map((f) => kind.columns[f]!)];
-        const newId = Number(
-          db
-            .prepare(`INSERT INTO ${kind.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
-            .run(b.name, ...fields.map((f) => dbValue(f, b[f]))).lastInsertRowid,
-        );
-        writeAudit(db, {
+        const newId = (await tx.one<{ id: number }>(
+          `INSERT INTO ${kind.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')}) RETURNING id`,
+          [b.name, ...fields.map((f) => dbValue(f, b[f]))],
+        ))!.id;
+        await writeAuditQ(tx, {
           userId: req.auth.id,
           action: `${kind.entity}.create`,
           entity: kind.entity,
@@ -110,22 +109,22 @@ export default async function lookupRoutes(app: FastifyInstance) {
         });
         return newId;
       });
-      return reply.status(201).send(toJson(kind, get(id)!));
+      return reply.status(201).send(toJson(kind, (await get(id))!));
     });
 
     app.patch(`${kind.path}/:id`, write, async (req) => {
-      refuseIfConnected();
+      await refuseIfConnected();
       const id = Number((req.params as { id: string }).id);
       const b = parse(patchBody, req.body) as Record<string, unknown>;
-      const before = get(id);
+      const before = await get(id);
       if (!before) throw E.notFound(kind.entity);
-      if (typeof b.name === 'string' && taken(b.name, id)) throw E.conflict('DUPLICATE_NAME', duplicateMessage(kind, b.name));
+      if (typeof b.name === 'string' && (await taken(b.name, id))) throw E.conflict('DUPLICATE_NAME', duplicateMessage(kind, b.name));
 
       const sets: string[] = [];
-      const vals: unknown[] = [];
+      const vals: Param[] = [];
       if (b.name !== undefined) {
         sets.push('name = ?');
-        vals.push(b.name);
+        vals.push(b.name as string);
       }
       for (const [field, column] of Object.entries(kind.columns)) {
         if (b[field] === undefined) continue;
@@ -133,18 +132,18 @@ export default async function lookupRoutes(app: FastifyInstance) {
         vals.push(dbValue(field, b[field]));
       }
       if (sets.length === 0) return toJson(kind, before);
-      inWriteTransaction(db, () => {
-        db.prepare(`UPDATE ${kind.table} SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
-        writeAudit(db, {
+      await db.tx(async (tx) => {
+        await tx.run(`UPDATE ${kind.table} SET ${sets.join(', ')} WHERE id = ?`, [...vals, id]);
+        await writeAuditQ(tx, {
           userId: req.auth.id,
           action: `${kind.entity}.update`,
           entity: kind.entity,
           entityId: id,
           before: toJson(kind, before),
-          after: toJson(kind, get(id)!),
+          after: toJson(kind, (await tx.one<Row>(`SELECT * FROM ${kind.table} WHERE id = ?`, [id]))!),
         });
       });
-      return toJson(kind, get(id)!);
+      return toJson(kind, (await get(id))!);
     });
   }
 }

@@ -9,6 +9,8 @@ import type { TopicVersions } from '../events/versions';
 import type { ReportRunner } from '../modules/reports/runner';
 import type { SyncAgent } from '../modules/sync/agent';
 import type { TillWatch } from '../modules/terminals/watch';
+// SQLITE-ONLY: `app.db` is the raw SQLite handle that the backup, restore and reports-worker code still needs; business code uses `app.database`.
+// eslint-disable-next-line no-restricted-imports
 import type { Db } from '../db/open';
 import type { ReceiptPrinter } from '../modules/printing/driver';
 import type { Terminal } from '../modules/terminals/service';
@@ -90,9 +92,10 @@ export default fp<{ db: Db; jwtSecret: string }>(async (app, opts) => {
     } catch {
       throw E.unauthenticated('Missing, invalid or expired access token');
     }
-    const row = opts.db
-      .prepare('SELECT id, username, name, role, active, must_reset_password AS reset FROM users WHERE id = ?')
-      .get(Number(sub)) as (AuthUser & { active: number; reset: number }) | undefined;
+    const row = await app.database.one<AuthUser & { active: number; reset: number }>(
+      'SELECT id, username, name, role, active, must_reset_password AS reset FROM users WHERE id = ?',
+      [Number(sub)],
+    );
     if (!row || row.active !== 1) throw E.unauthenticated('Account is not active');
     // The admin gave this person a first password: until they choose their own, the only things they can do are ask who they
     // are and change it. (The screen already stops them; this makes the server agree.)

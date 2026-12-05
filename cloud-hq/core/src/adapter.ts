@@ -22,6 +22,11 @@ export interface Queryable {
   one<T = Record<string, unknown>>(sql: string, params?: Param[]): Promise<T | undefined>;
   all<T = Record<string, unknown>>(sql: string, params?: Param[]): Promise<T[]>;
   run(sql: string, params?: Param[]): Promise<RunResult>;
+  /**
+   * Run a SCRIPT: several statements in one text, no parameters (the migrations, triggers included). On SQLite and PostgreSQL it joins the open
+   * transaction; MySQL cannot roll a DDL statement back, so there it runs on its own connection and the caller must not count on atomicity.
+   */
+  script(sql: string): Promise<void>;
 }
 
 export type Engine = 'sqlite' | 'postgres' | 'mysql';

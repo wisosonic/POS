@@ -38,6 +38,9 @@ function statements(runner: Runner): Queryable {
     async run(sql: string, params?: Param[]): Promise<RunResult> {
       return { changes: (await exec(sql, params)).rowCount ?? 0 };
     },
+    async script(sql: string) {
+      await runner.query(sql); // no values: the simple protocol, several statements allowed
+    },
   };
 }
 
@@ -88,6 +91,7 @@ export async function createPostgresDatabase(config: ServerConfig): Promise<Data
     one: (sql, params) => (current() ?? direct).one(sql, params),
     all: (sql, params) => (current() ?? direct).all(sql, params),
     run: (sql, params) => (current() ?? direct).run(sql, params),
+    script: (sql) => (current() ?? direct).script(sql),
     async tx<T>(fn: (tx: Queryable) => Promise<T>): Promise<T> {
       const joined = current();
       if (joined) return fn(joined);

@@ -1,10 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { inWriteTransaction } from '../../db/open';
 import { AppError } from '../../errors';
 import { parse } from '../../util/validate';
-import { writeAudit } from '../audit/service';
-import { currentRate } from './context';
+import { writeAuditQ } from '../audit/service';
+import { currentRateQ } from './context';
 
 const createBody = z.object({
   rateLbpPerUsd: z.number().int().min(1).max(100_000_000),
@@ -23,40 +22,38 @@ const json = (r: Row) => ({
 });
 
 export default async function rateRoutes(app: FastifyInstance) {
-  const db = app.db;
+  const db = app.database;
 
   app.get('/exchange-rates/current', { preHandler: app.authenticate }, async () => {
-    const rate = currentRate(db);
-    const row = db
-      .prepare(
-        'SELECT effective_from FROM exchange_rates WHERE rate_lbp_per_usd = ? AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1',
-      )
-      .get(rate, new Date().toISOString()) as { effective_from: string };
+    const rate = await currentRateQ(db);
+    const row = (await db.one<{ effective_from: string }>(
+      'SELECT effective_from FROM exchange_rates WHERE rate_lbp_per_usd = ? AND effective_from <= ? ORDER BY effective_from DESC LIMIT 1',
+      [rate, new Date().toISOString()],
+    ))!;
     return { rateLbpPerUsd: rate, effectiveFrom: row.effective_from };
   });
 
   app.get('/exchange-rates', { preHandler: app.requireRole('admin') }, async () => ({
-    data: (db.prepare('SELECT * FROM exchange_rates ORDER BY effective_from DESC, id DESC LIMIT 200').all() as Row[]).map(json),
+    data: (await db.all<Row>('SELECT * FROM exchange_rates ORDER BY effective_from DESC, id DESC LIMIT 200')).map(json),
   }));
 
   app.post('/exchange-rates', { preHandler: app.requireRole('admin') }, async (req, reply) => {
     // Once this branch is connected to HQ the rate is set at HQ and comes down by itself (docs/12 §15); a second source would fight it.
-    if (db.prepare('SELECT 1 FROM hq_link WHERE id = 1').get())
+    if (await db.one('SELECT 1 AS x FROM hq_link WHERE id = 1'))
       throw new AppError(
         409,
         'HQ_OWNS_RATES',
         'This branch is connected to HQ: the exchange rate is set at HQ and arrives here by itself.',
       );
     const b = parse(createBody, req.body);
-    const before = currentRate(db);
+    const before = await currentRateQ(db);
     const effectiveFrom = b.effectiveFrom ? new Date(b.effectiveFrom).toISOString() : new Date().toISOString();
-    const id = inWriteTransaction(db, () => {
-      const newId = Number(
-        db
-          .prepare('INSERT INTO exchange_rates (rate_lbp_per_usd, effective_from, created_by) VALUES (?, ?, ?)')
-          .run(b.rateLbpPerUsd, effectiveFrom, req.auth.id).lastInsertRowid,
-      );
-      writeAudit(db, {
+    const id = await db.tx(async (tx) => {
+      const newId = (await tx.one<{ id: number }>(
+        'INSERT INTO exchange_rates (rate_lbp_per_usd, effective_from, created_by) VALUES (?, ?, ?) RETURNING id',
+        [b.rateLbpPerUsd, effectiveFrom, req.auth.id],
+      ))!.id;
+      await writeAuditQ(tx, {
         userId: req.auth.id,
         action: 'exchange-rate.create',
         entity: 'exchange-rate',
@@ -66,6 +63,6 @@ export default async function rateRoutes(app: FastifyInstance) {
       });
       return newId;
     });
-    return reply.status(201).send(json(db.prepare('SELECT * FROM exchange_rates WHERE id = ?').get(id) as Row));
+    return reply.status(201).send(json((await db.one<Row>('SELECT * FROM exchange_rates WHERE id = ?', [id]))!));
   });
 }

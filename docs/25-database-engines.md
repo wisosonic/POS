@@ -42,6 +42,17 @@ Each stage leaves everything working and is reported before the next starts.
 4. **MySQL and MariaDB schema,** the same way.
 5. **The online shop, the till's own server and the stress lab** (small schemas), the data move tool (`db:move`: copy a database from one engine to another and re-check every invariant), backups per engine, the installation manuals, the first-run screen.
 
-## 4. Where it stands
+## 4. Where it stands (2026-12-05)
 
-See the Progress section of `PLAN-MULTI-BRANCH.md` (the newest 2026-12-05 line).
+**Stage 1 built** (settings, drivers, test servers, conformance test). **Stage 2 built:** the branch server's business code runs through the adapter (`app.database`): the catalog, users, sign-in and sessions, settings, audit, reports and the backup routes joined the modules that were already converted, and `eslint.config.js` now forbids the raw SQLite handle in all of them. Also built: `Queryable.script()` (several statements, for the migrations), `migrateDatabase` / `migrationsDirFor` (the migration runner through the adapter; SQLite's files stay in `migrations/`, the other engines' go in `migrations/postgres/` and `migrations/mysql/`), `seedReferenceQ` and an adapter-based `create-admin`, and `Config.db` (the settings are read and validated at start; a program on another engine says "not yet" and stops). The old synchronous helpers nobody used any more are gone.
+
+**What still ties the program to SQLite** (the list stage 3 works through; each marked `SQLITE-ONLY` in the code where it is in `src/`):
+
+- `src/index.ts` and `app.ts` still open the SQLite file (`openDatabase`) and keep `app.db`, the raw handle, for the backup/restore code and the reports worker.
+- **Product search** uses the FTS5 trigram index (`products_fts`): needs an engine-neutral search (a `LIKE` on a lower-cased name, or `pg_trgm` / a MySQL FULLTEXT index behind one function).
+- **Reports** round a cost with `CAST(ROUND(x / 1000.0) AS INTEGER)` (the branch server's and HQ's `reports/queries.ts`): PostgreSQL and MySQL spell the cast differently; it needs a portable integer rounding that gives the same figures.
+- `modules/sync/restore.ts` (`PRAGMA foreign_key_check`, `CAST(... AS INTEGER)`), `terminals/activity.ts` (`GROUP_CONCAT`), the sync capture triggers and outbox, the 186 append-only triggers and every migration: all SQLite SQL today.
+- **Backups, restore, the pre-upgrade copy** use SQLite's online backup and `VACUUM INTO`.
+- The legacy tools (`etl/`, `cli/rehearse.ts`, `cli/preflight.ts`, `cli/e2e-server.ts`, `backup/adopt.ts`, the synchronous `seedReference`/`seedTestData` and `migrate`) stay on SQLite on purpose: they work on throwaway files or on a legacy dump (a customer on another engine uses `db:move` after an import, stage 5).
+- HQ (`cloud-hq`) has 2 files left on the raw handle (its backup code) and the same CAST in its reports; the online shop was already on the adapter.
+- A portability trap for stage 3: inserting a row with an explicit id (the Walk-In customer, restored rows) does not advance a PostgreSQL identity sequence, so the sequence must be reset after such inserts.

@@ -1,5 +1,4 @@
 import type { Param, Queryable } from '../../db/adapter';
-import type { Db } from '../../db/open';
 
 const INSERT_AUDIT = 'INSERT INTO audit_log (user_id, action, entity, entity_id, before_json, after_json) VALUES (?, ?, ?, ?, ?, ?)';
 
@@ -27,11 +26,3 @@ export type AuditEntry = {
   before?: unknown;
   after?: unknown;
 };
-
-/**
- * Append a row to the audit log. Call it inside the same write transaction as the change it describes,
- * so the change and its audit row commit together. Never pass secrets (passwords, PINs, tokens).
- */
-export function writeAudit(db: Db, e: AuditEntry): void {
-  db.prepare(INSERT_AUDIT).run(...auditParams(e));
-}

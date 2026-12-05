@@ -4,10 +4,9 @@ import { z } from 'zod';
 import { E } from '../../errors';
 import { hashPassword } from '../../auth/password';
 import { revokeAllRefreshTokens } from '../../auth/sessions';
-import { inWriteTransaction } from '../../db/open';
 import { parse } from '../../util/validate';
-import { writeAudit } from '../audit/service';
-import { hqOwnsCatalog } from '../catalog/hqOwned';
+import { writeAuditQ } from '../audit/service';
+import type { Param, Queryable } from '../../db/adapter';
 
 const role = z.enum(['cashier', 'manager', 'admin']);
 const username = z
@@ -87,41 +86,49 @@ const lastAdmin = () => E.unprocessable('LAST_ADMIN', 'There must always be at l
 const COLUMNS = 'id, username, name, role, active, must_reset_password, phone, email, pin_hash, created_at, hq_id';
 
 export default async function userRoutes(app: FastifyInstance) {
-  const db = app.db;
+  const db = app.database;
+  // Connected to HQ? (same question as catalog/hqOwned, asked through the adapter)
+  const hqOwnsCatalog = async (q: Queryable) => !!(await q.one('SELECT 1 FROM hq_link WHERE id = 1'));
   const admin = { preHandler: app.requireRole('admin') };
 
   app.get('/users', admin, async () => ({
-    data: (db.prepare(`SELECT ${COLUMNS} FROM users WHERE deleted_at IS NULL ORDER BY username`).all() as Row[]).map(toJson),
+    data: (await db.all<Row>(`SELECT ${COLUMNS} FROM users WHERE deleted_at IS NULL ORDER BY username`)).map(toJson),
   }));
 
-  const otherActiveAdmins = (id: number) =>
-    (
-      db.prepare(`SELECT count(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND deleted_at IS NULL AND id <> ?`).get(id) as {
-        n: number;
-      }
-    ).n;
+  const otherActiveAdmins = async (id: number) =>
+    Number(
+      (
+        await db.one<{ n: number | string }>(
+          `SELECT count(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND deleted_at IS NULL AND id <> ?`,
+          [id],
+        )
+      )?.n ?? 0,
+    );
 
   // Cashiers pick their name on the PIN screen. Names only, no secrets.
   app.get('/users/pin-list', { preHandler: app.authenticate }, async () => ({
-    data: db.prepare(`SELECT id, name FROM users WHERE active = 1 AND role = 'cashier' AND pin_hash IS NOT NULL ORDER BY name`).all(),
+    data: await db.all(`SELECT id, name FROM users WHERE active = 1 AND role = 'cashier' AND pin_hash IS NOT NULL ORDER BY name`),
   }));
 
   app.post('/users', admin, async (req, reply) => {
     const b = parse(createBody, req.body);
     if (b.pin && b.role !== 'cashier') throw pinCashierOnly();
-    if (b.role !== 'cashier' && hqOwnsCatalog(db)) throw hqOwnsManagers();
-    if (db.prepare('SELECT 1 FROM users WHERE username = ?').get(b.username))
+    if (b.role !== 'cashier' && (await hqOwnsCatalog(db))) throw hqOwnsManagers();
+    if (await db.one('SELECT 1 FROM users WHERE username = ?', [b.username]))
       throw E.conflict('USERNAME_TAKEN', 'That username is already in use');
     const passwordHash = await hashPassword(b.password);
     const pinHash = b.pin ? await hashPassword(b.pin) : null;
 
-    const id = inWriteTransaction(db, () => {
+    const id = await db.tx(async (tx) => {
       const newId = Number(
-        db
-          .prepare('INSERT INTO users (username, name, role, password_hash, pin_hash, phone, email) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(b.username, b.name, b.role, passwordHash, pinHash, b.phone ?? null, b.email ?? null).lastInsertRowid,
+        (
+          await tx.one<{ id: number | string }>(
+            'INSERT INTO users (username, name, role, password_hash, pin_hash, phone, email) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
+            [b.username, b.name, b.role, passwordHash, pinHash, b.phone ?? null, b.email ?? null],
+          )
+        )?.id,
       );
-      writeAudit(db, {
+      await writeAuditQ(tx, {
         userId: req.auth.id,
         action: 'user.create',
         entity: 'user',
@@ -130,16 +137,16 @@ export default async function userRoutes(app: FastifyInstance) {
       });
       return newId;
     });
-    return reply.status(201).send(toJson(db.prepare(`SELECT ${COLUMNS} FROM users WHERE id = ?`).get(id) as Row));
+    return reply.status(201).send(toJson((await db.one<Row>(`SELECT ${COLUMNS} FROM users WHERE id = ?`, [id])) as Row));
   });
 
   app.patch('/users/:id', admin, async (req) => {
     const id = Number((req.params as { id: string }).id);
     const b = parse(patchBody, req.body);
-    const before = db.prepare(`SELECT ${COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`).get(id) as Row | undefined;
+    const before = await db.one<Row>(`SELECT ${COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`, [id]);
     if (!before) throw E.notFound('User');
     if (before.hq_id !== null) throw hqOwnsAccount();
-    if (b.role !== undefined && b.role !== 'cashier' && before.role === 'cashier' && hqOwnsCatalog(db)) throw hqOwnsManagers();
+    if (b.role !== undefined && b.role !== 'cashier' && before.role === 'cashier' && (await hqOwnsCatalog(db))) throw hqOwnsManagers();
 
     // Safety rail: an admin cannot deactivate or demote their own account. Only admins can edit users, so this also
     // guarantees the shop always keeps at least one active admin.
@@ -148,7 +155,7 @@ export default async function userRoutes(app: FastifyInstance) {
     if (losesAdmin && id === req.auth.id) {
       throw E.unprocessable('CANNOT_DEMOTE_SELF', 'You cannot deactivate or demote your own account');
     }
-    if (losesAdmin && otherActiveAdmins(id) === 0) throw lastAdmin();
+    if (losesAdmin && (await otherActiveAdmins(id)) === 0) throw lastAdmin();
 
     const roleAfter = b.role ?? before.role;
     if (b.pin && roleAfter !== 'cashier') throw pinCashierOnly();
@@ -158,7 +165,7 @@ export default async function userRoutes(app: FastifyInstance) {
     const passwordHash = b.password ? await hashPassword(b.password) : undefined;
     const pinHash = b.pin ? await hashPassword(b.pin) : undefined;
 
-    inWriteTransaction(db, () => {
+    await db.tx(async (tx) => {
       const sets: string[] = [];
       const vals: unknown[] = [];
       const set = (col: string, v: unknown) => (sets.push(`${col} = ?`), vals.push(v));
@@ -171,12 +178,12 @@ export default async function userRoutes(app: FastifyInstance) {
       if (passwordHash) set('password_hash', passwordHash);
       if (dropPin) set('pin_hash', null);
       else if (pinHash) set('pin_hash', pinHash);
-      if (sets.length) db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
+      if (sets.length) await tx.run(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`, [...vals, id] as Param[]);
 
       // A changed password or a deactivation ends every existing session of that user.
-      if (passwordHash || b.active === false) revokeAllRefreshTokens(db, id);
+      if (passwordHash || b.active === false) await revokeAllRefreshTokens(tx, id);
 
-      writeAudit(db, {
+      await writeAuditQ(tx, {
         userId: req.auth.id,
         action: 'user.update',
         entity: 'user',
@@ -191,30 +198,30 @@ export default async function userRoutes(app: FastifyInstance) {
         },
       });
     });
-    return toJson(db.prepare(`SELECT ${COLUMNS} FROM users WHERE id = ?`).get(id) as Row);
+    return toJson((await db.one<Row>(`SELECT ${COLUMNS} FROM users WHERE id = ?`, [id])) as Row);
   });
 
   // "Deleting" a person hides them and ends their access; the row stays because sales, returns, approvals and the audit log point
   // at it (history is never rewritten). Their username is freed so it can be used again. Never the last admin, never yourself.
   app.delete('/users/:id', admin, async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
-    const before = db.prepare(`SELECT ${COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`).get(id) as Row | undefined;
+    const before = await db.one<Row>(`SELECT ${COLUMNS} FROM users WHERE id = ? AND deleted_at IS NULL`, [id]);
     if (!before) throw E.notFound('User');
     if (before.hq_id !== null) throw hqOwnsAccount();
     if (id === req.auth.id) throw E.unprocessable('CANNOT_DELETE_SELF', 'You cannot delete your own account');
-    if (before.role === 'admin' && before.active === 1 && otherActiveAdmins(id) === 0) throw lastAdmin();
+    if (before.role === 'admin' && before.active === 1 && (await otherActiveAdmins(id)) === 0) throw lastAdmin();
 
     // The password is replaced by one nobody knows, so nothing can ever sign in as this row.
     const unusable = await hashPassword(randomBytes(32).toString('hex'));
-    inWriteTransaction(db, () => {
-      db.prepare(`UPDATE users SET deleted_at = ?, active = 0, pin_hash = NULL, password_hash = ?, username = ? WHERE id = ?`).run(
+    await db.tx(async (tx) => {
+      await tx.run(`UPDATE users SET deleted_at = ?, active = 0, pin_hash = NULL, password_hash = ?, username = ? WHERE id = ?`, [
         new Date().toISOString(),
         unusable,
         `${before.username}~deleted${id}`,
         id,
-      );
-      revokeAllRefreshTokens(db, id);
-      writeAudit(db, {
+      ]);
+      await revokeAllRefreshTokens(tx, id);
+      await writeAuditQ(tx, {
         userId: req.auth.id,
         action: 'user.delete',
         entity: 'user',

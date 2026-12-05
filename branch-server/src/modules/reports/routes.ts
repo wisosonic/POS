@@ -23,23 +23,21 @@ const productsQuery = range.extend({
 const resolve = (q: z.infer<typeof range>) => ({ from: q.from ?? shopDayStart().toISOString(), to: q.to ?? new Date().toISOString() });
 
 export default async function reportRoutes(app: FastifyInstance) {
-  const db = app.db;
+  const db = app.database;
   const manager = { preHandler: app.requireRole('manager') };
 
   // Live dashboard: today so far, with returns taken off, the hours of the day, the best sellers, and what is owed either way.
   app.get('/reports/dashboard', manager, async () => {
     const since = shopDayStart().toISOString();
     const now = new Date().toISOString();
-    const sales = salesIn(db, { from: since, to: now });
-    const returns = returnsIn(db, { from: since, to: now });
+    const sales = await salesIn(db, { from: since, to: now });
+    const returns = await returnsIn(db, { from: since, to: now });
     const t = totalsOf(sales, returns);
-    const open = db.prepare(`SELECT count(*) AS n FROM register_sessions WHERE status = 'open'`).get() as { n: number };
+    const open = (await db.one<{ n: number }>(`SELECT count(*) AS n FROM register_sessions WHERE status = 'open'`))!;
     const owedToSuppliers = { USD: 0, LBP: 0 };
-    for (const r of db
-      .prepare(
-        `SELECT currency, SUM(total_minor - paid_minor) AS owed FROM purchases WHERE status <> 'draft' AND paid_minor < total_minor GROUP BY currency`,
-      )
-      .all() as { currency: 'USD' | 'LBP'; owed: number }[])
+    for (const r of await db.all<{ currency: 'USD' | 'LBP'; owed: number }>(
+      `SELECT currency, SUM(total_minor - paid_minor) AS owed FROM purchases WHERE status <> 'draft' AND paid_minor < total_minor GROUP BY currency`,
+    ))
       owedToSuppliers[r.currency] = r.owed;
 
     return {
@@ -61,10 +59,10 @@ export default async function reportRoutes(app: FastifyInstance) {
         averageBasketLbp: t.count ? Math.round(t.grossLbp / t.count) : 0,
       },
       hourly: hourly(sales),
-      topItems: topItems(db, since),
-      owedByCustomersLbp: (db.prepare('SELECT COALESCE(SUM(balance_lbp), 0) AS owed FROM customers').get() as { owed: number }).owed,
+      topItems: await topItems(db, since),
+      owedByCustomersLbp: (await db.one<{ owed: number }>('SELECT COALESCE(SUM(balance_lbp), 0) AS owed FROM customers'))!.owed,
       owedToSuppliers,
-      lowStockCount: (await lowStock(app.database)).length,
+      lowStockCount: (await lowStock(db)).length,
       openRegisters: open.n,
     };
   });

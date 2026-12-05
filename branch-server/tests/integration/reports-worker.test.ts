@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { createSqliteDatabase } from '../../src/db/drivers/sqlite';
 import { openDatabase, type Db } from '../../src/db/open';
 import { salesReport, productsReport } from '../../src/modules/reports/compute';
 import { ReportRunner } from '../../src/modules/reports/runner';
@@ -16,6 +17,7 @@ const ALL = { from: '2000-01-01T00:00:00.000Z', to: '2100-01-01T00:00:00.000Z' }
 let c: TestCtx;
 let manager: string;
 let ro: Db;
+let roq: ReturnType<typeof createSqliteDatabase>;
 
 /** Years of sales, written straight into the database file (this test is the only writer of it). */
 function bulkSales(path: string) {
@@ -47,6 +49,7 @@ beforeAll(async () => {
   manager = await c.login('manager');
   bulkSales(c.databasePath);
   ro = openDatabase(c.databasePath, { readonly: true });
+  roq = createSqliteDatabase(ro);
 }, 300_000); // starting the worker (it loads TypeScript) takes about 2 minutes on this PC: leave room for a busy machine
 afterAll(async () => {
   ro.close();
@@ -58,17 +61,17 @@ describe('reports in a worker (US-28)', () => {
     const q = `from=${ALL.from}&to=${ALL.to}`;
     for (const groupBy of ['day', 'cashier', 'category'] as const) {
       const viaWorker = (await c.http.get(`${api}/reports/sales?${q}&groupBy=${groupBy}`).set(auth(manager))).body;
-      expect(JSON.parse(JSON.stringify(salesReport(ro, { ...ALL, groupBy }))), groupBy).toEqual(viaWorker);
+      expect(JSON.parse(JSON.stringify(await salesReport(roq, { ...ALL, groupBy }))), groupBy).toEqual(viaWorker);
     }
     const products = (await c.http.get(`${api}/reports/products?${q}&sort=revenue&limit=3`).set(auth(manager))).body;
-    expect(JSON.parse(JSON.stringify(productsReport(ro, { ...ALL, sort: 'revenue', order: 'desc', limit: 3 })))).toEqual(products);
+    expect(JSON.parse(JSON.stringify(await productsReport(roq, { ...ALL, sort: 'revenue', order: 'desc', limit: 3 })))).toEqual(products);
     expect(products.data.length).toBe(3);
   }, 60_000);
 
   it('a long report does not hold up the server: its thread keeps running while the worker reads', async () => {
     // How long the same report takes on the server's own thread: that is how long every till would wait without the worker.
     const t0 = performance.now();
-    salesReport(ro, { ...ALL, groupBy: 'day' });
+    await salesReport(roq, { ...ALL, groupBy: 'day' });
     const inlineMs = performance.now() - t0;
     expect(inlineMs).toBeGreaterThan(150); // a heavy report, or this test proves nothing
 
@@ -92,21 +95,21 @@ describe('reports in a worker (US-28)', () => {
   });
 
   it('a report that overruns its time is given up on, with a clear answer, and the next one works', async () => {
-    const impatient = new ReportRunner({ databasePath: c.databasePath, db: ro, worker: true, execArgv: TSX, timeoutMs: 1 });
+    const impatient = new ReportRunner({ databasePath: c.databasePath, database: roq, worker: true, execArgv: TSX, timeoutMs: 1 });
     await expect(impatient.run({ kind: 'sales', params: { ...ALL, groupBy: 'day' } })).rejects.toMatchObject({
       code: 'REPORT_TIMEOUT',
       status: 503,
     });
     await impatient.close();
 
-    const patient = new ReportRunner({ databasePath: c.databasePath, db: ro, worker: true, execArgv: TSX });
+    const patient = new ReportRunner({ databasePath: c.databasePath, database: roq, worker: true, execArgv: TSX });
     const ok = await patient.run<{ totals: { count: number } }>({ kind: 'sales', params: { ...ALL, groupBy: 'day' } });
     expect(ok.totals.count).toBeGreaterThanOrEqual(SALES);
     await patient.close();
   }, 60_000);
 
   it('if the worker dies with a report waiting, that report is told at once, and the next report starts a fresh worker', async () => {
-    const runner = new ReportRunner({ databasePath: c.databasePath, db: ro, worker: true, execArgv: TSX });
+    const runner = new ReportRunner({ databasePath: c.databasePath, database: roq, worker: true, execArgv: TSX });
     const first = runner.run({ kind: 'sales', params: { ...ALL, groupBy: 'day' } });
     await new Promise((r) => setTimeout(r, 50));
     (runner as unknown as { worker: { terminate: () => Promise<number> } }).worker.terminate(); // killed from outside
@@ -118,7 +121,7 @@ describe('reports in a worker (US-28)', () => {
   }, 60_000);
 
   it('a closed runner refuses new reports instead of starting a worker that nobody will stop', async () => {
-    const runner = new ReportRunner({ databasePath: c.databasePath, db: ro, worker: true, execArgv: TSX });
+    const runner = new ReportRunner({ databasePath: c.databasePath, database: roq, worker: true, execArgv: TSX });
     await runner.close();
     await expect(runner.run({ kind: 'sales', params: { ...ALL, groupBy: 'day' } })).rejects.toMatchObject({ code: 'REPORTS_UNAVAILABLE' });
   });
@@ -126,10 +129,10 @@ describe('reports in a worker (US-28)', () => {
 
 describe('inline mode', () => {
   it('runs the same code on the server’s own connection when the worker is switched off', async () => {
-    const inline = new ReportRunner({ databasePath: c.databasePath, db: ro, worker: false });
+    const inline = new ReportRunner({ databasePath: c.databasePath, database: roq, worker: false });
     expect(inline.usesWorker).toBe(false);
     const a = await inline.run({ kind: 'sales', params: { ...ALL, groupBy: 'category' } });
-    expect(JSON.parse(JSON.stringify(a))).toEqual(JSON.parse(JSON.stringify(salesReport(ro, { ...ALL, groupBy: 'category' }))));
+    expect(JSON.parse(JSON.stringify(a))).toEqual(JSON.parse(JSON.stringify(await salesReport(roq, { ...ALL, groupBy: 'category' }))));
     await inline.close();
   }, 60_000);
 });

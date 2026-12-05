@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Database, Engine } from './adapter';
 import { openDatabase, type Db } from './open';
 
 /** The database holds migrations this software does not have: it was made by a NEWER version. Starting would run old code on a new schema. */
@@ -85,4 +86,58 @@ export function migrateFrom(migrationsDir: string, target: string | Db, options:
   } finally {
     if (owned) db.close();
   }
+}
+
+export type MigrateDatabaseOptions = {
+  /**
+   * Called before the FIRST pending migration of a database that already has some (nothing is migrated if it throws): make the
+   * copy that lets a bad upgrade be undone. SQLite writes a file (`VACUUM INTO`); the server engines rely on the database's own backup.
+   */
+  beforeUpgrade?: (lastApplied: string) => Promise<void>;
+  now?: Date;
+};
+
+/**
+ * The migrations folder for an engine: SQLite's files are the folder itself (the original ones); PostgreSQL's and MySQL's live in the
+ * sub-folders `postgres/` and `mysql/` with the same numbers and names (docs/25 §2), so a test can compare what they build.
+ */
+export function migrationsDirFor(baseDir: string, engine: Engine): string {
+  if (engine === 'sqlite') return baseDir;
+  const dir = join(baseDir, engine);
+  if (!existsSync(dir))
+    throw new Error(`There are no ${engine} migrations in ${baseDir}: this program cannot run on ${engine} yet (docs/25-database-engines.md §3).`);
+  return dir;
+}
+
+/**
+ * `migrateFrom` for any engine, through the adapter: apply the pending `NNNN_name.sql` files of `dir` in order, each with its record in
+ * `schema_migrations`. Same rules: safe to repeat, and a database made by NEWER software is refused (`DatabaseNewerError`) before anything changes.
+ * Each migration is one transaction where the engine can roll DDL back (SQLite, PostgreSQL); MySQL commits DDL as it goes.
+ */
+export async function migrateDatabase(db: Database, dir: string, options: MigrateDatabaseOptions = {}): Promise<string[]> {
+  await db.script(
+    'CREATE TABLE IF NOT EXISTS schema_migrations (name VARCHAR(255) NOT NULL PRIMARY KEY, applied_at VARCHAR(40) NOT NULL)',
+  );
+  const done = new Set((await db.all<{ name: string }>('SELECT name FROM schema_migrations')).map((r) => r.name));
+  const files = readdirSync(dir)
+    .filter((f) => /^\d{4}_.+\.sql$/.test(f))
+    .sort();
+
+  const known = new Set(files);
+  const unknown = [...done].filter((n) => !known.has(n)).sort();
+  if (unknown.length) throw new DatabaseNewerError(unknown);
+
+  const pending = files.filter((f) => !done.has(f));
+  if (pending.length && done.size > 0 && options.beforeUpgrade) await options.beforeUpgrade([...done].sort().pop()!);
+
+  const applied: string[] = [];
+  for (const file of pending) {
+    const sql = readFileSync(join(dir, file), 'utf8');
+    await db.tx(async (tx) => {
+      await tx.script(sql);
+      await tx.run('INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)', [file, (options.now ?? new Date()).toISOString()]);
+    });
+    applied.push(file);
+  }
+  return applied;
 }

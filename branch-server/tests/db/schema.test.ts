@@ -6,7 +6,6 @@ import { openDatabase, inWriteTransaction, type Db } from '../../src/db/open';
 import { migrate } from '../../src/db/migrate';
 import { seedReference } from '../../src/db/seed';
 import { seedTestData, type Seed } from '../../src/db/seed-test';
-import { nextRef } from '../../src/db/counters';
 
 let dir: string;
 let file: string;
@@ -25,6 +24,14 @@ afterEach(() => {
 
 const one = <T = Record<string, unknown>>(sql: string, ...params: unknown[]) => db.prepare(sql).get(...params) as T | undefined;
 const all = <T = Record<string, unknown>>(sql: string, ...params: unknown[]) => db.prepare(sql).all(...params) as T[];
+
+/** The next number of a counter, taken synchronously on the raw handle (this file tests the schema itself, below the adapter). */
+function nextRef(handle: Db, name: string): number {
+  const row = handle.prepare('UPDATE counters SET value = value + 1 WHERE name = ? RETURNING value').get(name) as
+    { value: number } | undefined;
+  if (!row) throw new Error(`Unknown counter "${name}". Was the reference data seeded?`);
+  return row.value;
+}
 
 /** Insert a minimal open session + sale scaffolding and return ids. */
 function scaffold() {

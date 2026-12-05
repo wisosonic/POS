@@ -241,7 +241,7 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
   app.decorate('events', events);
   app.decorate('versions', new TopicVersions(events)); // what `GET /ping` reports (docs/14)
   app.decorate('tillWatch', new TillWatch()); // when each till last answered (docs/21)
-  const reports = new ReportRunner({ databasePath: options.databasePath, db, ...options.reports });
+  const reports = new ReportRunner({ databasePath: options.databasePath, database: app.database, ...options.reports });
   app.decorate('reports', reports);
   const sync = new SyncAgent({
     db: app.database,

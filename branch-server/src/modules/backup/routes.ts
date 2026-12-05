@@ -5,12 +5,12 @@ import { z } from 'zod';
 import { BACKUP_NAME, BackupError, verifyBackupFile } from '../../backup/backup';
 import { requestRestore } from '../../backup/pending';
 import { AppError, E } from '../../errors';
-import { writeAudit } from '../audit/service';
+import { writeAuditQ } from '../audit/service';
 
 const restoreBody = z.object({ file: z.string().regex(BACKUP_NAME), confirm: z.literal(true) });
 
 export default async function backupRoutes(app: FastifyInstance) {
-  const db = app.db;
+  const db = app.database;
   const admin = { preHandler: app.requireRole('admin') };
 
   // Small and for managers: is there a recent backup? The header shows a warning when not.
@@ -25,7 +25,7 @@ export default async function backupRoutes(app: FastifyInstance) {
   app.post('/backups', admin, async (req, reply) => {
     try {
       const r = await app.backups.run('manual');
-      writeAudit(db, {
+      await writeAuditQ(db, {
         userId: req.auth.id,
         action: 'backup.run',
         entity: 'backup',
@@ -53,7 +53,7 @@ export default async function backupRoutes(app: FastifyInstance) {
     const target = files.find((f) => f.file === file);
     if (!target) throw E.notFound('Backup');
     await rm(join(dir, file), { force: true });
-    writeAudit(db, {
+    await writeAuditQ(db, {
       userId: req.auth.id,
       action: 'backup.delete',
       entity: 'backup',
@@ -88,7 +88,7 @@ export default async function backupRoutes(app: FastifyInstance) {
       );
     }
     requestRestore(app.dbPath, from);
-    writeAudit(db, {
+    await writeAuditQ(db, {
       userId: req.auth.id,
       action: 'backup.restore',
       entity: 'backup',
