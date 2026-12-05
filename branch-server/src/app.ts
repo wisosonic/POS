@@ -189,6 +189,22 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     }
   });
 
+  // A record id in an address is a whole number: anything else is no record (404), and a NUL character in an address or query is
+  // not text anyone typed (400). Both would otherwise reach the database (PostgreSQL refuses a NaN or a NUL as a parameter: a 500).
+  app.addHook('preValidation', async (req, reply) => {
+    const bad = (status: number, code: string, detail: string) =>
+      reply
+        .status(status)
+        .type('application/problem+json')
+        .send(problem(status, code, detail));
+    // (The pictures route answers 404 for any name it did not make and never reaches the database, so it keeps its own answer.)
+    if (req.url.includes('%00') && !req.url.startsWith('/uploads/'))
+      return bad(400, 'VALIDATION', 'The request holds a character that is not allowed');
+    const params = (req.params ?? {}) as Record<string, unknown>;
+    for (const key of ['id', 'productId', 'ref'])
+      if (typeof params[key] === 'string' && !/^\d{1,15}$/.test(params[key] as string)) return bad(404, 'NOT_FOUND', 'Not found');
+  });
+
   // The API serves private data: never cache it. Nothing may be sniffed into another content type, framed by another
   // page, or loaded from anywhere but this server. (The web app's own files set their own caching below.)
   app.addHook('onSend', async (req, reply) => {

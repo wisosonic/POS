@@ -1,7 +1,7 @@
-import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCtx, type TestCtx } from '../helpers/app';
+import { isConstraintViolation } from '@pos/core/adapter';
 
 // US-14c (docs/QUESTIONS.md #8, option C): a cancelled sale, or a sale that has had items taken back, can be deleted for good.
 // Everything it did is taken back out in one transaction; a cashier needs a manager's approval; the audit log keeps the trace.
@@ -14,18 +14,11 @@ const auth = (t: string) => ({ Authorization: `Bearer ${t}` });
 const towel = () => c.seed.products.towel.id;
 const choc = () => c.seed.products.choc.id;
 
-const read = <T>(sql: string, ...params: unknown[]): T => {
-  const db = new Database(c.databasePath, { readonly: true });
-  try {
-    return db.prepare(sql).get(...params) as T;
-  } finally {
-    db.close();
-  }
-};
-const level = (productId: number) =>
-  read<{ n: number }>('SELECT COALESCE(SUM(qty_milli), 0) AS n FROM stock_levels WHERE product_id = ?', productId).n;
-const ledger = (productId: number) =>
-  read<{ n: number }>('SELECT COALESCE(SUM(qty_milli_delta), 0) AS n FROM stock_movements WHERE product_id = ?', productId).n;
+const read = async <T>(sql: string, ...params: unknown[]): Promise<T> => (await c.db.one<T>(sql, params as never[]))!;
+const level = async (productId: number) =>
+  (await read<{ n: number }>('SELECT COALESCE(SUM(qty_milli), 0) AS n FROM stock_levels WHERE product_id = ?', productId)).n;
+const ledger = async (productId: number) =>
+  (await read<{ n: number }>('SELECT COALESCE(SUM(qty_milli_delta), 0) AS n FROM stock_movements WHERE product_id = ?', productId)).n;
 const expected = (sessionId: number, method = 'cash', currency = 'LBP') =>
   read<{ expected: number; variance: number | null }>(
     'SELECT expected, variance FROM register_balances WHERE session_id = ? AND method = ? AND currency = ?',
@@ -33,18 +26,25 @@ const expected = (sessionId: number, method = 'cash', currency = 'LBP') =>
     method,
     currency,
   );
-const owed = (customerId: number) => read<{ n: number }>('SELECT balance_lbp AS n FROM customers WHERE id = ?', customerId).n;
-const openRest = (customerId: number) =>
-  read<{ n: number }>(`SELECT COALESCE(SUM(rest_lbp), 0) AS n FROM sales WHERE customer_id = ? AND status <> 'void'`, customerId).n;
-const rowsOfSale = (saleId: number) =>
-  read<{ n: number }>(
-    `SELECT (SELECT COUNT(*) FROM sales WHERE id = @s) + (SELECT COUNT(*) FROM sale_items WHERE sale_id = @s)
-          + (SELECT COUNT(*) FROM payments WHERE sale_id = @s) + (SELECT COUNT(*) FROM returns WHERE sale_id = @s)
-          + (SELECT COUNT(*) FROM stock_movements WHERE (ref_type IN ('sale','void') AND ref_id = @s)
-               OR (ref_type = 'return' AND ref_id IN (SELECT id FROM returns WHERE sale_id = @s))) AS n`,
-    { s: saleId },
+const owed = async (customerId: number) => (await read<{ n: number }>('SELECT balance_lbp AS n FROM customers WHERE id = ?', customerId)).n;
+const openRest = async (customerId: number) =>
+  (await read<{ n: number }>(`SELECT COALESCE(SUM(rest_lbp), 0) AS n FROM sales WHERE customer_id = ? AND status <> 'void'`, customerId)).n;
+const rowsOfSale = async (saleId: number) =>
+  (
+    await read<{ n: number }>(
+      `SELECT (SELECT COUNT(*) FROM sales WHERE id = ?) + (SELECT COUNT(*) FROM sale_items WHERE sale_id = ?)
+          + (SELECT COUNT(*) FROM payments WHERE sale_id = ?) + (SELECT COUNT(*) FROM returns WHERE sale_id = ?)
+          + (SELECT COUNT(*) FROM stock_movements WHERE (ref_type IN ('sale','void') AND ref_id = ?)
+               OR (ref_type = 'return' AND ref_id IN (SELECT id FROM returns WHERE sale_id = ?))) AS n`,
+      saleId,
+      saleId,
+      saleId,
+      saleId,
+      saleId,
+      saleId,
+    )
   ).n;
-const unlockRows = () => read<{ n: number }>('SELECT COUNT(*) AS n FROM sale_delete_unlock').n;
+const unlockRows = async () => (await read<{ n: number }>('SELECT COUNT(*) AS n FROM sale_delete_unlock')).n;
 
 const sell = async (token: string, items: { productId: number; qty: string; unitPriceLbp: number }[], paid: number, customerId = 1) => {
   const res = await c.http
@@ -95,21 +95,21 @@ afterAll(() => c.close());
 
 describe('deleting a cancelled sale', () => {
   it('removes the sale and everything under it, changes no figure, and leaves a record in the audit log', async () => {
-    const stockBefore = [level(towel()), ledger(towel())];
-    const cashBefore = expected(session);
+    const stockBefore = [await level(towel()), await ledger(towel())];
+    const cashBefore = await expected(session);
     const s = await sell(cashier, [{ productId: towel(), qty: '2', unitPriceLbp: 75000 }], 150000);
     expect((await voidIt(s.id)).status).toBe(200);
-    expect(rowsOfSale(s.id)).toBeGreaterThan(0);
+    expect(await rowsOfSale(s.id)).toBeGreaterThan(0);
 
     const res = await del(s.id);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: s.id, ref: s.ref, deleted: true });
-    expect(rowsOfSale(s.id)).toBe(0); // the sale, its lines, payments and stock movements are all gone
+    expect(await rowsOfSale(s.id)).toBe(0); // the sale, its lines, payments and stock movements are all gone
     expect((await c.http.get(`${api}/sales/${s.id}`).set(auth(manager))).status).toBe(404);
     expect((await c.http.get(`${api}/sales/by-ref/${s.ref}`).set(auth(manager))).status).toBe(404);
-    expect([level(towel()), ledger(towel())]).toEqual(stockBefore); // the sale and its cancellation cancelled each other out
-    expect(expected(session)).toEqual(cashBefore);
-    expect(unlockRows()).toBe(0);
+    expect([await level(towel()), await ledger(towel())]).toEqual(stockBefore); // the sale and its cancellation cancelled each other out
+    expect(await expected(session)).toEqual(cashBefore);
+    expect(await unlockRows()).toBe(0);
 
     const log = await c.http.get(`${api}/audit?entity=sale&entityId=${s.id}&action=sale.delete`).set(auth(admin));
     expect(log.body.data[0].before).toMatchObject({ ref: s.ref, status: 'void', totalLbp: 150000, itemCount: 1 });
@@ -131,32 +131,32 @@ describe('deleting a cancelled sale', () => {
 
 describe('deleting a sale that has had items taken back', () => {
   it('puts the stock, the register and the customer back as if neither the sale nor the return had happened', async () => {
-    const stockBefore = [level(towel()), ledger(towel())];
-    const cashBefore = expected(session);
+    const stockBefore = [await level(towel()), await ledger(towel())];
+    const cashBefore = await expected(session);
     const s = await sell(cashier, [{ productId: towel(), qty: '3', unitPriceLbp: 75000 }], 225000);
     await giveBack(s.id, '1', 75000);
-    expect(level(towel())).toBe(stockBefore[0]! - 2000); // sold 3, one came back
-    expect(expected(session).expected).toBe(cashBefore.expected + 225000 - 75000);
+    expect(await level(towel())).toBe(stockBefore[0]! - 2000); // sold 3, one came back
+    expect((await expected(session)).expected).toBe(cashBefore.expected + 225000 - 75000);
 
     const res = await del(s.id);
     expect(res.status).toBe(200);
-    expect(rowsOfSale(s.id)).toBe(0);
-    expect([level(towel()), ledger(towel())]).toEqual(stockBefore);
-    expect(expected(session)).toEqual(cashBefore); // the takings and the refund are both out of the drawer's figure
-    expect(unlockRows()).toBe(0);
+    expect(await rowsOfSale(s.id)).toBe(0);
+    expect([await level(towel()), await ledger(towel())]).toEqual(stockBefore);
+    expect(await expected(session)).toEqual(cashBefore); // the takings and the refund are both out of the drawer's figure
+    expect(await unlockRows()).toBe(0);
   });
 
   it('takes the customer’s debt off, and the balance still equals what the remaining sales leave owing', async () => {
     const ali = (await c.http.post(`${api}/customers`).set(auth(cashier)).send({ name: 'Debt to delete' })).body.id as number;
-    const before = owed(ali);
+    const before = await owed(ali);
     const s = await sell(cashier, [{ productId: choc(), qty: '2', unitPriceLbp: 50000 }], 0, ali); // all 100,000 on account
     await giveBack(s.id, '1', 0); // 50,000 comes off their balance, nothing is refunded
-    expect(owed(ali)).toBe(before + 50000);
-    expect(owed(ali)).toBe(openRest(ali));
+    expect(await owed(ali)).toBe(before + 50000);
+    expect(await owed(ali)).toBe(await openRest(ali));
 
     expect((await del(s.id)).status).toBe(200);
-    expect(owed(ali)).toBe(before);
-    expect(owed(ali)).toBe(openRest(ali)); // the invariant: balance = what the open sales still owe
+    expect(await owed(ali)).toBe(before);
+    expect(await owed(ali)).toBe(await openRest(ali)); // the invariant: balance = what the open sales still owe
   });
 
   it('changes a register that was already counted: its expected figure and its variance follow', async () => {
@@ -172,14 +172,14 @@ describe('deleting a sale that has had items taken back', () => {
     expect((await c.http.post(`${api}/registers/${cur.body.id}/close`).set(auth(cashier)).send({ countedBalances: counted })).status).toBe(
       200,
     );
-    const closed = expected(cur.body.id);
+    const closed = await expected(cur.body.id);
     expect(closed.variance).toBe(1000);
 
     expect((await del(s.id)).status).toBe(200); // its register is closed: still allowed, by decision
-    const after = expected(cur.body.id);
+    const after = await expected(cur.body.id);
     expect(after.expected).toBe(closed.expected - (150000 - 75000)); // the sale's takings less its refund are gone
     expect(after.variance).toBe(1000 + (150000 - 75000)); // counted - expected: the counted cash did not change
-    expect(unlockRows()).toBe(0);
+    expect(await unlockRows()).toBe(0);
     session = (await c.openRegister(cashier)).id; // later tests sell again
   });
 });
@@ -190,7 +190,7 @@ describe('what cannot be deleted', () => {
     const refused = await del(plain.id);
     expect(refused.status).toBe(422);
     expect(refused.body.code).toBe('SALE_NOT_DELETABLE');
-    expect(rowsOfSale(plain.id)).toBeGreaterThan(0);
+    expect(await rowsOfSale(plain.id)).toBeGreaterThan(0);
 
     const ali = (await c.http.post(`${api}/customers`).set(auth(cashier)).send({ name: 'Paid part later' })).body.id as number;
     const onAccount = await sell(cashier, [{ productId: choc(), qty: '2', unitPriceLbp: 50000 }], 0, ali);
@@ -203,7 +203,7 @@ describe('what cannot be deleted', () => {
     const paid = await del(onAccount.id);
     expect(paid.status).toBe(422);
     expect(paid.body.code).toBe('SALE_HAS_ACCOUNT_PAYMENTS');
-    expect(rowsOfSale(onAccount.id)).toBeGreaterThan(0);
+    expect(await rowsOfSale(onAccount.id)).toBeGreaterThan(0);
   });
 
   it('an unknown sale', async () => {
@@ -216,7 +216,7 @@ describe('what cannot be deleted', () => {
     await voidIt(s.id);
     expect((await del(s.id, manager, { reason: '  ' })).status).toBe(400);
     expect((await c.http.post(`${api}/sales/${s.id}/delete`).set(auth(manager)).send({ reason: 'x' })).status).toBe(400);
-    expect(rowsOfSale(s.id)).toBeGreaterThan(0);
+    expect(await rowsOfSale(s.id)).toBeGreaterThan(0);
   });
 });
 
@@ -231,14 +231,14 @@ describe('a cashier deleting a sale', () => {
     expect(alone.status).toBe(403);
     expect(alone.body.code).toBe('DELETE_NEEDS_APPROVAL');
     expect(alone.body).toMatchObject({ saleId: mine.id, saleRef: mine.ref });
-    expect(rowsOfSale(mine.id)).toBeGreaterThan(0); // nothing was deleted
+    expect(await rowsOfSale(mine.id)).toBeGreaterThan(0); // nothing was deleted
 
     const token = (await approveDelete(mine.id)).body.approvalToken as string;
     expect(token).toBeTruthy();
     expect((await del(other.id, cashier, { reason: 'x', approvalToken: token })).status).toBe(403); // a token is for one sale
     expect((await del(mine.id, cashier, { reason: 'x', approvalToken: 'not-a-token' })).status).toBe(403);
     expect((await del(mine.id, cashier, { reason: 'wrong till', approvalToken: token })).status).toBe(200);
-    expect(rowsOfSale(mine.id)).toBe(0);
+    expect(await rowsOfSale(mine.id)).toBe(0);
     expect((await del(other.id, cashier, { reason: 'x', approvalToken: token })).status).toBe(403); // used up
 
     const log = await c.http.get(`${api}/audit?entity=sale&entityId=${mine.id}&action=sale.delete`).set(auth(admin));
@@ -263,34 +263,41 @@ describe('a cashier deleting a sale', () => {
       .set(auth(cashier))
       .send({ username: 'cashier', password: c.seed.users.cashier.password, scope: 'delete', saleId: theirs.id });
     expect(self.status).toBe(401); // a cashier's own password is not a manager's approval
-    expect(rowsOfSale(theirs.id)).toBeGreaterThan(0);
+    expect(await rowsOfSale(theirs.id)).toBeGreaterThan(0);
   });
 });
 
 describe('the database stays append-only for everything else', () => {
-  it('only the rows of the sale being deleted can go, and only while it is being deleted', () => {
-    const db = new Database(c.databasePath);
+  it('only the rows of the sale being deleted can go, and only while it is being deleted', async () => {
+    const anySale = (await c.db.one<{ id: number }>('SELECT id FROM sales ORDER BY id LIMIT 1'))!.id;
+    const refused = async (sql: string, params: number[] = []) => {
+      const err = await c.db.run(sql, params).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(err, sql).not.toBeNull();
+      expect(isConstraintViolation(err), sql).toBe(true);
+      expect(String((err as Error).message), sql).toMatch(/append-only/);
+    };
+    for (const sql of [
+      'DELETE FROM sales',
+      'DELETE FROM sale_items',
+      'DELETE FROM payments',
+      'DELETE FROM returns',
+      'DELETE FROM return_items',
+      'DELETE FROM stock_movements',
+      'DELETE FROM audit_log',
+    ])
+      await refused(sql);
+    // an unlock for one sale does not open another sale's rows
+    await c.db.run('INSERT INTO sale_delete_unlock (sale_id) VALUES (-1)');
     try {
-      const anySale = (db.prepare('SELECT id FROM sales ORDER BY id LIMIT 1').get() as { id: number }).id;
-      for (const sql of [
-        'DELETE FROM sales',
-        'DELETE FROM sale_items',
-        'DELETE FROM payments',
-        'DELETE FROM returns',
-        'DELETE FROM return_items',
-        'DELETE FROM stock_movements',
-        'DELETE FROM audit_log',
-      ])
-        expect(() => db.prepare(sql).run(), sql).toThrow(/append-only/);
-      // an unlock for one sale does not open another sale's rows
-      db.prepare('INSERT INTO sale_delete_unlock (sale_id) VALUES (-1)').run();
-      expect(() => db.prepare('DELETE FROM sale_items WHERE sale_id = ?').run(anySale)).toThrow(/append-only/);
-      expect(() => db.prepare('DELETE FROM sales WHERE id = ?').run(anySale)).toThrow(/append-only/);
-      expect(() => db.prepare('DELETE FROM audit_log').run()).toThrow(/append-only/); // never
-      db.prepare('DELETE FROM sale_delete_unlock').run();
+      await refused('DELETE FROM sale_items WHERE sale_id = ?', [anySale]);
+      await refused('DELETE FROM sales WHERE id = ?', [anySale]);
+      await refused('DELETE FROM audit_log'); // never
     } finally {
-      db.close();
+      await c.db.run('DELETE FROM sale_delete_unlock');
     }
-    expect(unlockRows()).toBe(0);
+    expect(await unlockRows()).toBe(0);
   });
 });

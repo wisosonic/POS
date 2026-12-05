@@ -313,8 +313,8 @@ describe('US-activity: what needs a look', () => {
 
   it('a receipt that failed to print lately is flagged, with the error, and shows in the feed', async () => {
     await c.app.database.run(
-      `INSERT INTO print_jobs (terminal_id, sale_id, kind, bytes, status, error, created_at) VALUES (?, NULL, 'receipt', x'00', 'failed', 'The printer is out of paper', ?)`,
-      [id2, new Date().toISOString()],
+      `INSERT INTO print_jobs (terminal_id, sale_id, kind, bytes, status, error, created_at) VALUES (?, NULL, 'receipt', ?, 'failed', 'The printer is out of paper', ?)`,
+      [id2, Buffer.from([0]), new Date().toISOString()],
     );
     const b = await mine(id2);
     expect(b.alerts).toContain('PRINT_FAILING');

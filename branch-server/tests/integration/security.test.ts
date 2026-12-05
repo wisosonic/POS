@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { createHmac, randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -131,12 +130,7 @@ describe('a PIN only opens a cashier (US-25)', () => {
 
   it('even a PIN already stored on a manager (an old account) does not sign in', async () => {
     const m = await makeUser('manager');
-    const db = new Database(c.databasePath);
-    try {
-      db.prepare('UPDATE users SET pin_hash = ? WHERE id = ?').run(await hashPassword('4821'), m.body.id);
-    } finally {
-      db.close();
-    }
+    await c.db.run('UPDATE users SET pin_hash = ? WHERE id = ?', [await hashPassword('4821'), m.body.id]);
     expect((await c.http.post(`${api}/auth/pin`).send({ userId: m.body.id, pin: '4821' })).status).toBe(401);
     const list = await c.http.get(`${api}/users/pin-list`).set(auth(cashier));
     expect(list.body.data.map((u: { id: number }) => u.id)).not.toContain(m.body.id);
@@ -220,18 +214,11 @@ describe('headers', () => {
 });
 
 describe('hostile input', () => {
-  const count = (table: string) => {
-    const db = new Database(c.databasePath, { readonly: true });
-    try {
-      return (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
-    } finally {
-      db.close();
-    }
-  };
+  const count = async (table: 'users' | 'products') => (await c.db.one<{ n: number }>(`SELECT count(*) AS n FROM ${table}`))!.n;
 
   it('SQL in a search box, a barcode, a name or a query is only ever text', async () => {
-    const users = count('users');
-    const products = count('products');
+    const users = await count('users');
+    const products = await count('products');
     const attacks = ["'; DROP TABLE users;--", "' OR '1'='1", '" OR 1=1 --', '%', '_', '\\', 'a" AND "b', '*', 'NEAR(a b)', '\u0000'];
     for (const a of attacks) {
       const q = encodeURIComponent(a);
@@ -242,8 +229,8 @@ describe('hostile input', () => {
         expect(JSON.stringify(res.body), path).not.toMatch(/SQLITE|syntax error|near "/i);
       }
     }
-    expect(count('users')).toBe(users);
-    expect(count('products')).toBe(products);
+    expect(await count('users')).toBe(users);
+    expect(await count('products')).toBe(products);
   });
 
   it('a broken JSON body is a plain 400 with no stack trace', async () => {

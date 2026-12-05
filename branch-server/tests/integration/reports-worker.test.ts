@@ -3,7 +3,10 @@ import { createSqliteDatabase } from '../../src/db/drivers/sqlite';
 import { openDatabase, type Db } from '../../src/db/open';
 import { salesReport, productsReport } from '../../src/modules/reports/compute';
 import { ReportRunner } from '../../src/modules/reports/runner';
-import { startCtx, type TestCtx } from '../helpers/app';
+import { startCtx, TEST_ENGINE, type TestCtx } from '../helpers/app';
+
+// The worker thread reads the SQLite FILE through its own read-only connection: SQLite-only.
+const sqliteOnly = TEST_ENGINE !== 'sqlite';
 
 // The heavy reports run in a worker thread with its own read-only connection, so a report over years of sales cannot hold up a sale.
 // (The same figures, inline, are tested in reports.test.ts.) Vitest cannot load TypeScript inside a worker by itself, so the worker is
@@ -45,6 +48,7 @@ function bulkSales(path: string) {
 }
 
 beforeAll(async () => {
+  if (sqliteOnly) return;
   c = await startCtx({ reports: { worker: true, execArgv: TSX } });
   manager = await c.login('manager');
   bulkSales(c.databasePath);
@@ -52,11 +56,12 @@ beforeAll(async () => {
   roq = createSqliteDatabase(ro);
 }, 300_000); // starting the worker (it loads TypeScript) takes about 2 minutes on this PC: leave room for a busy machine
 afterAll(async () => {
+  if (sqliteOnly) return;
   ro.close();
   await c.close(); // also ends the worker
 });
 
-describe('reports in a worker (US-28)', () => {
+describe.skipIf(sqliteOnly)('reports in a worker (US-28)', () => {
   it('gives exactly the figures the server would work out on its own thread', async () => {
     const q = `from=${ALL.from}&to=${ALL.to}`;
     for (const groupBy of ['day', 'cashier', 'category'] as const) {
@@ -127,7 +132,7 @@ describe('reports in a worker (US-28)', () => {
   });
 });
 
-describe('inline mode', () => {
+describe.skipIf(sqliteOnly)('inline mode', () => {
   it('runs the same code on the server’s own connection when the worker is switched off', async () => {
     const inline = new ReportRunner({ databasePath: c.databasePath, database: roq, worker: false });
     expect(inline.usesWorker).toBe(false);

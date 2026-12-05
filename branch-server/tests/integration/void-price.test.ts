@@ -197,10 +197,7 @@ describe('US-14b: a cashier cancels only with a manager', () => {
   it('runs out after ten minutes', async () => {
     const sale = await sell();
     const token = (await approve({ scope: 'void', saleId: sale.body.id })).body.approvalToken as string;
-    const Database = (await import('better-sqlite3')).default;
-    const db = new Database(c.databasePath);
-    db.prepare('UPDATE approvals SET expires_at = ? WHERE used_at IS NULL').run(new Date(Date.now() - 1000).toISOString());
-    db.close();
+    await c.db.run('UPDATE approvals SET expires_at = ? WHERE used_at IS NULL', [new Date(Date.now() - 1000).toISOString()]);
     expect((await voidIt(sale.body.id, { approvalToken: token })).status).toBe(403);
   });
 

@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCtx, type TestCtx } from '../helpers/app';
@@ -157,20 +156,15 @@ describe('a finished or cancelled count is history', () => {
     const t = await start();
     await count(t.id, c.seed.products.choc.id, '2');
     await commit(t.id);
-    const db = new Database(c.databasePath);
-    try {
-      expect(() => db.prepare('UPDATE stocktake_lines SET counted_milli = 1 WHERE stocktake_id = ?').run(t.id)).toThrow(
-        /finished stocktake/,
-      );
-      expect(() => db.prepare('DELETE FROM stocktake_lines WHERE stocktake_id = ?').run(t.id)).toThrow(/finished stocktake/);
-      expect(() =>
-        db.prepare('INSERT INTO stocktake_lines (stocktake_id, product_id, system_milli, counted_milli) VALUES (?, 1, 0, 1)').run(t.id),
-      ).toThrow(/finished stocktake/);
-      expect(() => db.prepare(`UPDATE stocktakes SET name = 'x' WHERE id = ?`).run(t.id)).toThrow(/finished stocktake/);
-      expect(() => db.prepare('DELETE FROM stocktakes WHERE id = ?').run(t.id)).toThrow(/append-only/);
-    } finally {
-      db.close();
-    }
+    await expect(c.db.run('UPDATE stocktake_lines SET counted_milli = 1 WHERE stocktake_id = ?', [t.id])).rejects.toThrow(
+      /finished stocktake/,
+    );
+    await expect(c.db.run('DELETE FROM stocktake_lines WHERE stocktake_id = ?', [t.id])).rejects.toThrow(/finished stocktake/);
+    await expect(
+      c.db.run('INSERT INTO stocktake_lines (stocktake_id, product_id, system_milli, counted_milli) VALUES (?, 1, 0, 1)', [t.id]),
+    ).rejects.toThrow(/finished stocktake/);
+    await expect(c.db.run(`UPDATE stocktakes SET name = 'x' WHERE id = ?`, [t.id])).rejects.toThrow(/finished stocktake/);
+    await expect(c.db.run('DELETE FROM stocktakes WHERE id = ?', [t.id])).rejects.toThrow(/append-only/);
   });
 
   it('the key is required to finish', async () => {
@@ -240,18 +234,13 @@ describe('deleting a count from the list (US-18)', () => {
     const id = (await start('Frozen')).id;
     await count(id, c.seed.products.choc.id, 1);
     await commit(id);
-    const db = new Database(c.databasePath);
-    try {
-      expect(() => db.prepare("UPDATE stocktakes SET name = 'changed' WHERE id = ?").run(id)).toThrow(
-        /finished stocktake cannot be changed/,
-      );
-      expect(() => db.prepare("UPDATE stocktakes SET status = 'open', finished_at = NULL WHERE id = ?").run(id)).toThrow();
-      expect(() => db.prepare("UPDATE stocktakes SET name = 'changed', deleted_at = 'x' WHERE id = ?").run(id)).toThrow(); // not both at once
-      expect(() => db.prepare('DELETE FROM stocktakes WHERE id = ?').run(id)).toThrow(/append-only/); // the row itself is never removed
-      expect(() => db.prepare("UPDATE stocktakes SET deleted_at = '2026-01-01' WHERE id = ?").run(id)).not.toThrow();
-      expect(() => db.prepare("UPDATE stocktakes SET deleted_at = '2027-01-01' WHERE id = ?").run(id)).toThrow(); // and it cannot be moved again
-    } finally {
-      db.close();
-    }
+    await expect(c.db.run("UPDATE stocktakes SET name = 'changed' WHERE id = ?", [id])).rejects.toThrow(
+      /finished stocktake cannot be changed/,
+    );
+    await expect(c.db.run("UPDATE stocktakes SET status = 'open', finished_at = NULL WHERE id = ?", [id])).rejects.toThrow();
+    await expect(c.db.run("UPDATE stocktakes SET name = 'changed', deleted_at = 'x' WHERE id = ?", [id])).rejects.toThrow(); // not both at once
+    await expect(c.db.run('DELETE FROM stocktakes WHERE id = ?', [id])).rejects.toThrow(/append-only/); // the row itself is never removed
+    await expect(c.db.run("UPDATE stocktakes SET deleted_at = '2026-01-01' WHERE id = ?", [id])).resolves.toBeDefined();
+    await expect(c.db.run("UPDATE stocktakes SET deleted_at = '2027-01-01' WHERE id = ?", [id])).rejects.toThrow(); // and it cannot be moved again
   });
 });

@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCtx, type TestCtx } from '../helpers/app';
@@ -36,14 +35,6 @@ const approve = (body: Record<string, unknown>, token = cashier) =>
     .post(`${api}/auth/approve`)
     .set(auth(token))
     .send({ username: c.seed.users.manager.username, password: c.seed.users.manager.password, scope: 'return', ...body });
-const withDb = <T>(fn: (db: Database.Database) => T) => {
-  const db = new Database(c.databasePath);
-  try {
-    return fn(db);
-  } finally {
-    db.close();
-  }
-};
 const expected = async () =>
   (await c.http.get(`${api}/registers/current`).set(auth(cashier))).body.balances.find(
     (b: { method: string; currency: string }) => b.method === 'cash' && b.currency === 'LBP',
@@ -138,7 +129,7 @@ describe('US-14: a cashier takes goods back only with a manager', () => {
   it('runs out after ten minutes', async () => {
     const sale = await sell();
     const token = (await approve({ saleId: sale.body.id, maxLbp: 75000 })).body.approvalToken as string;
-    withDb((db) => db.prepare(`UPDATE approvals SET expires_at = ? WHERE used_at IS NULL`).run(new Date(Date.now() - 1000).toISOString()));
+    await c.db.run(`UPDATE approvals SET expires_at = ? WHERE used_at IS NULL`, [new Date(Date.now() - 1000).toISOString()]);
     expect((await giveBack(sale.body.id, sale.body.items[0].id, '1', { approvalToken: token })).status).toBe(403);
   });
 

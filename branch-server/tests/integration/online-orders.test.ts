@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { startCtx, type TestCtx } from '../helpers/app';
+import { isUniqueViolation } from '@pos/core/adapter';
 
 // Online orders at the branch (docs/22 §9, P9b): a manager takes an order HQ sent down, packs it, sends it out and records the delivery (a cash sale) or the
 // failure. HQ is played by a stub that answers the one call the branch makes to it (accept). The orders are written into the branch's tables the way the
@@ -350,7 +351,11 @@ describe('US-mk: what the shop did goes up to HQ', () => {
     }
     await expect(run('UPDATE order_fulfilment SET type = ?', ['delivered'])).rejects.toThrow(/append-only/);
     await expect(run('DELETE FROM order_fulfilment')).rejects.toThrow(/append-only/);
-    await expect(run(`INSERT INTO order_fulfilment (order_id, type, created_at) VALUES (540, 'accepted', 'x')`)).rejects.toThrow(/UNIQUE/);
+    const twice = await run(`INSERT INTO order_fulfilment (order_id, type, created_at) VALUES (540, 'accepted', 'x')`).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(isUniqueViolation(twice)).toBe(true);
   });
 
   it('every action is audited', async () => {

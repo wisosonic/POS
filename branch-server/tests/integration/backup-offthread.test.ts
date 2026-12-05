@@ -9,7 +9,10 @@ import { BackupError, createBackup, restoreBackup, verifyDatabaseFile } from '..
 import { verifyDatabaseFileOffThread } from '../../src/backup/verify';
 import { migrate } from '../../src/db/migrate';
 import { openDatabase, type Db } from '../../src/db/open';
-import { startCtx } from '../helpers/app';
+import { startCtx, TEST_ENGINE } from '../helpers/app';
+
+// A SQLite database file, its online backup and a worker thread on that file: SQLite-only (backups of other engines are not made yet, docs/25).
+const sqliteOnly = TEST_ENGINE !== 'sqlite';
 
 // A backup's copy is checked in a thread of its own (docs/09 §7): checking a big database held the till's thread for a second or more, during which no
 // sale could be made. These tests prove the check really leaves the thread free, says the same things as the inline check, falls back safely, and
@@ -22,6 +25,7 @@ let small: string;
 let live: Db;
 
 beforeAll(() => {
+  if (sqliteOnly) return;
   dir = mkdtempSync(join(tmpdir(), 'pos-bk-thread-'));
   small = join(dir, 'small.db');
   migrate(small);
@@ -40,6 +44,7 @@ beforeAll(() => {
   live = openDatabase(small);
 }, 120_000);
 afterAll(() => {
+  if (sqliteOnly) return;
   live.close();
   rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
@@ -61,7 +66,7 @@ async function longestBlock(work: () => Promise<unknown> | unknown): Promise<num
   return worst;
 }
 
-describe('US-30: the backup copy is checked off the till’s thread', () => {
+describe.skipIf(sqliteOnly)('US-30: the backup copy is checked off the till’s thread', () => {
   it('the same check, in a worker, leaves the thread free (and the test would fail if it ran on the thread)', async () => {
     const inline = await longestBlock(() => verifyDatabaseFile(big));
     expect(inline, 'the test database must take a noticeable time to check, or this proves nothing').toBeGreaterThan(150);
@@ -113,7 +118,7 @@ describe('US-30: the backup copy is checked off the till’s thread', () => {
   }, 30_000);
 });
 
-describe('US-30: createBackup holds the thread far less with the worker', () => {
+describe.skipIf(sqliteOnly)('US-30: createBackup holds the thread far less with the worker', () => {
   it('a backup of a database that takes a while to check: the longest hold is a fraction of the inline one', async () => {
     const bigLive = openDatabase(big);
     try {
@@ -135,7 +140,7 @@ describe('US-30: createBackup holds the thread far less with the worker', () => 
   }, 90_000);
 });
 
-describe('US-30: a backup made with the worker is a normal backup', () => {
+describe.skipIf(sqliteOnly)('US-30: a backup made with the worker is a normal backup', () => {
   it('plain: a self-contained file that restores', async () => {
     const r = await createBackup(live, { dir: join(dir, 'plain'), verifyOffThread: true, execArgv: TSX });
     expect(r.encrypted).toBe(false);
@@ -172,7 +177,7 @@ describe('US-30: a backup made with the worker is a normal backup', () => {
   }, 30_000);
 });
 
-describe('US-30: the running server uses the worker, the tests do not', () => {
+describe.skipIf(sqliteOnly)('US-30: the running server uses the worker, the tests do not', () => {
   it('on by default in the server; off when the reports are inline (tests); a test may choose', async () => {
     const inline = await startCtx(); // tests run reports inline, so the backup check is inline too (vitest cannot load TypeScript in a worker)
     const threaded = await startCtx({ reports: { worker: true, execArgv: TSX } });

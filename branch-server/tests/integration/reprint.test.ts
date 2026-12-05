@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCtx, type TestCtx } from '../helpers/app';
@@ -28,19 +27,11 @@ const sell = (token = cashier, over: Record<string, unknown> = {}) =>
   c.http.post(`${api}/sales`).set(auth(token)).set('Idempotency-Key', randomUUID()).send(c.newSaleBody(over));
 const print = (id: number, body: Record<string, unknown> = {}, token = cashier) =>
   c.http.post(`${api}/sales/${id}/print`).set(auth(token)).send(body);
-const audited = (id: number) => {
-  const db = new Database(c.databasePath, { readonly: true });
-  try {
-    return db
-      .prepare(`SELECT user_id, after_json FROM audit_log WHERE action = 'sale.print' AND entity_id = ? ORDER BY id`)
-      .all(String(id)) as {
-      user_id: number;
-      after_json: string;
-    }[];
-  } finally {
-    db.close();
-  }
-};
+const audited = (id: number) =>
+  c.db.all<{ user_id: number; after_json: string }>(
+    `SELECT user_id, after_json FROM audit_log WHERE action = 'sale.print' AND entity_id = ? ORDER BY id`,
+    [String(id)],
+  );
 
 beforeAll(async () => {
   c = await startCtx({ printer: fake });
@@ -95,14 +86,14 @@ describe('the first print and a reprint', () => {
     expect(retry.body.duplicate).toBe(false);
     expect(text(jobs[0]!.bytes)).not.toContain('DUPLICATE');
     expect(hasDrawerPulse(jobs[0]!.bytes)).toBe(true);
-    expect(audited(s.body.id)).toHaveLength(1); // only the print that reached the printer is recorded
+    expect(await audited(s.body.id)).toHaveLength(1); // only the print that reached the printer is recorded
   });
 
   it('every print that reached the printer is recorded: who, how many copies, whether a duplicate, whether the drawer opened', async () => {
     const s = await sell();
     await print(s.body.id, { copies: 2 });
     await print(s.body.id, {}, manager);
-    const rows = audited(s.body.id);
+    const rows = await audited(s.body.id);
     expect(rows).toHaveLength(2);
     expect(JSON.parse(rows[0]!.after_json)).toEqual({ copies: 2, duplicate: false, drawer: true });
     expect(JSON.parse(rows[1]!.after_json)).toEqual({ copies: 1, duplicate: true, drawer: false });
@@ -178,19 +169,11 @@ describe('finding a sale again (the recent-sales list)', () => {
 describe('discarding a sale that never reached the server (US-10)', () => {
   const discard = (body: Record<string, unknown>, token = manager) =>
     c.http.post(`${api}/sales/queued-discard`).set(auth(token)).send(body);
-  const noteFor = (clientSaleId: string) => {
-    const db = new Database(c.databasePath, { readonly: true });
-    try {
-      return db
-        .prepare(`SELECT user_id, after_json FROM audit_log WHERE action = 'sale.queued.discard' AND entity_id = ?`)
-        .all(clientSaleId) as {
-        user_id: number;
-        after_json: string;
-      }[];
-    } finally {
-      db.close();
-    }
-  };
+  const noteFor = (clientSaleId: string) =>
+    c.db.all<{ user_id: number; after_json: string }>(
+      `SELECT user_id, after_json FROM audit_log WHERE action = 'sale.queued.discard' AND entity_id = ?`,
+      [clientSaleId],
+    );
 
   it('a manager discards it, and the server keeps a note of who, what and why', async () => {
     const id = randomUUID();
@@ -200,7 +183,7 @@ describe('discarding a sale that never reached the server (US-10)', () => {
       summary: '14:02 · 2 items · Cash 150,000 LL',
     });
     expect(res.status).toBe(204);
-    const [note] = noteFor(id);
+    const [note] = await noteFor(id);
     expect(note!.user_id).toBe(c.seed.users.manager.id);
     expect(JSON.parse(note!.after_json)).toEqual({
       reason: 'The customer left without paying',
@@ -212,7 +195,7 @@ describe('discarding a sale that never reached the server (US-10)', () => {
     const id = randomUUID();
     expect((await discard({ clientSaleId: id, reason: 'x', summary: 'y' }, cashier)).status).toBe(403);
     expect((await c.http.post(`${api}/sales/queued-discard`).send({ clientSaleId: id, reason: 'x', summary: 'y' })).status).toBe(401);
-    expect(noteFor(id)).toEqual([]);
+    expect(await noteFor(id)).toEqual([]);
   });
 
   it('asks for a reason', async () => {
@@ -220,7 +203,7 @@ describe('discarding a sale that never reached the server (US-10)', () => {
     expect((await discard({ clientSaleId: id, reason: '   ', summary: 'y' })).status).toBe(400);
     expect((await discard({ clientSaleId: id, summary: 'y' })).status).toBe(400);
     expect((await discard({ clientSaleId: id, reason: 'x', summary: 'y'.repeat(1001) })).status).toBe(400);
-    expect(noteFor(id)).toEqual([]);
+    expect(await noteFor(id)).toEqual([]);
   });
 
   it('refuses when the server DID record the sale (the answer was lost on the way back), and says which receipt', async () => {
@@ -231,7 +214,7 @@ describe('discarding a sale that never reached the server (US-10)', () => {
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('SALE_ALREADY_RECORDED');
     expect(res.body.detail).toContain(String(made.body.ref));
-    expect(noteFor(clientSaleId)).toEqual([]); // nothing was thrown away, so nothing is noted
+    expect(await noteFor(clientSaleId)).toEqual([]); // nothing was thrown away, so nothing is noted
   });
 
   it('nothing is deleted: discarding changes no sale, and a sale that never existed stays that way', async () => {

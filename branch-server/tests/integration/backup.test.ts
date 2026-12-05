@@ -1,9 +1,11 @@
-import Database from 'better-sqlite3';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { startCtx, type TestCtx } from '../helpers/app';
+import { startCtx, TEST_ENGINE, type TestCtx } from '../helpers/app';
+
+// Backups of a PostgreSQL database are not made by this program yet (docs/25): the backup tests are SQLite-only.
+const sqliteOnly = TEST_ENGINE !== 'sqlite';
 
 // US-30: who can see and run backups, and what the answers say. The backup itself is covered in tests/db/backup*.test.ts.
 const api = '/api/v1';
@@ -31,7 +33,7 @@ describe('backups are not set up', () => {
   });
 });
 
-describe('backups are set up', () => {
+describe.skipIf(sqliteOnly)('backups are set up', () => {
   let c: TestCtx;
   let dir: string;
   let copyDir: string;
@@ -80,13 +82,8 @@ describe('backups are set up', () => {
     expect(s.body).toMatchObject({ stale: false, lastRunOk: true });
     expect(s.body.lastBackupAt).toBeTruthy();
 
-    const db = new Database(c.databasePath, { readonly: true });
-    try {
-      const row = db.prepare(`SELECT entity_id FROM audit_log WHERE action = 'backup.run'`).get() as { entity_id: string };
-      expect(row.entity_id).toBe(run.body.file);
-    } finally {
-      db.close();
-    }
+    const row = await c.db.one<{ entity_id: string }>(`SELECT entity_id FROM audit_log WHERE action = 'backup.run'`);
+    expect(row!.entity_id).toBe(run.body.file);
   });
 
   it('the passphrase never appears in any answer', async () => {
@@ -114,7 +111,7 @@ describe('backups are set up', () => {
   });
 });
 
-describe('restoring a backup from the screen (US-30)', () => {
+describe.skipIf(sqliteOnly)('restoring a backup from the screen (US-30)', () => {
   let c: TestCtx;
   let dir: string;
   let restarts = 0;
@@ -166,13 +163,8 @@ describe('restoring a backup from the screen (US-30)', () => {
     expect(JSON.stringify(r.body)).not.toContain(PASS);
     await vi.waitFor(() => expect(restarts).toBe(1));
 
-    const db = new Database(c.databasePath, { readonly: true });
-    try {
-      const row = db.prepare(`SELECT entity_id FROM audit_log WHERE action = 'backup.restore'`).get() as { entity_id: string };
-      expect(row.entity_id).toBe(made.body.file);
-    } finally {
-      db.close();
-    }
+    const row = await c.db.one<{ entity_id: string }>(`SELECT entity_id FROM audit_log WHERE action = 'backup.restore'`);
+    expect(row!.entity_id).toBe(made.body.file);
   });
 
   it('without backups set up the answer says so', async () => {
@@ -189,7 +181,7 @@ describe('restoring a backup from the screen (US-30)', () => {
 });
 const BACKUP_NAME_RE = /^pos-\d{8}-\d{6}(-\d+)?\.db\.enc$/;
 
-describe('deleting a backup by hand (US-30)', () => {
+describe.skipIf(sqliteOnly)('deleting a backup by hand (US-30)', () => {
   let c: TestCtx;
   let dir: string;
   let copyDir: string;

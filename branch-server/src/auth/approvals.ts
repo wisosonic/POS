@@ -66,10 +66,12 @@ async function consume(
     [now.toISOString(), hash, scope, requestedBy, now.toISOString(), ...extra.params],
   );
   if (used.changes !== 1) return null;
-  return (await q.one<{ approvedBy: number; maxPct: number | null }>(
-    'SELECT approved_by AS approvedBy, max_pct AS maxPct FROM approvals WHERE token_hash = ?',
+  // snake_case aliases: PostgreSQL folds an unquoted camelCase alias to lower case
+  const row = (await q.one<{ approved_by: number; max_pct: number | null }>(
+    'SELECT approved_by, max_pct FROM approvals WHERE token_hash = ?',
     [hash],
   ))!;
+  return { approvedBy: row.approved_by, maxPct: row.max_pct };
 }
 
 /** Use a discount approval: it must be a discount one for this cashier covering at least this percent. */

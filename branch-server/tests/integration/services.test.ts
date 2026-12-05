@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCtx, type TestCtx } from '../helpers/app';
@@ -165,13 +164,8 @@ describe('the list', () => {
 describe('records are history, and who may record', () => {
   it('the database refuses to change or delete a service', async () => {
     const id = (await service({ feeMinor: 777 })).body.id as number;
-    const db = new Database(c.databasePath);
-    try {
-      expect(() => db.prepare('UPDATE service_sales SET fee_minor = 1 WHERE id = ?').run(id)).toThrow(/append-only/);
-      expect(() => db.prepare('DELETE FROM service_sales WHERE id = ?').run(id)).toThrow(/append-only/);
-    } finally {
-      db.close();
-    }
+    await expect(c.db.run('UPDATE service_sales SET fee_minor = 1 WHERE id = ?', [id])).rejects.toThrow(/append-only/);
+    await expect(c.db.run('DELETE FROM service_sales WHERE id = ?', [id])).rejects.toThrow(/append-only/);
   });
 
   it('managers and admins only', async () => {

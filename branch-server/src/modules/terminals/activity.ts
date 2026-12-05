@@ -268,7 +268,7 @@ export async function tillDetail(q: Queryable, watch: TillWatch, id: number, lim
 
   const n = Math.max(1, Math.min(100, limit));
   const events: TillEvent[] = [];
-  for (const s of await q.all<{
+  const sales = await q.all<{
     id: number;
     ref: number;
     total_lbp: number;
@@ -279,15 +279,24 @@ export async function tillDetail(q: Queryable, watch: TillWatch, id: number, lim
     customer_name: string | null;
     is_walk_in: number | null;
     items: number;
-    methods: string | null;
   }>(
     `SELECT s.id, s.ref, s.total_lbp, s.rest_lbp, s.status, s.created_at, u.name AS user_name, c.name AS customer_name, c.is_walk_in,
-            (SELECT COUNT(*) FROM sale_items i WHERE i.sale_id = s.id) AS items,
-            (SELECT GROUP_CONCAT(DISTINCT p.method) FROM payments p WHERE p.sale_id = s.id) AS methods
+            (SELECT COUNT(*) FROM sale_items i WHERE i.sale_id = s.id) AS items
        FROM sales s JOIN register_sessions r ON r.id = s.session_id LEFT JOIN users u ON u.id = s.user_id LEFT JOIN customers c ON c.id = s.customer_id
       WHERE r.terminal_id = ? ORDER BY s.id DESC LIMIT ?`,
     [till.code, n],
-  ))
+  );
+  // The payment methods of those sales (read apart: GROUP_CONCAT does not exist on every engine).
+  const methodsOf = new Map<number, string[]>();
+  if (sales.length > 0) {
+    const ids = sales.map((s) => s.id);
+    for (const m of await q.all<{ sale_id: number; method: string }>(
+      `SELECT DISTINCT sale_id, method FROM payments WHERE sale_id IN (${ids.map(() => '?').join(',')}) ORDER BY sale_id, method`,
+      ids,
+    ))
+      methodsOf.set(m.sale_id, [...(methodsOf.get(m.sale_id) ?? []), m.method]);
+  }
+  for (const s of sales)
     events.push({
       kind: 'sale',
       id: s.id,
@@ -296,7 +305,7 @@ export async function tillDetail(q: Queryable, watch: TillWatch, id: number, lim
       totalLbp: s.total_lbp,
       restLbp: s.rest_lbp,
       items: s.items,
-      methods: s.methods ? s.methods.split(',') : [],
+      methods: methodsOf.get(s.id) ?? [],
       customer: s.is_walk_in === 1 ? null : s.customer_name,
       user: s.user_name,
       voided: s.status === 'void',

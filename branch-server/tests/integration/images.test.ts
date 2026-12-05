@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,14 +17,7 @@ const files = () => (existsSync(folder) ? readdirSync(folder).sort() : []);
 
 const upload = (id: number, bytes: Buffer, type = 'image/png', token = manager) =>
   c.http.post(`${api}/products/${id}/image`).set(auth(token)).set('Content-Type', type).send(bytes);
-const fromDb = <T>(sql: string, ...p: unknown[]) => {
-  const db = new Database(c.databasePath, { readonly: true });
-  try {
-    return db.prepare(sql).all(...p) as T[];
-  } finally {
-    db.close();
-  }
-};
+const fromDb = <T>(sql: string, ...p: string[]) => c.db.all<T>(sql, p);
 
 beforeAll(async () => {
   c = await startCtx();
@@ -132,9 +124,11 @@ describe('setting a picture', () => {
   it('is written to the audit log with the old and the new picture', async () => {
     const before = (await upload(towel(), png('audit-1'))).body.imagePath;
     const after = (await upload(towel(), png('audit-2'))).body.imagePath;
-    const row = fromDb<{ before_json: string; after_json: string }>(
-      `SELECT before_json, after_json FROM audit_log WHERE action = 'product.image.update' AND entity_id = ? ORDER BY id DESC LIMIT 1`,
-      String(towel()),
+    const row = (
+      await fromDb<{ before_json: string; after_json: string }>(
+        `SELECT before_json, after_json FROM audit_log WHERE action = 'product.image.update' AND entity_id = ? ORDER BY id DESC LIMIT 1`,
+        String(towel()),
+      )
     )[0]!;
     expect(JSON.parse(row.before_json).imagePath).toBe(before);
     expect(JSON.parse(row.after_json).imagePath).toBe(after);
@@ -158,9 +152,11 @@ describe('removing a picture', () => {
     expect(gone.body.imagePath).toBeNull();
     expect(files()).toContain(set.slice('/uploads/'.length));
     expect((await c.http.delete(`${api}/products/${towel()}/image`).set(auth(manager))).body.imagePath).toBeNull();
-    const audited = fromDb<{ n: number }>(
-      `SELECT count(*) AS n FROM audit_log WHERE action = 'product.image.remove' AND entity_id = ?`,
-      String(towel()),
+    const audited = (
+      await fromDb<{ n: number }>(
+        `SELECT count(*) AS n FROM audit_log WHERE action = 'product.image.remove' AND entity_id = ?`,
+        String(towel()),
+      )
     )[0]!;
     expect(audited.n).toBe(1); // the second removal had nothing to remove, so it is not recorded again
   });

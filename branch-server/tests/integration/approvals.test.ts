@@ -1,4 +1,3 @@
-import Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startCtx, type TestCtx } from '../helpers/app';
@@ -31,14 +30,6 @@ const approve = (body: Record<string, unknown> = {}, token = cashier) =>
     .post(`${api}/auth/approve`)
     .set(auth(token))
     .send({ username: MANAGER.username, password: MANAGER.password, scope: 'discount', pct: 40, ...body });
-const withDb = <T>(fn: (db: Database.Database) => T) => {
-  const db = new Database(c.databasePath);
-  try {
-    return fn(db);
-  } finally {
-    db.close();
-  }
-};
 const over = { discount: { type: 'percent', value: 40 } }; // far above the limit; 40% of 75,000 = 30,000 → total 45,000
 const paid45 = { payments: [{ method: 'cash', currency: 'LBP', amount: 45000 }] };
 
@@ -82,8 +73,8 @@ describe('the limit', () => {
     const token = (await approve({}, manager)).body.approvalToken;
     const res = await sale({ ...over, ...paid45, approvalToken: token }, manager);
     expect(res.status).toBe(201);
-    const row = withDb((db) => db.prepare('SELECT used_at FROM approvals ORDER BY id DESC LIMIT 1').get() as { used_at: string | null });
-    expect(row.used_at).toBeNull();
+    const row = await c.db.one<{ used_at: string | null }>('SELECT used_at FROM approvals ORDER BY id DESC LIMIT 1');
+    expect(row!.used_at).toBeNull();
   });
 });
 
@@ -99,7 +90,7 @@ describe('getting an approval', () => {
 
   it('only a stored hash is kept, never the token', async () => {
     const token = (await approve()).body.approvalToken as string;
-    const stored = withDb((db) => JSON.stringify(db.prepare('SELECT * FROM approvals').all()));
+    const stored = JSON.stringify(await c.db.all('SELECT * FROM approvals'));
     expect(stored).not.toContain(token);
   });
 
@@ -202,24 +193,16 @@ describe('using an approval', () => {
     expect(res.status).toBe(201);
     expect(res.body.totalLbp).toBe(45000);
 
-    const audit = withDb(
-      (db) =>
-        db
-          .prepare(`SELECT user_id, before_json, after_json FROM audit_log WHERE action = 'sale.discount.override' AND entity_id = ?`)
-          .get(String(res.body.id)) as {
-          user_id: number;
-          before_json: string;
-          after_json: string;
-        },
+    const audit = await c.db.one<{ user_id: number; before_json: string; after_json: string }>(
+      `SELECT user_id, before_json, after_json FROM audit_log WHERE action = 'sale.discount.override' AND entity_id = ?`,
+      [String(res.body.id)],
     );
-    const after = JSON.parse(audit.after_json);
+    const after = JSON.parse(audit!.after_json);
     expect(after).toMatchObject({ discountLbp: 30000, pct: 40 });
     expect(after.approvedBy).toBe(c.seed.users.manager.id);
-    expect(JSON.parse(audit.before_json).limitPct).toBeGreaterThanOrEqual(5);
-    const granted = withDb(
-      (db) => db.prepare(`SELECT count(*) AS n FROM audit_log WHERE action = 'approval.grant'`).get() as { n: number },
-    );
-    expect(granted.n).toBeGreaterThan(0);
+    expect(JSON.parse(audit!.before_json).limitPct).toBeGreaterThanOrEqual(5);
+    const granted = await c.db.one<{ n: number }>(`SELECT count(*) AS n FROM audit_log WHERE action = 'approval.grant'`);
+    expect(granted!.n).toBeGreaterThan(0);
   });
 
   it('works once: a second sale with the same approval is refused', async () => {
@@ -239,7 +222,7 @@ describe('using an approval', () => {
 
   it('runs out after ten minutes', async () => {
     const token = (await approve()).body.approvalToken;
-    withDb((db) => db.prepare(`UPDATE approvals SET expires_at = ? WHERE used_at IS NULL`).run(new Date(Date.now() - 1000).toISOString()));
+    await c.db.run(`UPDATE approvals SET expires_at = ? WHERE used_at IS NULL`, [new Date(Date.now() - 1000).toISOString()]);
     expect((await sale({ ...over, ...paid45, approvalToken: token })).status).toBe(403);
   });
 
@@ -270,12 +253,10 @@ describe('using an approval', () => {
     expect(second.status).toBe(200);
     expect(second.headers['idempotent-replay']).toBe('true');
     expect(second.body.id).toBe(first.body.id);
-    const overrides = withDb(
-      (db) =>
-        db
-          .prepare(`SELECT count(*) AS n FROM audit_log WHERE action = 'sale.discount.override' AND entity_id = ?`)
-          .get(String(first.body.id)) as { n: number },
+    const overrides = await c.db.one<{ n: number }>(
+      `SELECT count(*) AS n FROM audit_log WHERE action = 'sale.discount.override' AND entity_id = ?`,
+      [String(first.body.id)],
     );
-    expect(overrides.n).toBe(1);
+    expect(overrides!.n).toBe(1);
   });
 });
