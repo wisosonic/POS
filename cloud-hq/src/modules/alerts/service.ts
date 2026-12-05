@@ -66,9 +66,19 @@ type Attempt = { at: string; ok: boolean; error?: string };
 
 const MIN = 60_000;
 
+/** Text that someone else typed, made safe for a chat message: letters, digits, spaces and a few marks only (no links, mentions or markup), and short. */
+export const plain = (text: string): string =>
+  text
+    .replace(/[^\p{L}\p{N} ,'_-]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60);
+
 /** What each code says, in the words of the message (English: what HQ's server says is English, docs/18). */
 export function describe(code: string, name: string): string {
   switch (code) {
+    case 'JOIN_REQUEST':
+      return `a new branch is asking to join the chain: ${name}. An HQ admin accepts or declines it on the Branches page`;
     case 'RESTORE_NEEDED':
       return `${name}: its database is not the one HQ knew, so HQ refuses its sales until an admin replaces the server`;
     case 'SILENT':
@@ -103,8 +113,16 @@ export class AlertService {
     this.clock = options.clock ?? (() => new Date());
   }
 
-  get configured(): boolean {
-    return !!this.options.webhookUrl;
+  /** Where messages go now: the address an admin saved on the screen, else the one in the settings file. The address is never returned by anything. */
+  async channel(q: Queryable = this.db): Promise<{ url: string; format: 'json' | 'text'; source: 'screen' | 'settings file' } | null> {
+    const saved = await q.one<{ url: string; format: 'json' | 'text' }>('SELECT url, format FROM alert_channel WHERE id = 1');
+    if (saved) return { url: saved.url, format: saved.format, source: 'screen' };
+    if (this.options.webhookUrl) return { url: this.options.webhookUrl, format: this.options.format ?? 'json', source: 'settings file' };
+    return null;
+  }
+
+  async isConfigured(): Promise<boolean> {
+    return (await this.channel()) !== null;
   }
 
   start(): void {
@@ -125,7 +143,13 @@ export class AlertService {
     for (const b of branches)
       for (const code of b.problems)
         if ((ALERT_CODES as readonly string[]).includes(code))
-          out.push({ key: `branch:${b.id}:${code}`, code, branchId: b.id, label: describe(code, `${b.name} (${b.code})`) });
+          out.push({ key: `branch:${b.id}:${code}`, code, branchId: b.id, label: describe(code, `${plain(b.name)} (${plain(b.code)})`) });
+    // A branch asking to join (docs/12 §35). Its name was typed by whoever filled in the form at the branch: only plain characters go into a message.
+    const requests = await this.db.all<{ id: number; name: string }>(
+      "SELECT id, name FROM branch_requests WHERE status = 'pending' ORDER BY id",
+    );
+    for (const r of requests)
+      out.push({ key: `request:${r.id}`, code: 'JOIN_REQUEST', branchId: null, label: describe('JOIN_REQUEST', plain(r.name)) });
     const bp = backupProblem(await this.backups.status());
     if (bp && (ALERT_CODES as readonly string[]).includes(bp))
       out.push({ key: `hq:${bp}`, code: bp, branchId: null, label: describe(bp, 'HQ') });
@@ -158,12 +182,14 @@ export class AlertService {
       for (const c of current) {
         const row = byKey.get(c.key);
         if (!row) {
-          await tx.run('INSERT INTO alerts (key, code, branch_id, label, first_seen_at) VALUES (?, ?, ?, ?, ?)', [
+          // Something that is not a fault (a branch asking to join) is announced at once: there is nothing to wait out.
+          await tx.run('INSERT INTO alerts (key, code, branch_id, label, first_seen_at, opened_at) VALUES (?, ?, ?, ?, ?, ?)', [
             c.key,
             c.code,
             c.branchId,
             c.label,
             nowIso,
+            c.code === 'JOIN_REQUEST' ? nowIso : null,
           ]);
         } else if (row.opened_at === null && now.getTime() - Date.parse(row.first_seen_at) >= grace) {
           await tx.run('UPDATE alerts SET opened_at = ?, label = ? WHERE id = ?', [nowIso, c.label, row.id]);
@@ -182,7 +208,8 @@ export class AlertService {
 
   /** What is due: new alerts, reminders, and the ones that ended. One message holds them all. */
   private async send(): Promise<void> {
-    if (!this.configured) return;
+    const channel = await this.channel();
+    if (!channel) return;
     const now = this.clock();
     const remind = (this.options.remindHours ?? 12) * 60 * MIN;
     const due = await this.db.all<Row>(
@@ -193,8 +220,16 @@ export class AlertService {
       [new Date(now.getTime() - remind).toISOString()],
     );
     if (due.length === 0) return;
-    const lines = due.map((r) => (r.resolved_at ? `Over: ${r.label}` : r.sent_at ? `Still going on: ${r.label}` : `Problem: ${r.label}`));
+    const words = (code: string) =>
+      code === 'JOIN_REQUEST'
+        ? { over: 'Answered', still: 'Still waiting', first: 'New' }
+        : { over: 'Over', still: 'Still going on', first: 'Problem' };
+    const lines = due.map((r) => {
+      const w = words(r.code);
+      return r.resolved_at ? `${w.over}: ${r.label}` : r.sent_at ? `${w.still}: ${r.label}` : `${w.first}: ${r.label}`;
+    });
     const ok = await this.post(
+      channel,
       lines.join('\n'),
       due.map((r) => ({ code: r.code, state: r.resolved_at ? 'over' : 'open' })),
     );
@@ -210,16 +245,22 @@ export class AlertService {
 
   /** Send the owner a message now (for the "send a test" button). */
   async test(): Promise<{ ok: boolean; error?: string }> {
-    const ok = await this.post('Test: HQ can reach you. You will be told here when something in the chain is wrong.', [
+    const channel = await this.channel();
+    if (!channel) return { ok: false, error: 'no address is set' };
+    const ok = await this.post(channel, 'Test: HQ can reach you. You will be told here when something in the chain is wrong.', [
       { code: 'TEST', state: 'test' },
     ]);
     return ok ? { ok } : { ok, error: this.lastResult?.error };
   }
 
-  private async post(text: string, alerts: { code: string; state: string }[]): Promise<boolean> {
-    const url = this.options.webhookUrl!;
+  private async post(
+    channel: { url: string; format: 'json' | 'text' },
+    text: string,
+    alerts: { code: string; state: string }[],
+  ): Promise<boolean> {
+    const url = channel.url;
     const send = this.options.fetchImpl ?? fetch;
-    const plain = this.options.format === 'text';
+    const plain = channel.format === 'text';
     try {
       const res = await send(url, {
         method: 'POST',
@@ -241,7 +282,16 @@ export class AlertService {
   }
 
   async list(q: Queryable = this.db): Promise<{
-    channel: { configured: boolean; format: 'json' | 'text'; lastAttempt: Attempt | null; graceMinutes: number; remindHours: number };
+    channel: {
+      configured: boolean;
+      source: 'screen' | 'settings file' | null;
+      /** The host only: the rest of the address usually carries the key. */
+      host: string | null;
+      format: 'json' | 'text';
+      lastAttempt: Attempt | null;
+      graceMinutes: number;
+      remindHours: number;
+    };
     open: AlertView[];
     recent: AlertView[];
   }> {
@@ -255,14 +305,17 @@ export class AlertService {
       lastSentAt: r.sent_at,
       resolvedAt: r.resolved_at,
     });
+    const channel = await this.channel(q);
     const open = await q.all<Row>('SELECT * FROM alerts WHERE resolved_at IS NULL AND opened_at IS NOT NULL ORDER BY id');
     const recent = await q.all<Row>(
       'SELECT * FROM alerts WHERE resolved_at IS NOT NULL AND opened_at IS NOT NULL ORDER BY resolved_at DESC LIMIT 20',
     );
     return {
       channel: {
-        configured: this.configured,
-        format: this.options.format ?? 'json',
+        configured: channel !== null,
+        source: channel?.source ?? null,
+        host: channel ? new URL(channel.url).host : null,
+        format: channel?.format ?? 'json',
         lastAttempt: this.lastResult,
         graceMinutes: this.options.graceMinutes ?? 5,
         remindHours: this.options.remindHours ?? 12,

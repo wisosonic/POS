@@ -91,9 +91,20 @@ export const AR: Record<string, string> = {
   'Add a branch account': 'إضافة حساب فرع',
   'Add account': 'إضافة الحساب',
   'Messages to the owner': 'رسائل إلى المالك',
-  'No messages are sent. Set ALERT_WEBHOOK_URL in HQ’s settings file to be told when something is wrong.':
-    'لا تُرسل أي رسائل. اضبط ALERT_WEBHOOK_URL في ملف إعدادات المركز الرئيسي ليصلك تنبيه عند حدوث مشكلة.',
+  'No messages are sent. Save a web address below to be told when something is wrong.':
+    'لا تُرسل أي رسائل. احفظ عنوان ويب أدناه ليصلك تنبيه عند حدوث مشكلة.',
   'The last message could not be delivered.': 'تعذّر تسليم آخر رسالة.',
+  'Saved. Send a test message to check it.': 'تم الحفظ. أرسل رسالة تجريبية للتأكد.',
+  'Removed.': 'تمت الإزالة.',
+  'A test message was sent.': 'أُرسلت رسالة تجريبية.',
+  'Messages go to {host}.': 'تُرسل الرسائل إلى {host}.',
+  'Web address for messages (https://…)': 'عنوان الويب للرسائل (https://…)',
+  Format: 'الصيغة',
+  'Slack, Discord or Mattermost': 'Slack أو Discord أو Mattermost',
+  'ntfy (plain text)': 'ntfy (نص عادي)',
+  'Save address': 'حفظ العنوان',
+  'Send a test message': 'إرسال رسالة تجريبية',
+  'Remove the saved address': 'إزالة العنوان المحفوظ',
   'A message is sent when a problem lasts more than a few minutes, and when it is over.':
     'تُرسل رسالة عندما تستمر مشكلة أكثر من بضع دقائق، وعندما تنتهي.',
   ', encrypted': '، مشفّرة',
@@ -772,6 +783,9 @@ export const AR: Record<string, string> = {
   'The branch’s own backup is out of date.': 'النسخة الاحتياطية للفرع نفسه قديمة.',
   'The branch’s last backup failed.': 'فشلت آخر نسخة احتياطية للفرع.',
   'a till needs a look': 'صندوق يحتاج انتباهاً',
+  'account name clash': 'تعارض في اسم حساب',
+  'An account made here could not be added at the branch: an account made there already has the same name. Rename or close the local one at the branch, then change the account here once so it is sent again.':
+    'تعذّرت إضافة حساب أُنشئ هنا في الفرع: يوجد هناك حساب بالاسم نفسه. غيّر اسم الحساب المحلي أو أغلقه في الفرع، ثم عدّل الحساب هنا مرة واحدة ليُرسل من جديد.',
   'report out of date': 'تقرير قديم',
   'its backup is old': 'نسخته الاحتياطية قديمة',
   'its backup failed': 'فشلت نسخته الاحتياطية',

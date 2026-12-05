@@ -24,6 +24,8 @@ export type BranchHealth = {
   protocol: number | null;
   /** `RESTORE_NEEDED`, `RESTORING`, `NEVER_CONNECTED`, `SILENT`, `NOT_PULLING`, `MISMATCH`, `VERSION_BEHIND`, `VERSION_TOO_OLD`: what to look at. Empty = fine. */
   problems: string[];
+  /** Names of HQ-made accounts the branch could not add because it has a local account with the same name (from its last status report). */
+  staffClashes: string[];
 };
 
 type Row = {
@@ -73,6 +75,7 @@ export async function branchHealth(
       "SELECT COUNT(*) AS n FROM reconciliations WHERE branch_id = ? AND day >= ? AND status = 'mismatch'",
       [b.id, since],
     );
+    const clashes = await staffClashesOf(q, b.id);
     const problems: string[] = [];
     // HQ is refusing this branch's facts, or its history is being put back (docs/24): the most important thing to see about it.
     if (b.restore_state === 'needed') problems.push('RESTORE_NEEDED');
@@ -86,6 +89,7 @@ export async function branchHealth(
       // Behind HQ's protocol but still accepted: upgrade it soon. Below what HQ accepts: HQ refuses it, nothing is exchanged until it is upgraded.
       if (b.sync_protocol !== null && b.sync_protocol < protocols.min) problems.push('VERSION_TOO_OLD');
       else if (b.sync_protocol !== null && b.sync_protocol < protocols.current) problems.push('VERSION_BEHIND');
+      if (clashes.length > 0) problems.push('STAFF_NAME_TAKEN');
     }
     out.push({
       id: b.id,
@@ -102,9 +106,22 @@ export async function branchHealth(
       version: b.app_version,
       protocol: b.sync_protocol,
       problems,
+      staffClashes: connected ? clashes : [],
     });
   }
   return out;
+}
+
+/** The names the branch said it could not add (its last status report). A damaged or old report says none. */
+async function staffClashesOf(q: Queryable, branchId: number): Promise<string[]> {
+  const row = await q.one<{ body: string }>('SELECT body FROM branch_status WHERE branch_id = ?', [branchId]);
+  if (!row) return [];
+  try {
+    const names = (JSON.parse(row.body) as { staffClashes?: unknown }).staffClashes;
+    return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string').slice(0, 20) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** What HQ's own backup says, as one problem code (null: fine). */

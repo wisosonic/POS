@@ -136,7 +136,7 @@ export function App() {
       </nav>
       <main className="page">
         <Routes>
-          <Route path="/" element={<OverviewPage />} />
+          <Route path="/" element={<OverviewPage me={me} />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/branches" element={<BranchesPage me={me} />} />
           <Route path="/catalog" element={<CatalogPage me={me} />} />

@@ -3,6 +3,7 @@ import { adminAuth, startHq, type Hq } from '../helpers';
 import { startCtx, type TestCtx } from '../../../branch-server/tests/helpers/app';
 import { pullOnce } from '../../../branch-server/src/modules/sync/down';
 import { getLink } from '../../../branch-server/src/modules/sync/service';
+import { buildStatusReport, sendStatus } from '../../../branch-server/src/modules/sync/status';
 
 // Managers and admins of the branches are made at HQ (US-HQ-staff, QUESTIONS #21 option C, docs/12 §36): HQ sends each branch only the accounts assigned to
 // it, with the password hash and never a PIN; the branch keeps its own user ids; cashiers stay local; a manager can sign in with HQ away.
@@ -204,6 +205,33 @@ describe('a manager made at HQ reaches only the branches assigned (US-HQ-staff)'
     expect(await local(a, 'dina')).toMatchObject({ role: 'cashier', hq_id: null }); // still the local cashier
     expect((await signIn(a, 'dina', 'password-12345')).status).toBe(200);
     expect((await signIn(a, 'dina', 'dina-hq-password-1')).status).toBe(401);
+
+    // the branch tells HQ (names only), and HQ shows a problem on that branch
+    const link = (await getLink(a.app.database))!;
+    const deps = { db: a.app.database, watch: a.app.tillWatch, backups: a.app.backups, startedAt: Date.now() };
+    const report = await buildStatusReport(deps);
+    expect(report.staffClashes).toEqual(['dina']);
+    expect(JSON.stringify(report)).not.toContain('argon2');
+    expect(await sendStatus(link, report)).toEqual({ sent: true });
+    const health = async () =>
+      (
+        (await hq.http.get(`${api}/monitoring/branches`).set(adminAuth)).body.branches as {
+          id: number;
+          problems: string[];
+          staffClashes: string[];
+        }[]
+      ).find((x) => x.id === idA)!;
+    expect(await health()).toMatchObject({ staffClashes: ['dina'] });
+    expect((await health()).problems).toContain('STAFF_NAME_TAKEN');
+
+    // the person at the branch renames the local account, HQ sends its account again: the problem goes
+    await a.app.database.run("UPDATE users SET username = 'dina.local' WHERE username = 'dina' AND hq_id IS NULL");
+    expect((await patchHq(made.body.id, { name: 'HQ Dina B' })).status).toBe(200);
+    expect(await until(async () => !!(await local(a, 'dina')))).toBe(true);
+    expect((await local(a, 'dina'))!.hq_id).toBe(made.body.id);
+    expect((await buildStatusReport(deps)).staffClashes).toEqual([]);
+    expect(await sendStatus(link, await buildStatusReport(deps))).toEqual({ sent: true });
+    expect((await health()).problems).not.toContain('STAFF_NAME_TAKEN');
   });
 
   it('an account already switched off for this branch is not created here at all, but one that exists is switched off', async () => {

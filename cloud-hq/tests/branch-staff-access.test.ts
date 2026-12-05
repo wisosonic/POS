@@ -49,6 +49,8 @@ const calls = (id: number) =>
     () => hq.http.patch(`${api}/branch-staff/${id}`).send({ role: 'admin' }),
     () => hq.http.post(`${api}/branch-staff/${id}/password`).send({ password: 'twelve-chars-ok' }),
     () => hq.http.post(`${api}/alerts/test`),
+    () => hq.http.put(`${api}/alerts/channel`).send({ url: 'https://chat.example.test/hook/abcdef' }),
+    () => hq.http.delete(`${api}/alerts/channel`),
   ] as const;
 
 describe('only an admin reaches the branch accounts (US-HQ-staff)', () => {

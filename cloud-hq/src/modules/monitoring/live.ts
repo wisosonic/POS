@@ -52,6 +52,8 @@ export const statusReportSchema = z.object({
     .max(200),
   backup: z.object({ configured: z.boolean(), lastBackupAt: nullableText, stale: z.boolean(), lastOk: z.boolean().nullable() }),
   outbox: int.min(0),
+  /** Older branches do not send it. */
+  staffClashes: z.array(text).max(20).default([]),
 });
 export type StatusReport = z.infer<typeof statusReportSchema>;
 

@@ -41,6 +41,8 @@ const PROBLEMS: Record<string, string> = {
   MISMATCH: 'On some day the branch and HQ hold different figures. Ask the branch to send everything again.',
   VERSION_BEHIND: 'It runs an older version than HQ. Upgrade the branch server soon; it still works with HQ.',
   VERSION_TOO_OLD: 'It is too old to work with HQ: nothing is exchanged until the branch server is upgraded. Its tills keep selling.',
+  STAFF_NAME_TAKEN:
+    'An account made here could not be added at the branch: an account made there already has the same name. Rename or close the local one at the branch, then change the account here once so it is sent again.',
   TILL_ALERTS: 'One or more of its tills needs a look.',
   REPORT_STALE: 'It has stopped telling HQ what its tills are doing: its last report is out of date.',
   BRANCH_BACKUP_STALE: 'The branch’s own backup is out of date.',
@@ -60,6 +62,7 @@ const PROBLEM_WORDS: Record<string, string> = {
   MISMATCH: 'mismatch',
   VERSION_BEHIND: 'older version',
   VERSION_TOO_OLD: 'too old',
+  STAFF_NAME_TAKEN: 'account name clash',
   TILL_ALERTS: 'a till needs a look',
   REPORT_STALE: 'report out of date',
   BRANCH_BACKUP_STALE: 'its backup is old',

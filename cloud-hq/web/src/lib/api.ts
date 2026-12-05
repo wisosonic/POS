@@ -54,6 +54,8 @@ export async function api<T>(
 export const get = <T>(path: string) => api<T>('GET', path);
 export const post = <T>(path: string, body?: unknown) => api<T>('POST', path, body ?? {});
 export const patch = <T>(path: string, body: unknown) => api<T>('PATCH', path, body);
+export const put = <T>(path: string, body: unknown) => api<T>('PUT', path, body);
+export const del = <T>(path: string) => api<T>('DELETE', path);
 
 /** A POST that must happen once however many times it is sent (a payment): the key is the same for the same attempt. */
 export const postOnce = <T>(path: string, body: unknown, key: string) =>

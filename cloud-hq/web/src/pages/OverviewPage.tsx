@@ -1,7 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
-import { get } from '../lib/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { ApiError, del, get, post, put } from '../lib/api';
 import { ago, lbp, problemText, problemWord } from '../lib/format';
 import { useT } from '../lib/lang';
+import { isAdmin, type Me } from '../lib/session';
 
 type Health = {
   status: 'ok' | 'attention';
@@ -19,7 +21,13 @@ type Health = {
 };
 type Totals = { count: number; grossLbp: number; returnsCount: number; returnedLbp: number; netLbp: number; profitLbp: number };
 type Alerts = {
-  channel: { configured: boolean; lastAttempt: { at: string; ok: boolean } | null };
+  channel: {
+    configured: boolean;
+    source: string | null;
+    host: string | null;
+    format: 'json' | 'text';
+    lastAttempt: { at: string; ok: boolean } | null;
+  };
   open: { id: number; label: string; openedAt: string | null }[];
 };
 type Overview = {
@@ -29,8 +37,31 @@ type Overview = {
 };
 
 /** The owner's morning page: is everything fine, and what did the chain sell today (what the branches have sent so far). */
-export function OverviewPage() {
+export function OverviewPage({ me }: { me: Me }) {
   const t = useT();
+  const queryClient = useQueryClient();
+  const [address, setAddress] = useState('');
+  const [format, setFormat] = useState<'json' | 'text'>('json');
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const done = (text: string) => {
+    setNote({ ok: true, text });
+    return queryClient.invalidateQueries({ queryKey: ['alerts'] });
+  };
+  const failed = (e: unknown) => setNote({ ok: false, text: e instanceof ApiError ? e.message : t('That could not be done.') });
+  const saveChannel = useMutation({
+    mutationFn: () => put('/alerts/channel', { url: address.trim(), format }),
+    onSuccess: () => {
+      setAddress(''); // the address is not shown again
+      return done(t('Saved. Send a test message to check it.'));
+    },
+    onError: failed,
+  });
+  const removeChannel = useMutation({ mutationFn: () => del('/alerts/channel'), onSuccess: () => done(t('Removed.')), onError: failed });
+  const sendTest = useMutation({
+    mutationFn: () => post('/alerts/test'),
+    onSuccess: () => done(t('A test message was sent.')),
+    onError: failed,
+  });
   const health = useQuery({ queryKey: ['health'], queryFn: () => get<Health>('/monitoring/branches'), refetchInterval: 60_000 });
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => get<Alerts>('/alerts'), refetchInterval: 60_000 });
   const today = useQuery({ queryKey: ['overview'], queryFn: () => get<Overview>('/reports/overview'), refetchInterval: 60_000 });
@@ -167,11 +198,60 @@ export function OverviewPage() {
           <h2>{t('Messages to the owner')}</h2>
           <p>
             {!alerts.data.channel.configured
-              ? t('No messages are sent. Set ALERT_WEBHOOK_URL in HQ’s settings file to be told when something is wrong.')
+              ? t('No messages are sent. Save a web address below to be told when something is wrong.')
               : alerts.data.channel.lastAttempt && !alerts.data.channel.lastAttempt.ok
                 ? t('The last message could not be delivered.')
                 : t('A message is sent when a problem lasts more than a few minutes, and when it is over.')}
           </p>
+          {alerts.data.channel.host && <p className="muted">{t('Messages go to {host}.', { host: alerts.data.channel.host })}</p>}
+          {isAdmin(me) && (
+            <form
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                saveChannel.mutate();
+              }}
+            >
+              <div className="row">
+                <label className="field">
+                  {t('Web address for messages (https://…)')}
+                  <input type="password" autoComplete="off" value={address} onChange={(e) => setAddress(e.target.value)} />
+                </label>
+                <label className="field">
+                  {t('Format')}
+                  <select value={format} onChange={(e) => setFormat(e.target.value as 'json' | 'text')}>
+                    <option value="json">{t('Slack, Discord or Mattermost')}</option>
+                    <option value="text">{t('ntfy (plain text)')}</option>
+                  </select>
+                </label>
+              </div>
+              <div className="actions">
+                <button
+                  className="btn primary"
+                  disabled={saveChannel.isPending || !address.trim().startsWith('https://') || address.trim().length < 12}
+                >
+                  {t('Save address')}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!alerts.data.channel.configured || sendTest.isPending}
+                  onClick={() => sendTest.mutate()}
+                >
+                  {t('Send a test message')}
+                </button>
+                {alerts.data.channel.source === 'screen' && (
+                  <button type="button" className="btn ghost" onClick={() => removeChannel.mutate()}>
+                    {t('Remove the saved address')}
+                  </button>
+                )}
+              </div>
+              {note && (
+                <div className={`banner ${note.ok ? 'ok' : 'warn'}`} role={note.ok ? 'status' : 'alert'}>
+                  {note.text}
+                </div>
+              )}
+            </form>
+          )}
           {alerts.data.open.length > 0 && (
             <ul>
               {alerts.data.open.map((a) => (

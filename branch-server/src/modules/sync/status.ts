@@ -53,9 +53,29 @@ export type StatusReport = {
   backup: { configured: boolean; lastBackupAt: string | null; stale: boolean; lastOk: boolean | null };
   /** Records recorded here and not yet confirmed by HQ. */
   outbox: number;
+  /** Names of accounts HQ made that could not be added here because an account made here has the same name (docs/12 §37). Names only. */
+  staffClashes: string[];
 };
 
 export type StatusDeps = { db: Database; watch: TillWatch; backups: BackupService; startedAt: number };
+
+/** The HQ accounts that were skipped for a name already used here and are still not here (resolved once the local account is renamed and HQ sends it again). */
+async function staffClashes(db: Database): Promise<string[]> {
+  const rows = await db.all<{ after_json: string | null }>(
+    "SELECT after_json FROM audit_log WHERE action = 'staff.name-taken' ORDER BY id DESC LIMIT 200",
+  );
+  const have = new Set((await db.all<{ hq_id: number }>('SELECT hq_id FROM users WHERE hq_id IS NOT NULL')).map((r) => r.hq_id));
+  const names = new Set<string>();
+  for (const r of rows) {
+    try {
+      const a = JSON.parse(r.after_json ?? '{}') as { username?: unknown; hqId?: unknown };
+      if (typeof a.username === 'string' && typeof a.hqId === 'number' && !have.has(a.hqId)) names.add(a.username.slice(0, 40));
+    } catch {
+      // a damaged audit row says nothing
+    }
+  }
+  return [...names].slice(0, 20);
+}
 
 export async function buildStatusReport(deps: StatusDeps, now: Date = new Date()): Promise<StatusReport> {
   const { db } = deps;
@@ -128,6 +148,7 @@ export async function buildStatusReport(deps: StatusDeps, now: Date = new Date()
       lastOk: backup.lastRun ? backup.lastRun.ok : null,
     },
     outbox: pending,
+    staffClashes: await staffClashes(db),
   };
 }
 

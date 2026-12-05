@@ -89,7 +89,7 @@ describe('the owner is told (US-OPS-alerts)', () => {
     await tickAt(207); // retried
     expect(texts()).toHaveLength(1);
     expect(JSON.stringify(list.body)).not.toContain('very-secret-key');
-    expect(JSON.stringify(list.body)).not.toContain('hooks.example');
+    expect(JSON.stringify(list.body)).not.toContain('services/T000');
     const audit = await hq.app.database.all('SELECT * FROM hq_audit');
     expect(JSON.stringify(audit)).not.toContain('very-secret-key');
   });
@@ -132,5 +132,60 @@ describe('the routes (US-OPS-alerts)', () => {
     } finally {
       await bare.close();
     }
+  });
+});
+
+describe('the address can be set on the screen, and is never shown (US-OPS-alerts)', () => {
+  const SCREEN_URL = 'https://chat.example.test/hook/screen-secret-key-2';
+  it('a screen address wins over the settings file, shows only its host, and can be taken away', async () => {
+    expect((await hq.http.put(`${api}/alerts/channel`).set(adminAuth).send({ url: 'http://chat.example.test/hook/x' })).status).toBe(400); // https only
+    expect((await hq.http.put(`${api}/alerts/channel`).set(adminAuth).send({ url: 'not an address' })).status).toBe(400);
+    expect((await hq.http.put(`${api}/alerts/channel`).send({ url: SCREEN_URL })).status).toBe(401);
+
+    const saved = await hq.http.put(`${api}/alerts/channel`).set(adminAuth).send({ url: SCREEN_URL, format: 'text' });
+    expect(saved.status).toBe(200);
+    expect(saved.body.channel).toMatchObject({ configured: true, source: 'screen', host: 'chat.example.test', format: 'text' });
+    expect(JSON.stringify(saved.body)).not.toContain('screen-secret-key-2');
+    expect(JSON.stringify((await hq.http.get(`${api}/alerts`).set(adminAuth)).body)).not.toContain('screen-secret-key-2');
+
+    sent = [];
+    expect((await hq.http.post(`${api}/alerts/test`).set(adminAuth)).status).toBe(200);
+    expect(sent[0]!.url).toBe(SCREEN_URL); // the screen's address was used, in the screen's format (plain text, not JSON)
+    expect(sent[0]!.body).toContain('Test');
+    expect(() => JSON.parse(sent[0]!.body)).toThrow();
+
+    const removed = await hq.http.delete(`${api}/alerts/channel`).set(adminAuth);
+    expect(removed.body.channel).toMatchObject({ configured: true, source: 'settings file', host: 'hooks.example.test' });
+    sent = [];
+    await hq.http.post(`${api}/alerts/test`).set(adminAuth);
+    expect(sent[0]!.url).toBe(SECRET_URL);
+
+    const audit = JSON.stringify(await hq.app.database.all('SELECT * FROM hq_audit'));
+    expect(audit).not.toContain('screen-secret-key-2');
+    expect(audit).toContain('alerts.channel');
+  });
+});
+
+describe('a branch asking to join is told to the owner (US-OPS-alerts)', () => {
+  it('at once, with only plain characters of what the request said, and again when it is answered', async () => {
+    sent = [];
+    await hq.app.database.run(
+      `INSERT INTO branch_requests (secret_hash, name, kind_wanted, status, created_at) VALUES (?, ?, 'sale', 'pending', ?)`,
+      ['hash-of-a-secret-1', 'Dekwaneh <!channel> @here [click](http://evil.example) shop', at(400).toISOString()],
+    );
+    await tickAt(400); // no waiting: it is not a fault
+    expect(texts()).toHaveLength(1);
+    const first = texts()[0]!;
+    expect(first).toContain('New: a new branch is asking to join the chain: Dekwaneh');
+    for (const bad of ['<', '>', '@', '://', '[', ']', '!', '(', ')'])
+      expect(
+        first.replace('Still going on: Alert shop (AL1): has not been heard from', '').replace('New:', '').replace('HQ:', ''),
+      ).not.toContain(bad);
+    await tickAt(401);
+    expect(sent).toHaveLength(1); // not every minute
+    await hq.app.database.run("UPDATE branch_requests SET status = 'accepted' WHERE secret_hash = 'hash-of-a-secret-1'");
+    await tickAt(402);
+    expect(texts()).toHaveLength(2);
+    expect(texts()[1]).toContain('Answered:');
   });
 });
