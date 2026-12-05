@@ -28,6 +28,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:chain": "node scripts/dev-chain.mjs",
     "check:copies": "node scripts/check-copies.mjs",
+    "dev:databases": "node scripts/dev-databases.mjs",
     "test:copies": "node --test scripts/check-copies.test.mjs",
     "stress": "npm --prefix stress-lab run start",
     "pack:project": "node scripts/pack-project.mjs",

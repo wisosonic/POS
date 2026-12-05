@@ -13,7 +13,12 @@
     "./migrate": "./src/migrate.ts",
     "./mutex": "./src/mutex.ts",
     "./errors": "./src/errors.ts",
-    "./validate": "./src/validate.ts"
+    "./validate": "./src/validate.ts",
+    "./dbconfig": "./src/dbconfig.ts",
+    "./connect": "./src/connect.ts",
+    "./sql": "./src/sql.ts",
+    "./postgres": "./src/postgres.ts",
+    "./mysql": "./src/mysql.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

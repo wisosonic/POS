@@ -1,0 +1,47 @@
+# 25. Choosing the database: SQLite, PostgreSQL or MySQL/MariaDB
+
+Decided 2026-12-05 by the owner. **Every program that keeps a database lets the person who installs it choose the engine and give the credentials, and the program's SQL does not depend on the choice.** This replaces "P8: move to PostgreSQL later" in `PLAN-MULTI-BRANCH.md` with something broader (three engines, chosen by configuration, in every project).
+
+## 1. What is chosen, and where
+
+Programs with a database: the branch server, HQ, the online shop (`marketplace/`), and, because the owner asked for all five, the till's own server (`till/agent`: the journal of the sale in doubt and the item copy) and the stress lab (its run results). The default everywhere stays **SQLite in a file**: nothing set = exactly as before.
+
+A program reads these from its environment (the `service.env` file the installer already uses):
+
+| Setting | Meaning |
+|---|---|
+| `DB_ENGINE` | `sqlite` (default), `postgres` or `mysql` (MySQL 8 and MariaDB 10.6+ are both `mysql`) |
+| `DB_FILE` | sqlite only: the file (each program's own default stays: `./data/pos.db` and so on) |
+| `DB_HOST`, `DB_PORT` | postgres, mysql: the server (port defaults 5432 and 3306) |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | postgres, mysql: the credentials and the database (the database must exist; the program makes its own tables) |
+| `DB_SSL` | `true` to require an encrypted connection (default false; a database on another machine should use it) |
+
+The password is a secret (CLAUDE.md rule 21): it never reaches a log line, an error, an audit row or an answer, and `describeDb()` is the only way a configuration is printed (engine, host, port, name, user: never the password). A wrong or incomplete configuration stops the program at start with a plain message that names the setting. A first-run **screen** to pick and test the engine comes after the settings file works (owner's choice).
+
+## 2. How the SQL stays the same
+
+Business code talks to the `Database` interface (`core/src/adapter.ts`: `one`, `all`, `run`, `tx`) and writes ONE portable dialect, already the rule for converted modules. A driver changes only what the engine needs:
+
+- **Placeholders:** code writes `?`; PostgreSQL gets `$1, $2, ...`.
+- **Quoting:** code writes `"name"` for an identifier that is a reserved word somewhere (`key`, `rank`); MySQL runs with `ANSI_QUOTES` so that works, and with `PIPES_AS_CONCAT` so `||` concatenates.
+- **New ids:** `INSERT ... RETURNING id`. PostgreSQL, SQLite and MariaDB do it natively; the MySQL 8 driver removes `RETURNING id` and answers with the insert id.
+- **Upserts:** `INSERT ... ON CONFLICT (cols) DO UPDATE SET x = excluded.x` / `DO NOTHING`. SQLite and PostgreSQL run it as written; the MySQL driver rewrites it (`ON DUPLICATE KEY UPDATE x = VALUES(x)`; a conflict clause with a WHERE, which MySQL cannot express, is refused at the driver so it is found by the tests, never by a customer).
+- **Numbers:** a count or an amount comes back as a JavaScript number on every engine (PostgreSQL's `bigint` text is converted); money and quantities are integers (`BIGINT`), nothing fractional.
+- **Time:** the application writes ISO-8601 UTC text; no `now()` or `strftime` in code.
+- **Transactions:** one at a time per program on every engine (an in-process lock; the `TX_YIELDED` check stays on SQLite, where the transaction shares the one thread). The code was written for a single writer (an idempotency check, a counter, a customer balance read then written), so a server database does NOT make two sales interleave. Reads outside a transaction use the connection pool. Anything fancier (row locks, `SERIALIZABLE`) is a later, tested step, not an accident.
+
+What is NOT portable and is therefore per engine, behind interfaces: the **migrations** (the schema and above all the append-only triggers, which exist per dialect: SQLite `RAISE(ABORT)`, PostgreSQL plpgsql, MySQL `SIGNAL`), product search, and backup/restore (SQLite's online backup; `pg_dump` and `mysqldump` for the others). Each program keeps one migrations folder per engine (`migrations/sqlite`, `migrations/postgres`, `migrations/mysql`) with the same numbers and names, and a test compares the schemas they produce.
+
+## 3. Stages
+
+Each stage leaves everything working and is reported before the next starts.
+
+1. **Foundation (built first).** `core/src/dbconfig.ts` (the settings above, validated, secret-safe); drivers for PostgreSQL (`pg`) and MySQL/MariaDB (`mysql2`) beside the SQLite one; `connectDatabase(config)`; local throwaway servers for testing (`npm run dev:databases`: PostgreSQL 17, MySQL 8.4 and MariaDB 10.6 downloaded into the git-ignored `.dev-data/dbservers`); one **conformance test** run against all three engines (placeholders, ids, upserts, numbers, transactions, rollback, the secret never in an error). Copied to every project's `core` (`check:copies`).
+2. **Convert the legacy code** to the adapter: the branch server still has about 38 files and 190 statements on `better-sqlite3` directly (CLAUDE.md "Converted modules"), plus the migration runner, the reports worker and the backup code. Nothing else can run on another engine until they are.
+3. **PostgreSQL schema:** `migrations/postgres` for the branch server and HQ, the append-only triggers, the whole test suite run on it.
+4. **MySQL and MariaDB schema,** the same way.
+5. **The online shop, the till's own server and the stress lab** (small schemas), the data move tool (`db:move`: copy a database from one engine to another and re-check every invariant), backups per engine, the installation manuals, the first-run screen.
+
+## 4. Where it stands
+
+See the Progress section of `PLAN-MULTI-BRANCH.md` (the newest 2026-12-05 line).
