@@ -213,7 +213,7 @@ export type ProductQuery = {
   cursor?: number;
 };
 
-const likeEscape = (text: string) => text.replace(/[\\%_]/g, (c) => `\\${c}`);
+const likeEscape = (text: string) => text.replace(/[!%_]/g, (c) => `!${c}`); // escape character `!`: a backslash means something else in MySQL
 
 export async function listProducts(q: Queryable, f: ProductQuery): Promise<{ data: ProductRow[]; nextCursor: number | null }> {
   const where: string[] = [];
@@ -229,7 +229,7 @@ export async function listProducts(q: Queryable, f: ProductQuery): Promise<{ dat
   if (f.cursor) filter('id > ?', f.cursor);
   const text = f.q?.trim();
   if (text) {
-    where.push(`(name LIKE ? ESCAPE '\\' OR barcode = ? OR barcode LIKE ? ESCAPE '\\')`);
+    where.push(`(name LIKE ? ESCAPE '!' OR barcode = ? OR barcode LIKE ? ESCAPE '!')`);
     params.push(`%${likeEscape(text)}%`, text, `${likeEscape(text)}%`);
   }
   const rows = await q.all<ProductRow>(

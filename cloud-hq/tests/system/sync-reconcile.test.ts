@@ -138,7 +138,9 @@ describe('when a branch and HQ agree (US-HQ-reconcile)', () => {
 
 describe('when something is lost or changed at HQ', () => {
   it('a row that went missing at HQ is found, said once, and shows which table and by how much', async () => {
-    await hq.app.database.run('DELETE FROM expenses WHERE branch_id = 1 AND id = (SELECT MIN(id) FROM expenses WHERE branch_id = 1)');
+    // (the row's id is read first: MySQL refuses to delete from a table its own sub-select reads)
+    const first = await hq.app.database.one<{ id: number }>('SELECT MIN(id) AS id FROM expenses WHERE branch_id = 1');
+    await hq.app.database.run('DELETE FROM expenses WHERE branch_id = 1 AND id = ?', [first!.id]);
     expect((await control()) as unknown).toMatchObject({ mismatched: 1 });
     const bad = (await report('&onlyMismatch=true')).data;
     expect(bad).toHaveLength(1);

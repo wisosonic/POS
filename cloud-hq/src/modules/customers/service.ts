@@ -46,7 +46,7 @@ export type SharedCustomer = {
 
 type Row = { phone_key: string; branch_id: number; branch: string; customer_id: number; name: string; balance_lbp: number };
 
-const likeEscape = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+const likeEscape = (s: string) => s.replace(/[!%_]/g, (c) => `!${c}`); // escape character `!`: a backslash means something else in MySQL
 
 /** One person per phone key, with what they owe at each branch and in all. `q` matches a name or a phone key; `owing` keeps only those who owe. */
 export async function listSharedCustomers(
@@ -63,9 +63,7 @@ export async function listSharedCustomers(
     const asKey = phoneKey(opts.q);
     const like = `%${likeEscape(opts.q.toLowerCase())}%`;
     where.push(
-      asKey
-        ? `(k.phone_key = ? OR LOWER(c.name) LIKE ? ESCAPE '\\')`
-        : `(LOWER(c.name) LIKE ? ESCAPE '\\' OR k.phone_key LIKE ? ESCAPE '\\')`,
+      asKey ? `(k.phone_key = ? OR LOWER(c.name) LIKE ? ESCAPE '!')` : `(LOWER(c.name) LIKE ? ESCAPE '!' OR k.phone_key LIKE ? ESCAPE '!')`,
     );
     params.push(...(asKey ? [asKey, like] : [like, like]));
   }

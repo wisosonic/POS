@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import type { Database } from '@pos/core/adapter';
 import { adminAuth, startHq, type Hq } from '../helpers';
 import { createProduct } from '../../src/modules/catalog/products';
 import { api, auth, startFreshBranch, until, type FreshBranch } from './freshBranch';
@@ -191,8 +192,12 @@ describe('a large first sync', () => {
       const hqCount = (await hq.app.database.one<{ n: number }>('SELECT COUNT(*) AS n FROM products'))!.n;
       const count = async () => (await b2.app.database.one<{ n: number }>('SELECT COUNT(*) AS n FROM products'))!.n;
       expect(await until(async () => (await count()) === hqCount, 60_000)).toBe(true);
-      const sum = 'SELECT COUNT(*) AS n, SUM(price_minor) AS price, SUM(id) AS ids, SUM(length(name)) AS names FROM products';
+      const sum = 'SELECT COUNT(*) AS n, SUM(price_minor) AS price, SUM(id) AS ids FROM products';
       expect(await b2.app.database.one(sum)).toEqual(await hq.app.database.one(sum));
+      // the names, counted in characters here: SQL's length() counts characters on SQLite and PostgreSQL but bytes on MySQL, and this branch is SQLite
+      const chars = async (d: Database) =>
+        (await d.all<{ name: string }>('SELECT name FROM products')).reduce((n, r) => n + [...r.name].length, 0);
+      expect(await chars(b2.app.database)).toBe(await chars(hq.app.database));
     } finally {
       await b2.close();
     }

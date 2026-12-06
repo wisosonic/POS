@@ -63,14 +63,26 @@ export async function openTestDatabase(
   const admin = await connectDatabase(server);
   const dbName = existing ?? `pos_t_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6)}`;
   if (!existing)
-    await admin.run(server.engine === 'postgres' ? `CREATE DATABASE ${dbName}` : `CREATE DATABASE ${dbName} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`);
+    await admin.run(
+      server.engine === 'postgres' ? `CREATE DATABASE ${dbName}` : `CREATE DATABASE ${dbName} CHARACTER SET utf8mb4 COLLATE utf8mb4_bin`,
+    );
   const db = await connectDatabase({ ...server, database: dbName });
   return {
     db,
     name: dbName,
     cleanup: async () => {
       await db.close?.();
-      await admin.run(`DROP DATABASE IF EXISTS ${dbName}`);
+      // Windows can still hold a file of a database an instant after its connections closed ("Directory not empty"): try again a few times
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await admin.run(`DROP DATABASE IF EXISTS ${dbName}`);
+          break;
+        } catch (err) {
+          void err;
+          if (attempt >= 5) break; // a test database left behind is harmless: `npm run dev:databases -- prune` drops them
+          await new Promise((r) => setTimeout(r, 500 * attempt));
+        }
+      }
       await admin.close?.();
     },
   };

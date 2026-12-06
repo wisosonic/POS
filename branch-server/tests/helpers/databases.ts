@@ -59,7 +59,17 @@ export async function openTestDatabase(
     db,
     cleanup: async () => {
       await db.close?.();
-      await admin.run(`DROP DATABASE ${dbName}`);
+      // Windows can still hold a file of a database an instant after its connections closed ("Directory not empty"): try again a few times
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await admin.run(`DROP DATABASE IF EXISTS ${dbName}`);
+          break;
+        } catch (err) {
+          void err;
+          if (attempt >= 5) break; // a test database left behind is harmless: `npm run dev:databases -- prune` drops them
+          await new Promise((r) => setTimeout(r, 500 * attempt));
+        }
+      }
       await admin.close?.();
     },
   };

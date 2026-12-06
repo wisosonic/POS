@@ -40,6 +40,12 @@ export interface Database extends Queryable {
    * code was written for a single writer. Rolls back if `fn` throws. Calling `tx` inside a transaction joins it.
    */
   tx<T>(fn: (tx: Queryable) => Promise<T>): Promise<T>;
+  /**
+   * Run `fn` on a read-only view of ONE moment of the database, without taking the writers' turn (a backup reads for minutes while the tills keep selling).
+   * The engine's own snapshot: SQLite a second read connection inside a read transaction, PostgreSQL REPEATABLE READ, MySQL/MariaDB a consistent snapshot.
+   * Optional: a driver without it is read on the database itself.
+   */
+  snapshot?<T>(fn: (q: Queryable) => Promise<T>): Promise<T>;
   /** Close the connection(s). The server drivers wait for statements in flight. */
   close?(): Promise<void>;
 }

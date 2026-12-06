@@ -184,5 +184,5 @@ describe('shutting down', () => {
     expect(Date.now() - started).toBeLessThan(3000);
     await own.close();
     await aHq.close();
-  }, 60_000); // two databases are made and migrated first; on a server engine that takes a while
+  }, 240_000); // two databases are made and migrated first; on a server engine that takes a while
 });

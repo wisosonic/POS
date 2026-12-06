@@ -416,7 +416,7 @@ export async function transfersReport(
     reason: string;
     note: string | null;
     shipped_at: string;
-    lines: number;
+    line_count: number;
     qty: number;
     receipt_id: number | null;
     received_at: string | null;
@@ -424,7 +424,7 @@ export async function transfersReport(
     deliverable: number | null;
   }>(
     `SELECT i.id, i.from_branch_id, i.to_branch_id, i.shipment_id, i.reason, i.note, i.shipped_at,
-            (SELECT COUNT(*) FROM incoming_shipment_items x WHERE x.incoming_id = i.id) AS lines,
+            (SELECT COUNT(*) FROM incoming_shipment_items x WHERE x.incoming_id = i.id) AS line_count,
             (SELECT COALESCE(SUM(x.qty_milli), 0) FROM incoming_shipment_items x WHERE x.incoming_id = i.id) AS qty,
             r.id AS receipt_id, r.created_at AS received_at,
             (SELECT COALESCE(SUM(ri.qty_counted_milli - ri.qty_expected_milli), 0) FROM receipt_items ri WHERE ri.branch_id = r.branch_id AND ri.receipt_id = r.id) AS difference,
@@ -446,7 +446,7 @@ export async function transfersReport(
     reason: r.reason,
     note: r.note,
     shippedAt: r.shipped_at,
-    lines: r.lines,
+    lines: r.line_count,
     qtyMilli: r.qty,
     status: r.receipt_id !== null ? 'received' : r.deliverable === null ? 'undeliverable' : 'in_transit',
     receivedAt: r.received_at,
@@ -616,8 +616,8 @@ export async function requestsReport(
 /** What shops asked for that no stock branch could supply, by product (docs/15 §5): the demand central buying can see. */
 export async function unmetDemand(q: Queryable, opts: { from: string; to: string; branchId?: number }) {
   const b = branchClause('r', opts.branchId);
-  const rows = await q.all<{ product_id: number; name: string | null; unavailable: number; wanted: number; lines: number }>(
-    `SELECT s.product_id, MAX(p.name) AS name, SUM(s.unavailable_milli) AS unavailable, SUM(s.wanted_milli) AS wanted, COUNT(*) AS lines
+  const rows = await q.all<{ product_id: number; name: string | null; unavailable: number; wanted: number; line_count: number }>(
+    `SELECT s.product_id, MAX(p.name) AS name, SUM(s.unavailable_milli) AS unavailable, SUM(s.wanted_milli) AS wanted, COUNT(*) AS line_count
      FROM request_status s JOIN stock_requests r ON r.branch_id = s.for_branch_id AND r.id = s.request_id LEFT JOIN products p ON p.id = s.product_id
      WHERE s.unavailable_milli > 0 AND r.created_at >= ? AND r.created_at <= ?${b.sql}
      GROUP BY s.product_id ORDER BY unavailable DESC, name`,
@@ -628,6 +628,6 @@ export async function unmetDemand(q: Queryable, opts: { from: string; to: string
     name: r.name ?? `Product ${r.product_id}`,
     unavailableMilli: r.unavailable,
     wantedMilli: r.wanted,
-    lines: r.lines,
+    lines: r.line_count,
   }));
 }

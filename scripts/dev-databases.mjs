@@ -7,6 +7,7 @@
 //   node scripts/dev-databases.mjs start [all|postgres|mysql|mariadb]
 //   node scripts/dev-databases.mjs stop  [all|postgres|mysql|mariadb]
 //   node scripts/dev-databases.mjs status
+//   node scripts/dev-databases.mjs prune           drop the pos_t_* databases tests left behind
 //
 // `start` writes .dev-data/dbservers/servers.json: the settings the tests read (tests/helpers/databases.ts).
 import { spawn, spawnSync } from 'node:child_process';
@@ -134,7 +135,10 @@ async function startPostgres() {
 async function startSql(kind) {
   const s = SERVERS[kind];
   const dir = join(base, `data-${kind}`);
-  if (await open(s.port)) return log(`${s.label} already answering on ${s.port}`);
+  if (await open(s.port)) {
+    sqlSetup(kind); // the test database and user, if something removed them
+    return log(`${s.label} already answering on ${s.port}`);
+  }
   if (!existsSync(dir)) {
     log(`${s.label}: first start, making the data folder ...`);
     if (kind === 'mysql') {
@@ -185,6 +189,32 @@ else if (cmd === 'start') {
 } else if (cmd === 'stop') {
   for (const k of kinds) await stopOne(k);
   await writeServers();
+} else if (cmd === 'prune') {
+  // drop the test databases (pos_t_*) that tests left behind (a drop that Windows refused at the time)
+  const servers = JSON.parse(readFileSync(join(base, 'servers.json'), 'utf8'));
+  for (const [kind, cfg] of Object.entries(servers)) {
+    if (kind === 'postgres') {
+      const pg = createRequire(join(root, 'branch-server', 'package.json'))('pg');
+      const c = new pg.Client({ host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password, database: 'postgres' });
+      await c.connect();
+      const names = (await c.query("SELECT datname FROM pg_database WHERE datname LIKE 'pos!_t!_%' ESCAPE '!'")).rows.map((r) => r.datname);
+      for (const n of names) await c.query(`DROP DATABASE IF EXISTS ${n}`).catch((e) => log(`  could not drop ${n}: ${e.message}`));
+      await c.end();
+      log(`PostgreSQL: dropped ${names.length}`);
+    } else {
+      const my = createRequire(join(root, 'branch-server', 'package.json'))('mysql2/promise');
+      const c = await my.createConnection({ host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password, ssl: cfg.ssl ? { rejectUnauthorized: false } : undefined });
+      const [rows] = await c.query("SELECT schema_name AS name FROM information_schema.schemata WHERE schema_name LIKE 'pos!_t!_%' ESCAPE '!'");
+      // MariaDB on Windows sometimes leaves a half-written trigger file (*.TRG-) that makes DROP DATABASE refuse ("Directory not empty"): remove it first
+      for (const r of rows) {
+        const dir = join(base, `data-${kind}`, String(Object.values(r)[0]));
+        if (existsSync(dir)) for (const f of readdirSync(dir)) if (f.endsWith('.TRG-')) rmSync(join(dir, f), { force: true });
+      }
+      for (const r of rows) await c.query(`DROP DATABASE IF EXISTS ${Object.values(r)[0]}`).catch((e) => log(`  could not drop ${Object.values(r)[0]}: ${e.message}`));
+      await c.end();
+      log(`${SERVERS[kind].label}: dropped ${rows.length}`);
+    }
+  }
 } else if (cmd === 'status') {
   for (const [k, s] of Object.entries(SERVERS)) log(`${s.label.padEnd(14)} ${(await open(s.port)) ? 'running' : 'stopped'} (port ${s.port})`);
 } else {
