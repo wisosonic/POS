@@ -226,6 +226,8 @@ To go back: stop the task, put the old folder back, restore the `pre-upgrade` co
 
 ### Choosing the database (optional)
 
+**The easy way (before the owner's account exists):** on the HQ machine, open `http://127.0.0.1:4000/first-run`. Above the owner's form, press **Use PostgreSQL or MySQL instead**, fill in the address, port, database name, user name and password of an **empty** database, press **Test the connection** (it must say *empty and ready*) and **Use this database**. HQ restarts by itself and the page carries on. It is closed once the owner's account exists, and works only on the HQ machine itself (never through the public address). It writes `C:\POS-HQ\database.json` (with the password: keep that folder to administrators); if HQ will not start afterwards, delete that file. **The settings below are the other way and win over the page.**
+
 HQ keeps its data in one file by default (`DATABASE_PATH`), and **nothing needs to be set for that**. To use a database server instead, make an **empty database** on it first (PostgreSQL 13+, MySQL 8 or MariaDB 10.6+), then add these lines to `C:\POS-HQ\service.env` and restart. The program makes its own tables the first time it starts.
 
 | Setting | Meaning |

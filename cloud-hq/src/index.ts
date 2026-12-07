@@ -22,6 +22,7 @@ const builtScreen = fileURLToPath(new URL('../web/dist', import.meta.url));
 const defaultWebDist = () => (existsSync(builtScreen) ? builtScreen : undefined);
 const databasePath = resolve(config.databasePath);
 mkdirSync(dirname(databasePath), { recursive: true });
+const RESTART_EXIT_CODE = 75;
 function refuse(message: string): never {
   process.stderr.write(`${message}\n`);
   process.exit(1);
@@ -73,6 +74,11 @@ const app = await buildCentral({
     keep: config.backupKeep,
   },
   alerts: { webhookUrl: config.alertWebhookUrl, format: config.alertFormat },
+  // The database was chosen on the first-run page: stop, and the launcher (run.bat, npm run dev, the Windows task) starts HQ again on it.
+  restart: () => {
+    app.log.info('stopping so HQ can start again on the chosen database');
+    void app.close().then(() => process.exit(RESTART_EXIT_CODE));
+  },
   logger: true,
 });
 app.log.info({ database: describeDb(config.db) }, 'HQ database ready');

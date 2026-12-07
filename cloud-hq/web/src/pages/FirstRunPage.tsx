@@ -6,6 +6,7 @@ import { ApiError, api, get, post } from '../lib/api';
 import { useT } from '../lib/lang';
 import type { Me } from '../lib/session';
 import { isAdmin } from '../lib/session';
+import { DatabaseChoice } from './DatabaseChoice';
 import { parseRate } from './RatesPage';
 
 type SetupState = { needsSetup: boolean; fromThisMachine: boolean };
@@ -132,64 +133,67 @@ export function FirstRunPage({ me, onSignedIn }: { me: Me | null; onSignedIn: (t
               </div>
             </section>
           ) : (
-            <form className="card" style={card} onSubmit={(e) => void makeOwner(e)} data-testid="first-run-owner">
-              <h2>{t('Make the owner’s account')}</h2>
-              <p>
-                {t(
-                  'This account can do everything at HQ. Keep its password somewhere safe: it can only be reset on the HQ machine. Everyone else gets their own account later (Staff), never a shared one.',
-                )}
-              </p>
-              {errorBox}
-              <label className="field">
-                {t('Your name')}
-                <input
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  maxLength={120}
-                  autoComplete="name"
-                  autoFocus
-                  data-testid="first-run-fullname"
-                />
-              </label>
-              <label className="field">
-                {t('Sign-in name')}
-                <input
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  maxLength={40}
-                  autoComplete="username"
-                  spellCheck={false}
-                  data-testid="first-run-username"
-                />
-                <span className="muted small">{t('3 to 40 letters, digits, dot, dash or underscore.')}</span>
-              </label>
-              <label className="field">
-                {t('Password')}
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="new-password"
-                  data-testid="first-run-password"
-                />
-                <span className="muted small">{t('At least 12 characters.')}</span>
-              </label>
-              <label className="field">
-                {t('Password again')}
-                <input
-                  type="password"
-                  value={again}
-                  onChange={(e) => setAgain(e.target.value)}
-                  autoComplete="new-password"
-                  data-testid="first-run-password2"
-                />
-              </label>
-              <div>
-                <button className="btn primary" type="submit" disabled={busy} data-testid="first-run-make-owner">
-                  {busy ? t('Making…') : t('Make the account')}
-                </button>
-              </div>
-            </form>
+            <>
+              <DatabaseChoice />
+              <form className="card" style={card} onSubmit={(e) => void makeOwner(e)} data-testid="first-run-owner">
+                <h2>{t('Make the owner’s account')}</h2>
+                <p>
+                  {t(
+                    'This account can do everything at HQ. Keep its password somewhere safe: it can only be reset on the HQ machine. Everyone else gets their own account later (Staff), never a shared one.',
+                  )}
+                </p>
+                {errorBox}
+                <label className="field">
+                  {t('Your name')}
+                  <input
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    maxLength={120}
+                    autoComplete="name"
+                    autoFocus
+                    data-testid="first-run-fullname"
+                  />
+                </label>
+                <label className="field">
+                  {t('Sign-in name')}
+                  <input
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    maxLength={40}
+                    autoComplete="username"
+                    spellCheck={false}
+                    data-testid="first-run-username"
+                  />
+                  <span className="muted small">{t('3 to 40 letters, digits, dot, dash or underscore.')}</span>
+                </label>
+                <label className="field">
+                  {t('Password')}
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="new-password"
+                    data-testid="first-run-password"
+                  />
+                  <span className="muted small">{t('At least 12 characters.')}</span>
+                </label>
+                <label className="field">
+                  {t('Password again')}
+                  <input
+                    type="password"
+                    value={again}
+                    onChange={(e) => setAgain(e.target.value)}
+                    autoComplete="new-password"
+                    data-testid="first-run-password2"
+                  />
+                </label>
+                <div>
+                  <button className="btn primary" type="submit" disabled={busy} data-testid="first-run-make-owner">
+                    {busy ? t('Making…') : t('Make the account')}
+                  </button>
+                </div>
+              </form>
+            </>
           )}
         </div>
       </main>

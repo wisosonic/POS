@@ -1,4 +1,4 @@
-// Choosing the database on the first-run page, against a REAL fresh branch server and a REAL database server (npm run test:first-run-db; docs/23 §3a).
+// Choosing the database on the first-run page, against a REAL fresh branch server (or HQ: `npm run test:first-run-db-hq`) and a REAL database server (npm run test:first-run-db; docs/23 §3a).
 //
 // Starts a fresh branch server as a program, restarted by this script when it stops with exit code 75 (what the launchers do), then drives it in a real browser:
 //   1. The first-run page shows which database is in use (SQLite) and offers PostgreSQL / MySQL.
@@ -16,6 +16,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const HQ = process.argv.includes('--hq');
+const APP = HQ ? 'cloud-hq' : 'branch-server';
 const FLAVOUR = process.env.POS_TEST_ENGINE ?? 'postgres';
 const servers = join(repo, '.dev-data', 'dbservers', 'servers.json');
 if (!existsSync(servers)) {
@@ -47,7 +49,7 @@ let stopping = false;
 const log = openSync(join(work, 'branch.log'), 'a');
 function launch(env) {
   const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
-    cwd: join(repo, 'branch-server'),
+    cwd: join(repo, APP),
     env: { ...process.env, ALERT_WEBHOOK_URL: '', FORCE_COLOR: '0', HOST: '127.0.0.1', ...env },
     stdio: ['ignore', log, log],
   });
@@ -72,7 +74,7 @@ const tail = () => {
 
 async function main() {
   console.log('first run (database): building the till screens');
-  const built = spawnSync('npm', ['run', 'build'], { cwd: join(repo, 'till'), shell: process.platform === 'win32', encoding: 'utf8' });
+  const built = spawnSync('npm', ['run', 'build'], { cwd: join(repo, HQ ? 'cloud-hq' : 'till'), shell: process.platform === 'win32', encoding: 'utf8' });
   if (built.status !== 0) throw new Error(`build failed\n${(built.stderr || built.stdout).slice(-600)}`);
 
   // an empty database for the shop to choose
@@ -91,7 +93,7 @@ async function main() {
     UPLOADS_DIR: join(work, 'branch', 'uploads'),
     BACKUP_DIR: join(work, 'branch', 'backups'),
     JWT_SECRET: 'first-run-db-secret-'.padEnd(40, 'x'),
-    WEB_DIST: join(repo, 'till', 'web', 'dist'),
+    WEB_DIST: HQ ? join(repo, 'cloud-hq', 'web', 'dist') : join(repo, 'till', 'web', 'dist'),
   });
   const up = async () => {
     for (let i = 0; i < 120; i++) {
@@ -143,12 +145,12 @@ async function main() {
     await page.getByTestId('first-run-username').fill('owner');
     await page.getByTestId('first-run-password').fill('first-run-db-password');
     await page.getByTestId('first-run-password2').fill('first-run-db-password');
-    await page.getByTestId('first-run-make-admin').click();
+    await page.getByTestId(HQ ? 'first-run-make-owner' : 'first-run-make-admin').click();
     await page.getByTestId('first-run-step').getByText(/Step 2/).waitFor();
     must(true, 'the first admin is made and the page goes on to step 2');
 
     const check = await connectDatabase({ ...server, database: dbName });
-    const tables = (await check.one('SELECT COUNT(*) AS n FROM users'))?.n;
+    const tables = (await check.one(`SELECT COUNT(*) AS n FROM ${HQ ? 'hq_users' : 'users'}`))?.n;
     await check.close?.();
     must(Number(tables) === 1, 'the new database really holds the server\'s tables and that admin');
     must(existsSync(join(work, 'branch', 'database.json')) && !existsSync(join(work, 'branch', 'pos.db-nothing')), 'the choice is a file beside the database, for the next start');

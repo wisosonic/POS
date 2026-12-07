@@ -47,6 +47,8 @@ export async function startHq(
     alerts?: import('../src/modules/alerts/service').AlertsOptions;
     /** Online orders one customer may have live at once. The tests place many orders for one customer, so it is high unless a test is about the limit. */
     maxOpenOrders?: number;
+    /** Called when HQ asks to be restarted (the database chosen on the first-run page). */
+    restart?: () => void;
   } = {},
 ): Promise<Hq> {
   // SQLite (the default): a file of its own. Another engine (POS_TEST_ENGINE): a database of its own on the throwaway server, brought back by name.
@@ -75,6 +77,7 @@ export async function startHq(
     rateLimit: options.rateLimit,
     allowedHosts: options.allowedHosts,
     webDist: options.webDist,
+    restart: options.restart,
     maxOpenOrders: options.maxOpenOrders ?? 1000,
     alerts: { schedule: false, ...options.alerts },
     backup: options.backup ? { at: '02:00', keep: 30, schedule: false, ...options.backup } : undefined,

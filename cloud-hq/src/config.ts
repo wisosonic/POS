@@ -1,4 +1,5 @@
 import { loadDbConfig, type DbConfig } from '@pos/core/dbconfig';
+import { dbSettingsPath, readDbSettings } from './db/settingsFile';
 
 export type CentralConfig = {
   /** Which database and how to reach it (docs/25-database-engines.md §1): SQLite unless `DB_ENGINE` says otherwise. */
@@ -62,7 +63,9 @@ export function loadCentralConfig(env: NodeJS.ProcessEnv = process.env): Central
   const port = Number(env.PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be a port number');
   const fileDefault = env.DATABASE_PATH ?? './data/hq/hq.db';
-  const db = loadDbConfig(env, fileDefault); // a wrong setting stops HQ here, naming it
+  // `DB_ENGINE` in the environment (the settings file) wins; otherwise the choice made on the first-run page (database.json beside the database file), if any.
+  const saved = env.DB_ENGINE ? null : readDbSettings(dbSettingsPath(fileDefault));
+  const db = loadDbConfig(saved ? { ...env, ...saved } : env, fileDefault); // a wrong setting stops HQ here, naming it
   return {
     db,
     databasePath: db.engine === 'sqlite' ? db.file : fileDefault,

@@ -68,6 +68,10 @@ declare module 'fastify' {
     marketLimits: { maxOpenOrders: number };
     /** The folder product pictures are kept in (named by their content, docs/12 §19). */
     uploadsDir: string;
+    /** Where HQ's database file is (or would be): the first-run page saves its database choice beside it. */
+    dbPath: string;
+    /** Stop so the launcher starts HQ again (the entry point exits with code 75). */
+    requestRestart: () => void;
     /** Backups of HQ's database: scheduled, on demand, and reported (docs/07 §3). */
     backups: BackupService;
     /** The watcher that tells the owner when something in the chain is wrong (docs/17 §5a). */
@@ -109,6 +113,8 @@ export type CentralOptions = {
   webDist?: string;
   /** Backups (docs/07 §3). Without a folder there are none. `schedule: false` keeps the timer off (tests). */
   backup?: Omit<BackupSettings, 'uploadsDir'> & { schedule?: boolean };
+  /** Called when HQ must stop and start again (the database was chosen on the first-run page). The entry point exits with code 75; tests leave it out. */
+  restart?: () => void;
   /** Messages to the owner (docs/17 §5a). Without an address nothing is sent, alerts are still kept. `schedule: false` keeps the timer off (tests). */
   alerts?: AlertsOptions;
 };
@@ -135,6 +141,8 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
   });
   app.decorate('registeredRoutes', registeredRoutes);
   app.decorate('database', options.database ?? createSqliteDatabase(db));
+  app.decorate('dbPath', resolve(options.databasePath));
+  app.decorate('requestRestart', options.restart ?? (() => undefined));
   app.decorate('uploadsDir', resolve(options.uploadsDir ?? join(dirname(options.databasePath), 'uploads')));
   const backups = new BackupService(
     db,

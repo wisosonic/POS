@@ -1,9 +1,14 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { connectDatabase } from '@pos/core/connect';
+import { DbConfigError, describeDb, loadDbConfig, type DbConfig } from '@pos/core/dbconfig';
+import { userTables } from '@pos/core/logical';
 import type { Queryable } from '@pos/core/adapter';
 import { AppError, E } from '@pos/core/errors';
 import { parse } from '@pos/core/validate';
 import { hashPassword } from '../../auth/password';
+import { loadCentralConfig } from '../../config';
+import { dbSettingsPath, writeDbSettings } from '../../db/settingsFile';
 import { asStaff, type Staff } from '../staff/context';
 import { checkPassword, createUser, MAX_PASSWORD, normaliseUsername, USERNAME } from '../staff/users';
 
@@ -20,6 +25,17 @@ export function fromThisMachine(req: FastifyRequest): boolean {
   if (req.headers['x-forwarded-for'] || req.headers['forwarded'] || req.headers['x-real-ip']) return false;
   return LOOPBACK.has(req.socket.remoteAddress ?? '');
 }
+
+// Which database HQ uses (docs/25). The page may change it only while the server is brand new, like the first admin.
+const databaseBody = z.object({
+  engine: z.enum(['postgres', 'mysql']),
+  host: z.string().trim().min(1).max(253),
+  port: z.coerce.number().int().min(1).max(65535).optional(),
+  user: z.string().trim().min(1).max(128),
+  password: z.string().max(256).default(''),
+  name: z.string().trim().min(1).max(64),
+  ssl: z.enum(['false', 'true', 'no-verify']).default('false'),
+});
 
 const FIRST_RUN: Staff = {
   id: null,
@@ -66,5 +82,92 @@ export default async function setupRoutes(app: FastifyInstance) {
       return createUser(tx, { username, name: b.name, role: 'admin', passwordHash, mustReset: false });
     });
     return reply.status(201).send({ id: user.id, username: user.username, name: user.name, role: user.role });
+  });
+
+  // ---- Which database (docs/25, docs/23 §3): the same two refusals as the first admin, so a stranger can neither probe from the network nor change a used server.
+  const mayChooseDatabase = async (req: FastifyRequest) => {
+    if (!fromThisMachine(req))
+      throw new AppError(
+        403,
+        'SETUP_FROM_HQ_MACHINE_ONLY',
+        'The database can only be chosen on the HQ machine itself (http://127.0.0.1:4000, or an SSH tunnel to it).',
+      );
+    if (!(await noAccounts(db)))
+      throw E.conflict('ALREADY_SET_UP', 'This HQ already has accounts, so its database can no longer be changed here.');
+  };
+  const toConfig = (b: z.infer<typeof databaseBody>): Extract<DbConfig, { engine: 'postgres' | 'mysql' }> => {
+    try {
+      return loadDbConfig(
+        {
+          DB_ENGINE: b.engine,
+          DB_HOST: b.host,
+          DB_PORT: b.port === undefined ? '' : String(b.port),
+          DB_USER: b.user,
+          DB_PASSWORD: b.password,
+          DB_NAME: b.name,
+          DB_SSL: b.ssl,
+        },
+        '',
+      ) as Extract<DbConfig, { engine: 'postgres' | 'mysql' }>;
+    } catch (err) {
+      if (err instanceof DbConfigError) throw E.validation(err.message);
+      throw err;
+    }
+  };
+  /** Connect, run one statement, and say whether the database holds tables already. The password is taken out of any message. */
+  const probe = async (config: ReturnType<typeof toConfig>): Promise<{ ok: true; empty: boolean } | { ok: false; message: string }> => {
+    let target: Awaited<ReturnType<typeof connectDatabase>> | undefined;
+    try {
+      target = await Promise.race([
+        connectDatabase(config),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`No answer from ${config.host}:${config.port} within 10 seconds.`)), 10_000).unref(),
+        ),
+      ]);
+      await target.one('SELECT 1 AS ok');
+      return { ok: true, empty: (await userTables(target, target.engine)).length === 0 };
+    } catch (err) {
+      let message = (err as Error).message || 'The connection failed.';
+      if (config.password) message = message.split(config.password).join('***');
+      return { ok: false, message: message.slice(0, 400) };
+    } finally {
+      await target?.close?.().catch(() => undefined);
+    }
+  };
+
+  app.get('/setup/database', async (req) => {
+    const config = loadCentralConfig();
+    const may = fromThisMachine(req) && (await noAccounts(db));
+    return { canChange: may, ...(may ? { database: describeDb(config.db), engine: config.db.engine } : {}) };
+  });
+
+  app.post('/setup/database/test', { config: { rateLimit: { max: 12, timeWindow: '1 minute' } }, bodyLimit: 4 * 1024 }, async (req) => {
+    await mayChooseDatabase(req);
+    return probe(toConfig(parse(databaseBody, req.body)));
+  });
+
+  app.post('/setup/database', { config: { rateLimit: LIMIT }, bodyLimit: 4 * 1024 }, async (req, reply) => {
+    await mayChooseDatabase(req);
+    const b = parse(databaseBody, req.body);
+    const config = toConfig(b);
+    const result = await probe(config);
+    if (!result.ok) throw E.validation(`The database could not be reached: ${result.message}`);
+    if (!result.empty)
+      throw E.conflict(
+        'DATABASE_NOT_EMPTY',
+        'This database already has tables. Make a new, empty database for this shop and use that one.',
+      );
+    writeDbSettings(dbSettingsPath(app.dbPath), {
+      DB_ENGINE: b.engine,
+      DB_HOST: b.host,
+      DB_PORT: String(config.port),
+      DB_USER: b.user,
+      DB_PASSWORD: b.password,
+      DB_NAME: b.name,
+      DB_SSL: b.ssl,
+    });
+    app.log.info({ database: describeDb(config) }, 'database chosen on the first-run page; restarting');
+    void reply.status(202).send({ restarting: true });
+    setTimeout(() => app.requestRestart(), 500).unref();
   });
 }

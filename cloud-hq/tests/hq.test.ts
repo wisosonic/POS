@@ -172,6 +172,10 @@ describe('protecting HQ itself (it is the first part reachable from the internet
     // First run (docs/23 §7): whether HQ still needs its first admin, and making that admin. No accounts yet, from the HQ machine only.
     'GET /api/v1/setup/state',
     'POST /api/v1/setup/admin',
+    // Which database (docs/23 §3a): the same gates as the first admin; the password never comes back.
+    'GET /api/v1/setup/database',
+    'POST /api/v1/setup/database/test',
+    'POST /api/v1/setup/database',
     'POST /api/v1/market/enrol',
     'POST /api/v1/auth/login',
     'GET /api/v1/print/payslips/:token',

@@ -9,6 +9,7 @@ const CONFIG = {
       code: 33,
       dir: '.',
       cmd: 'npm run start',
+      restartOn: 75,
       port: 4000,
       health: 'http://127.0.0.1:4000/api/v1/healthz',
       json: true,
@@ -135,9 +136,9 @@ function launch(p) {
   child.stderr.on('data', (d) => say(p, d));
   child.on('exit', (code) => {
     if (!stopping && p.restartOn !== undefined && code === p.restartOn) {
-      // A restore chosen on the Backups screen stops the server on purpose, to put the backup in place: start it again.
+      // The first-run page's database choice stops HQ on purpose, to start again on that database: start it again.
       children.splice(children.indexOf(child), 1);
-      process.stdout.write(`\n${p.label} stopped to put a restored backup in place. Starting it again…\n`);
+      process.stdout.write(`\n${p.label} stopped to start again on the chosen database. Starting it again…\n`);
       launch(p);
     } else if (!stopping) {
       process.exitCode = code || 1;
