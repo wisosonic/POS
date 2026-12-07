@@ -16,7 +16,7 @@ A program reads these from its environment (the `service.env` file the installer
 | `DB_USER`, `DB_PASSWORD`, `DB_NAME` | postgres, mysql: the credentials and the database (the database must exist; the program makes its own tables) |
 | `DB_SSL` | `true` to require an encrypted connection (default false; a database on another machine should use it) |
 
-The password is a secret (CLAUDE.md rule 21): it never reaches a log line, an error, an audit row or an answer, and `describeDb()` is the only way a configuration is printed (engine, host, port, name, user: never the password). A wrong or incomplete configuration stops the program at start with a plain message that names the setting. A first-run **screen** to pick and test the engine comes after the settings file works (owner's choice).
+The password is a secret (CLAUDE.md rule 21): it never reaches a log line, an error, an audit row or an answer, and `describeDb()` is the only way a configuration is printed (engine, host, port, name, user: never the password). A wrong or incomplete configuration stops the program at start with a plain message that names the setting. The first-run **screen** to pick and test the engine is built for the branch server (docs/23 §3a: `database.json`, three guarded open doors, a restart); it is not built for HQ, the shop or the till's own server yet.
 
 ## 2. How the SQL stays the same
 

@@ -7,6 +7,7 @@ import { ApiError, get, patch, post } from '../../lib/api';
 import { useSession } from '../../store/session';
 import { useT } from '../../store/lang';
 import { JoinChainWizard, type JoinView } from '../settings/JoinChainWizard';
+import { DatabaseChoice } from './DatabaseChoice';
 
 type SetupState = { needsSetup: boolean; fromThisPc: boolean };
 type Step = 'admin' | 'shop' | 'chain' | 'ready';
@@ -166,64 +167,67 @@ export function FirstRunPage() {
             </div>
           </section>
         ) : (
-          <form onSubmit={(e) => void makeAdmin(e)} className="card" style={card} data-testid="first-run-admin">
-            <h2 style={{ margin: 0 }}>{t('Make the first admin')}</h2>
-            <p style={{ margin: 0 }}>
-              {t(
-                'The admin looks after the shop’s settings, users and tills. Keep the password somewhere safe: it can only be reset on the server PC.',
-              )}
-            </p>
-            {errorBox}
-            <label className="field">
-              {t('Your name')}
-              <input
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                maxLength={100}
-                autoComplete="name"
-                autoFocus
-                data-testid="first-run-fullname"
-              />
-            </label>
-            <label className="field">
-              {t('Username')}
-              <input
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                maxLength={32}
-                autoComplete="username"
-                spellCheck={false}
-                data-testid="first-run-username"
-              />
-              <span className="hint">{t('Letters, digits, dot, dash or underscore (3 to 32).')}</span>
-            </label>
-            <label className="field">
-              {t('Password')}
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                data-testid="first-run-password"
-              />
-              <span className="hint">{t('At least 10 characters.')}</span>
-            </label>
-            <label className="field">
-              {t('Password again')}
-              <input
-                type="password"
-                value={again}
-                onChange={(e) => setAgain(e.target.value)}
-                autoComplete="new-password"
-                data-testid="first-run-password2"
-              />
-            </label>
-            <div className="toolbar" style={{ margin: 0 }}>
-              <button className="btn primary big" type="submit" disabled={busy} data-testid="first-run-make-admin">
-                {busy ? t('Making…') : t('Make the admin')}
-              </button>
-            </div>
-          </form>
+          <>
+            <DatabaseChoice />
+            <form onSubmit={(e) => void makeAdmin(e)} className="card" style={card} data-testid="first-run-admin">
+              <h2 style={{ margin: 0 }}>{t('Make the first admin')}</h2>
+              <p style={{ margin: 0 }}>
+                {t(
+                  'The admin looks after the shop’s settings, users and tills. Keep the password somewhere safe: it can only be reset on the server PC.',
+                )}
+              </p>
+              {errorBox}
+              <label className="field">
+                {t('Your name')}
+                <input
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  maxLength={100}
+                  autoComplete="name"
+                  autoFocus
+                  data-testid="first-run-fullname"
+                />
+              </label>
+              <label className="field">
+                {t('Username')}
+                <input
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  maxLength={32}
+                  autoComplete="username"
+                  spellCheck={false}
+                  data-testid="first-run-username"
+                />
+                <span className="hint">{t('Letters, digits, dot, dash or underscore (3 to 32).')}</span>
+              </label>
+              <label className="field">
+                {t('Password')}
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
+                  data-testid="first-run-password"
+                />
+                <span className="hint">{t('At least 10 characters.')}</span>
+              </label>
+              <label className="field">
+                {t('Password again')}
+                <input
+                  type="password"
+                  value={again}
+                  onChange={(e) => setAgain(e.target.value)}
+                  autoComplete="new-password"
+                  data-testid="first-run-password2"
+                />
+              </label>
+              <div className="toolbar" style={{ margin: 0 }}>
+                <button className="btn primary big" type="submit" disabled={busy} data-testid="first-run-make-admin">
+                  {busy ? t('Making…') : t('Make the admin')}
+                </button>
+              </div>
+            </form>
+          </>
         )}
       </main>
     );

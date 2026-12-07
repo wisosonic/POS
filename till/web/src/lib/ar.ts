@@ -845,6 +845,30 @@ export const AR: Record<string, string> = {
   'Add the tills': 'إضافة الصناديق',
 
   // ---- first run of a new server (docs/23)
+  Database: 'قاعدة البيانات',
+  'This server keeps its data in: {database}': 'يحفظ هذا الخادم بياناته في: {database}',
+  'Restarting on the new database…': 'إعادة التشغيل على قاعدة البيانات الجديدة…',
+  'Use PostgreSQL or MySQL instead': 'استخدام PostgreSQL أو MySQL بدلاً من ذلك',
+  'Make an empty database on that server first. This page does not create it, and it can only be changed now, before the first admin.':
+    'أنشئ قاعدة بيانات فارغة على ذلك الخادم أولاً. هذه الصفحة لا تنشئها، ولا يمكن التغيير إلا الآن، قبل المدير الأول.',
+  'Database program': 'برنامج قاعدة البيانات',
+  'MySQL or MariaDB': 'MySQL أو MariaDB',
+  'Server address': 'عنوان الخادم',
+  'Leave empty for the usual port.': 'اتركه فارغاً للمنفذ المعتاد.',
+  'Database name': 'اسم قاعدة البيانات',
+  'User name': 'اسم المستخدم',
+  'Encrypted connection': 'اتصال مشفّر',
+  'No (the database is on this PC)': 'لا (قاعدة البيانات على هذا الحاسوب)',
+  'Yes, check the certificate': 'نعم، مع التحقق من الشهادة',
+  'Yes, without checking the certificate': 'نعم، دون التحقق من الشهادة',
+  'Could not connect: {message}': 'تعذّر الاتصال: {message}',
+  'Connected. The database is empty and ready to use.': 'تم الاتصال. قاعدة البيانات فارغة وجاهزة للاستخدام.',
+  'Connected, but this database already has tables. Use a new, empty database.':
+    'تم الاتصال، لكن قاعدة البيانات هذه تحتوي جداول أصلاً. استخدم قاعدة بيانات جديدة وفارغة.',
+  'Test the connection': 'اختبار الاتصال',
+  'Use this database': 'استخدام قاعدة البيانات هذه',
+  'The connection could not be tested.': 'تعذّر اختبار الاتصال.',
+  'The database could not be saved.': 'تعذّر حفظ قاعدة البيانات.',
   'Set up this server': 'إعداد هذا الخادم',
   'Open this page on the server PC': 'افتح هذه الصفحة على حاسوب الخادم',
   'This server has no accounts yet. The first admin can only be made on the server PC itself, so open this page there (http://localhost:3000/first-run).':

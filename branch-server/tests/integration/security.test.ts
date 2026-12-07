@@ -40,6 +40,10 @@ describe('every route asks for a sign-in', () => {
     // First run (docs/23): whether the server still needs its first admin, and making that admin. Both are narrow: no accounts yet, from this PC only.
     'GET /api/v1/setup/state',
     'POST /api/v1/setup/admin',
+    // Which database (docs/25): the same gates as the first admin (no accounts, this PC only), each with its own limit; the password never comes back.
+    'GET /api/v1/setup/database',
+    'POST /api/v1/setup/database/test',
+    'POST /api/v1/setup/database',
   ]);
   const real = () => c.routes.filter((r) => r.url.startsWith(api) && !['HEAD', 'OPTIONS'].includes(r.method));
   const concrete = (url: string) => url.replace(/:\w+/g, '1');
