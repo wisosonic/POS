@@ -17,6 +17,8 @@
     "./dbconfig": "./src/dbconfig.ts",
     "./connect": "./src/connect.ts",
     "./sql": "./src/sql.ts",
+    "./logical": "./src/logical.ts",
+    "./dumpfile": "./src/dumpfile.ts",
     "./postgres": "./src/postgres.ts",
     "./mysql": "./src/mysql.ts"
   },

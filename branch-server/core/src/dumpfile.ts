@@ -18,7 +18,7 @@ import { dumpDatabase, validateDump, type DumpReport } from './logical';
  *   plain:      `pos-20261205-020000.dump.gz`
  *   encrypted:  `pos-20261205-020000.dump.gz.enc`
  */
-export const DUMP_FILE = /^(pos|hq)-\d{8}-\d{6}(-\d+)?\.dump\.gz(\.enc)?$/;
+export const DUMP_FILE = /^(pos|hq|shop)-\d{8}-\d{6}(-\d+)?\.dump\.gz(\.enc)?$/;
 
 export class DumpFileError extends Error {
   constructor(

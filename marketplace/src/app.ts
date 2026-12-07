@@ -14,6 +14,7 @@ import { HqClient } from './modules/hq/client';
 import { CatalogPuller } from './modules/hq/pull';
 import orderRoutes from './modules/orders/routes';
 import { ProofOfWork } from './modules/security/pow';
+import { BackupService, type BackupSettings } from './backup/service';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -24,6 +25,8 @@ declare module 'fastify' {
     hq: HqClient;
     /** Pulls HQ's published catalog into the shop's own copy. */
     puller: CatalogPuller;
+    /** The shop's own backups (docs/25 §5): a daily file of its rows. */
+    backups: BackupService;
     /** Where pictures fetched from HQ are kept. */
     picturesDir: string;
     /** The sign-up puzzle (docs/22 §11). */
@@ -57,6 +60,8 @@ export type MarketOptions = {
   trustProxy?: boolean;
   /** Leading zero bits of the sign-up puzzle. 0 (the default here) turns it off; the program's entry point asks for 16. */
   powBits?: number;
+  /** Backups of the shop's database. Without `dir` there are none. `schedule: false` leaves out the daily timer (tests take one by hand). */
+  backup?: BackupSettings & { schedule?: boolean };
 };
 
 /**
@@ -87,7 +92,17 @@ export async function buildMarket(options: MarketOptions): Promise<FastifyInstan
   const puller = new CatalogPuller(database, app.hq, options.pullSeconds || 60, { warn: (o, m) => app.log.warn(o, m) });
   app.decorate('puller', puller);
   if (options.pullSeconds !== 0) puller.start();
-  app.addHook('preClose', async () => puller.stop());
+  const backups = new BackupService(
+    database,
+    { at: '02:00', keep: 30, ...options.backup },
+    { info: (o, m) => app.log.info(o, m), error: (o, m) => app.log.error(o, m) },
+  );
+  app.decorate('backups', backups);
+  if (options.backup?.schedule !== false) backups.start();
+  app.addHook('preClose', async () => {
+    puller.stop();
+    backups.stop();
+  });
   app.addHook('onClose', async () => {
     if (options.database) await options.database.close?.();
     else db!.close();

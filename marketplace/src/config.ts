@@ -26,6 +26,11 @@ export type MarketConfig = {
   trustProxy: boolean;
   /** Leading zero bits the sign-up puzzle asks for (docs/22 §11). 0 turns the check off. About 16 costs a phone a second or so. */
   powBits: number;
+  backupDir?: string;
+  backupCopyDir?: string;
+  backupPassphrase?: string;
+  backupAt: string;
+  backupKeep: number;
 };
 
 /** Read the online shop's configuration from the environment. */
@@ -42,6 +47,10 @@ export function loadMarketConfig(env: NodeJS.ProcessEnv = process.env): MarketCo
   }
   const powBits = Number(env.POW_BITS ?? 16);
   if (!Number.isInteger(powBits) || powBits < 0 || powBits > 26) throw new Error('POW_BITS must be a whole number from 0 to 26');
+  const backupAt = env.BACKUP_AT ?? '02:00';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(backupAt)) throw new Error('BACKUP_AT must be a time such as 02:00');
+  const backupKeep = Number(env.BACKUP_KEEP ?? 30);
+  if (!Number.isInteger(backupKeep) || backupKeep < 1) throw new Error('BACKUP_KEEP must be a whole number of at least 1');
   const fileDefault = env.DATABASE_PATH ?? './data/market/market.db';
   const db = loadDbConfig(env, fileDefault); // a wrong setting stops the shop here, naming it
   return {
@@ -62,5 +71,10 @@ export function loadMarketConfig(env: NodeJS.ProcessEnv = process.env): MarketCo
     pullSeconds,
     trustProxy: env.TRUST_PROXY === '1',
     powBits,
+    backupDir: env.BACKUP_DIR || undefined,
+    backupCopyDir: env.BACKUP_COPY_DIR || undefined,
+    backupPassphrase: env.BACKUP_PASSPHRASE || undefined,
+    backupAt,
+    backupKeep,
   };
 }

@@ -11,6 +11,8 @@
     "typecheck:tests": "tsc -p tsconfig.tests.json",
     "test": "vitest run",
     "link": "tsx src/cli/link.ts",
+    "backup": "tsx src/cli/backup.ts",
+    "restore": "tsx src/cli/restore.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

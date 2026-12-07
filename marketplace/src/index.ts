@@ -60,6 +60,13 @@ const app = await buildMarket({
   pullSeconds: config.pullSeconds,
   trustProxy: config.trustProxy,
   powBits: config.powBits,
+  backup: {
+    dir: config.backupDir ? resolve(config.backupDir) : undefined,
+    copyDir: config.backupCopyDir ? resolve(config.backupCopyDir) : undefined,
+    passphrase: config.backupPassphrase,
+    at: config.backupAt,
+    keep: config.backupKeep,
+  },
   logger: true,
 });
 app.log.info({ database: describeDb(config.db) }, 'online shop database ready');
