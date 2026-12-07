@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
+import { StringDecoder } from 'node:string_decoder';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip, createGzip } from 'node:zlib';
 import type { Database } from './adapter';
@@ -89,10 +90,11 @@ export function isEncryptedDump(path: string): boolean {
 export async function writeDumpFile(db: Database, to: string, options: { passphrase?: string; now?: Date } = {}): Promise<DumpReport> {
   mkdirSync(dirname(to), { recursive: true });
   const plain = options.passphrase ? `${to}.tmp` : `${to}.partial`;
+  const gzip = createGzip({ level: 6 });
+  const out = createWriteStream(plain, { flags: 'wx' });
+  const finished = pipeline(gzip, out);
+  finished.catch(() => undefined); // its failure is reported where it is awaited, or by the catch below
   try {
-    const gzip = createGzip({ level: 6 });
-    const out = createWriteStream(plain, { flags: 'wx' });
-    const finished = pipeline(gzip, out);
     const report = await dumpDatabase(
       db,
       async (line) => {
@@ -108,6 +110,10 @@ export async function writeDumpFile(db: Database, to: string, options: { passphr
     } else await rename(plain, to);
     return report;
   } catch (err) {
+    // close the files before removing them (Windows keeps a file that is still open)
+    gzip.destroy();
+    out.destroy();
+    await finished.catch(() => undefined);
     await rm(plain, { force: true });
     await rm(to, { force: true });
     throw err;
@@ -118,6 +124,7 @@ export async function writeDumpFile(db: Database, to: string, options: { passphr
 export async function openDumpFile(
   path: string,
   passphrase?: string,
+  options: { sync?: boolean } = {},
 ): Promise<{ lines: AsyncIterable<string>; close: () => Promise<void> }> {
   let readable = path;
   let tmp: string | null = null;
@@ -126,6 +133,38 @@ export async function openDumpFile(
     tmp = await mkdtemp(join(tmpdir(), 'pos-dump-'));
     readable = join(tmp, 'plain.gz');
     await decryptFile(path, readable, passphrase);
+  }
+  if (options.sync) {
+    // For a SQLite database: its transaction may not wait on the event loop, so the file is unpacked first (here, outside any transaction) and then read
+    // with plain synchronous reads: the lines come out without waiting for anything.
+    tmp ??= await mkdtemp(join(tmpdir(), 'pos-dump-'));
+    const plain = join(tmp, 'rows.ndjson');
+    await pipeline(createReadStream(readable), createGunzip(), createWriteStream(plain));
+    const fd = openSync(plain, 'r');
+    const lines = (async function* () {
+      const chunk = Buffer.alloc(1 << 20);
+      const decoder = new StringDecoder('utf8'); // keeps a character that a chunk edge cuts in two (Arabic names are two bytes a letter)
+      let rest = '';
+      for (;;) {
+        const n = readSync(fd, chunk, 0, chunk.length, null);
+        if (n === 0) break;
+        rest += decoder.write(chunk.subarray(0, n));
+        const cut = rest.lastIndexOf('\n');
+        if (cut < 0) continue;
+        const part = rest.slice(0, cut);
+        rest = rest.slice(cut + 1);
+        for (const line of part.split('\n')) yield line;
+      }
+      rest += decoder.end();
+      if (rest !== '') yield rest;
+    })();
+    return {
+      lines,
+      close: async () => {
+        closeSync(fd);
+        await rm(tmp!, { recursive: true, force: true });
+      },
+    };
   }
   const input = createReadStream(readable).pipe(createGunzip());
   const rl = createInterface({ input, crlfDelay: Infinity });

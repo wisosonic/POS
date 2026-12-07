@@ -361,8 +361,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
     new BackupService(
       db,
       {
-        // Another engine is backed up with its own tools (pg_dump, mysqldump): the program's backup is SQLite's online copy.
-        dir: options.database ? undefined : config.backupDir,
+        // SQLite: its online copy (a file). PostgreSQL and MySQL/MariaDB: the program writes the rows itself (backup/logicalBackup.ts, docs/25 §5).
+        dir: config.backupDir,
         copyDir: config.backupCopyDir,
         passphrase: config.backupPassphrase,
         uploadsDir: app.uploadsDir,
@@ -373,6 +373,8 @@ export async function buildApp(options: BuildOptions): Promise<FastifyInstance> 
         ...options.backup,
       },
       app.log,
+      undefined,
+      options.database,
     ),
   );
   app.addHook('onClose', async () => {

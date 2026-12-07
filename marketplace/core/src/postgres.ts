@@ -89,6 +89,21 @@ export async function createPostgresDatabase(config: ServerConfig): Promise<Data
 
   return {
     engine: 'postgres',
+    // A read of one moment without the writers' turn: its own connection in a REPEATABLE READ, read-only transaction.
+    async snapshot<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+        const result = await fn(statements(client));
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
     one: (sql, params) => (current() ?? direct).one(sql, params),
     all: (sql, params) => (current() ?? direct).all(sql, params),
     run: (sql, params) => (current() ?? direct).run(sql, params),

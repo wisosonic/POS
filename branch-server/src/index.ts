@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { buildApp } from './app';
-import { applyPendingRestore } from './backup/pending';
+import { applyPendingLogicalRestore, applyPendingRestore } from './backup/pending';
 import type { Database } from '@pos/core/adapter';
 import { connectDatabase } from '@pos/core/connect';
 import { migrateDatabase, migrationsDirFor } from '@pos/core/migrate';
@@ -46,6 +46,16 @@ if (config.db.engine === 'sqlite') {
   // PostgreSQL or MySQL/MariaDB (docs/25-database-engines.md): the settings were checked in loadConfig; here the program connects and builds its tables.
   try {
     database = await connectDatabase(config.db);
+    // A restore chosen on the Backups screen is applied here, before anything else touches the database (docs/25 §5).
+    const restored = await applyPendingLogicalRestore(database, {
+      databasePath,
+      passphrase: config.backupPassphrase,
+      uploadsDir: resolve(config.uploadsDir ?? join(dirname(databasePath), 'uploads')),
+      backupDir: config.backupDir ? resolve(config.backupDir) : undefined,
+      migrationsDir: MIGRATIONS_DIR,
+    });
+    if (restored)
+      process.stdout.write(`${JSON.stringify({ level: 30, time: Date.now(), msg: `backup restore: ${restored}` })}\n`);
     applied = await migrateDatabase(database, migrationsDirFor(MIGRATIONS_DIR, database.engine));
   } catch (e) {
     const code = (e as { code?: string }).code;

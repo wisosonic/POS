@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { BACKUP_NAME, BackupError, verifyBackupFile } from '../../backup/backup';
+import { BACKUP_NAME, BackupError, isLogicalBackupName, verifyBackupFile } from '../../backup/backup';
 import { requestRestore } from '../../backup/pending';
 import { AppError, E } from '../../errors';
 import { writeAuditQ } from '../audit/service';
@@ -72,6 +72,16 @@ export default async function backupRoutes(app: FastifyInstance) {
     if (!dir) throw E.conflict('BACKUP_NOT_CONFIGURED', 'Backups are not set up: set BACKUP_DIR');
     if (!(await app.backups.files()).some((f) => f.file === body.file)) throw E.notFound('That backup');
     const from = join(dir, body.file);
+    // A SQLite copy is a database file and a logical backup is rows: each goes back only into the kind of database it came from (to move a
+    // database between engines use the restore command, which reads both).
+    if (isLogicalBackupName(body.file) !== (app.database.engine !== 'sqlite'))
+      throw new AppError(
+        422,
+        'BACKUP_WRONG_KIND',
+        isLogicalBackupName(body.file)
+          ? 'This backup holds rows, made from a PostgreSQL or MySQL/MariaDB database; this server runs on SQLite. Use the restore command to move it.'
+          : 'This backup is a SQLite file; this server runs on PostgreSQL or MySQL/MariaDB. Use the restore command to move it.',
+      );
     try {
       await verifyBackupFile(from, app.backups.settings.passphrase);
     } catch (err) {

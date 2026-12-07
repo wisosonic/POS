@@ -1,6 +1,6 @@
 import { Mutex } from './mutex';
 import { TransactionYieldedError, type Database, type Param, type Queryable, type RunResult } from './adapter';
-import type { Db } from './open';
+import { openDatabase, type Db } from './open';
 import { adapterTxState, txStore } from './txstate';
 
 /** The statements, run directly on one better-sqlite3 connection. Each call is synchronous underneath. */
@@ -59,6 +59,23 @@ export function createSqliteDatabase(handle: Db): Database {
 
   return {
     engine: 'sqlite',
+    // A read of one moment without the writers' turn: a second, read-only connection to the same file inside a read transaction (WAL lets it read
+    // while the program keeps writing). An in-memory database has no second door: there the read waits for its turn like any statement.
+    async snapshot<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+      if (handle.memory) return mutex.run(() => fn(direct));
+      const reader = openDatabase(handle.name, { readonly: true });
+      try {
+        reader.exec('BEGIN');
+        return await fn(statements(reader));
+      } finally {
+        try {
+          reader.exec('COMMIT');
+        } catch {
+          /* nothing was open */
+        }
+        reader.close();
+      }
+    },
     one: (sql, params) => {
       const q = current();
       return (q ?? ({ one: (s, p) => mutex.run(() => direct.one(s, p)) } as Queryable)).one(sql, params);

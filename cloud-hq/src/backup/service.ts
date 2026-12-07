@@ -1,6 +1,8 @@
 import type { Db } from '@pos/core/open';
 import { localDay, localMinutes } from '../util/time';
+import type { Database } from '@pos/core/adapter';
 import { BackupError, createBackup, listBackups, type BackupFile, type BackupResult } from './backup';
+import { createLogicalBackup } from './logicalBackup';
 
 export type BackupSettings = {
   dir?: string;
@@ -37,6 +39,8 @@ export class BackupService {
     readonly settings: BackupSettings,
     readonly log: Log = { info: () => undefined, error: () => undefined },
     readonly clock: () => Date = () => new Date(),
+    /** A database on PostgreSQL or MySQL/MariaDB: it is backed up as rows (logicalBackup.ts) and `db` is not used. */
+    readonly database?: Database,
   ) {}
 
   get configured() {
@@ -71,14 +75,15 @@ export class BackupService {
     if (!this.settings.dir) return Promise.reject(new BackupError('NOT_CONFIGURED', 'Backups are not set up: set BACKUP_DIR'));
     if (this.running) return this.running;
     this.lastAttemptMs = this.clock().getTime();
-    const started = createBackup(this.db, {
+    const options = {
       dir: this.settings.dir,
       copyDir: this.settings.copyDir,
       passphrase: this.settings.passphrase,
       uploadsDir: this.settings.uploadsDir,
       keep: this.settings.keep,
       now: this.clock(),
-    })
+    };
+    const started = (this.database ? createLogicalBackup(this.database, options) : createBackup(this.db, options))
       .then((result) => {
         this.last = {
           at: new Date().toISOString(),

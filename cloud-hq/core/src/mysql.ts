@@ -119,12 +119,13 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
   const script = async (sql: string) => {
     if (!scriptPool) {
       scriptPool = mysql.createPool(poolOptions({ multipleStatements: true, connectionLimit: 1 }));
-      (scriptPool.pool as unknown as { on: (e: string, f: (c: { query: (s: string, cb: (err: unknown) => void) => void }) => void) => void }).on(
-        'connection',
-        (conn) => {
-          for (const stmt of SESSION.split('; ')) conn.query(stmt, () => undefined);
-        },
-      );
+      (
+        scriptPool.pool as unknown as {
+          on: (e: string, f: (c: { query: (s: string, cb: (err: unknown) => void) => void }) => void) => void;
+        }
+      ).on('connection', (conn) => {
+        for (const stmt of SESSION.split('; ')) conn.query(stmt, () => undefined);
+      });
     }
     await scriptPool.query(sql);
   };
@@ -134,6 +135,22 @@ export async function createMysqlDatabase(config: ServerConfig): Promise<Databas
 
   return {
     engine: 'mysql',
+    // A read of one moment without the writers' turn: its own connection with a consistent snapshot (InnoDB, MySQL and MariaDB alike).
+    async snapshot<T>(fn: (q: Queryable) => Promise<T>): Promise<T> {
+      const conn = await pool.getConnection();
+      try {
+        await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        await conn.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');
+        const result = await fn(statements(conn as unknown as Runner, nativeReturning, script));
+        await conn.commit();
+        return result;
+      } catch (err) {
+        await conn.rollback().catch(() => undefined);
+        throw err;
+      } finally {
+        conn.release();
+      }
+    },
     one: (sql, params) => (current() ?? direct).one(sql, params),
     all: (sql, params) => (current() ?? direct).all(sql, params),
     run: (sql, params) => (current() ?? direct).run(sql, params),

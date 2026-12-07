@@ -7,6 +7,7 @@ import { copyFile, mkdtemp, readdir, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { verifyDumpFile } from '@pos/core/dumpfile';
 import type { Db } from '@pos/core/open';
 import { STORED_NAME } from '../modules/catalog/images';
 
@@ -34,7 +35,10 @@ const HEADER = MAGIC.length + SALT + IV;
 export const MIN_PASSPHRASE = 12;
 
 /** Backup file names sort in time order: `hq-20261020-023000.db`, `.db.enc` when encrypted. */
-export const BACKUP_NAME = /^hq-\d{8}-\d{6}(-\d+)?\.db(\.enc)?$/;
+export const BACKUP_NAME = /^hq-\d{8}-\d{6}(-\d+)?\.(db|dump\.gz)(\.enc)?$/;
+
+/** A backup of the rows of a server engine (PostgreSQL, MySQL/MariaDB), not a SQLite file: logicalBackup.ts, docs/25 §5. */
+export const isLogicalBackupName = (file: string): boolean => /\.dump\.gz(\.enc)?$/.test(file);
 
 export type BackupOptions = {
   dir: string;
@@ -60,7 +64,7 @@ export type BackupResult = {
   pruned: string[];
 };
 
-const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+export const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 
 const key = (passphrase: string, salt: Buffer) => scryptSync(passphrase, salt, 32);
 
@@ -193,7 +197,7 @@ export async function listBackups(dir: string): Promise<BackupFile[]> {
   );
 }
 
-async function prune(dir: string, keep: number): Promise<string[]> {
+export async function prune(dir: string, keep: number): Promise<string[]> {
   const old = (await listBackups(dir)).slice(keep).map((b) => b.file);
   for (const file of old) await rm(join(dir, file), { force: true });
   return old;
@@ -313,6 +317,10 @@ export async function restoreBackup(options: RestoreOptions): Promise<{ to: stri
 /** Check that a backup can be restored (decrypts, is a database, passes the integrity check) without putting it anywhere. */
 export async function verifyBackupFile(from: string, passphrase?: string): Promise<void> {
   if (!existsSync(from)) throw new BackupError('NOT_A_BACKUP', `There is no file at ${from}`);
+  if (isLogicalBackupName(from)) {
+    await verifyDumpFile(from, passphrase); // reads every row and checks every table's footer; no database needed
+    return;
+  }
   const dir = await mkdtemp(join(tmpdir(), 'hq-verify-'));
   const temp = join(dir, 'check.db');
   try {

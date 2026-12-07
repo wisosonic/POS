@@ -198,6 +198,29 @@ export async function dumpDatabase(db: Database, write: (line: string) => Promis
 
 // -------------------------------------------------------------------------------------------------------------------------- load
 
+const quoted = (t: string) => `"${t}"`;
+
+/** MySQL/MariaDB: TRUNCATE ignores the guard triggers (they are for DELETE and UPDATE); foreign keys are switched off for the moment it takes. */
+async function emptyTablesMysql(db: Database, order: string[]): Promise<void> {
+  await db.script(`SET FOREIGN_KEY_CHECKS = 0; ${order.map((t) => `TRUNCATE TABLE ${quoted(t)};`).join(' ')} SET FOREIGN_KEY_CHECKS = 1;`);
+}
+
+/**
+ * Empty every table inside the load's transaction (MySQL did it before the transaction, above). The append-only guards stop DELETE, so:
+ * PostgreSQL uses TRUNCATE (which they do not see, and which a rollback undoes); SQLite sets its triggers aside, deletes, and puts them back.
+ */
+async function emptyTables(db: Database, tx: Queryable, order: string[]): Promise<void> {
+  if (db.engine === 'mysql') return;
+  if (db.engine === 'postgres') {
+    await tx.script(`TRUNCATE ${order.map(quoted).join(', ')} RESTART IDENTITY`);
+    return;
+  }
+  const triggers = await tx.all<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'");
+  for (const t of triggers) await tx.script(`DROP TRIGGER ${quoted(t.name)}`);
+  for (const t of [...order].reverse()) await tx.run(`DELETE FROM ${quoted(t)}`);
+  for (const t of triggers) await tx.script(t.sql);
+}
+
 /**
  * Load a dump into a database that holds the program's tables and NO data of its own (made by the migrations of the same schema number).
  * Everything happens in one transaction: it loads all of it or none of it. A branch's `sync_control` row (it says whether the branch records
@@ -231,13 +254,17 @@ export async function loadDump(db: Database, lines: AsyncIterable<string>): Prom
 
   const counts: Record<string, number> = {};
   const digests: Record<string, string> = {};
+  const order = await tableOrder(db, db.engine);
+  // MySQL/MariaDB commit a TRUNCATE at once and cannot take it back: it happens here, after the checks above and before the transaction, so a
+  // restore keeps a copy of what was there (the callers do) and checks the whole backup first (validateDump / verifyDumpFile).
+  if (db.engine === 'mysql') await emptyTablesMysql(db, order);
   await db.tx(async (tx) => {
     const present = new Set(await userTables(tx, db.engine));
     for (const t of manifest.tables)
       if (!present.has(t)) throw new DumpError('DUMP_TABLE_UNKNOWN', `The backup has the table "${t}", which this database does not have.`);
-    // start empty: the migrations leave a few rows (a branch, a till, counters). A table the backup does not name is cleared too.
-    const order = await tableOrder(tx, db.engine);
-    for (const t of [...order].reverse()) await tx.run(`DELETE FROM "${t}"`);
+    // start empty: the migrations leave a few rows (a branch, a till, counters, HQ's units and their change-log lines). A table the backup does not
+    // name is emptied too. History tables refuse DELETE, so each engine empties them the way it allows (see emptyTables).
+    await emptyTables(db, tx, order);
     const hasControl = present.has('sync_control');
     if (hasControl) await tx.run("INSERT INTO sync_control (id, capture, down_cursor, restore_state) VALUES (1, 0, 0, 'running')");
 

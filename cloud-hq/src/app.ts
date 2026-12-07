@@ -142,10 +142,11 @@ export async function buildCentral(options: CentralOptions): Promise<FastifyInst
       at: '02:00',
       keep: 30,
       ...options.backup,
-      ...(options.database ? { dir: undefined, copyDir: undefined } : {}),
       uploadsDir: resolve(options.uploadsDir ?? join(dirname(options.databasePath), 'uploads')),
     },
     { info: (o, m) => app.log.info(o, m), error: (o, m) => app.log.error(o, m) },
+    undefined,
+    options.database,
   );
   app.decorate('backups', backups);
   if (options.backup?.schedule !== false) backups.start();

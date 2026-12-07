@@ -1,10 +1,13 @@
-// Take a backup now, from the command line. Safe while the API is running (SQLite's online backup).
+// Take a backup now, from the command line. Safe while HQ is running.
 //   npm run backup --prefix cloud-hq -- [--to <folder>] [--copy <folder>] [--keep <n>]
 // Folders default to BACKUP_DIR and BACKUP_COPY_DIR; the passphrase comes from BACKUP_PASSPHRASE (never from the command line,
-// where other programs could read it).
+// where other programs could read it). On SQLite it is SQLite's online copy (a file); on PostgreSQL or MySQL/MariaDB (DB_ENGINE) HQ writes the
+// rows itself (docs/25-database-engines.md §5): no pg_dump or mysqldump is needed.
 import Database from 'better-sqlite3';
 import { dirname, join, resolve } from 'node:path';
-import { createBackup } from '../backup/backup';
+import { connectDatabase } from '@pos/core/connect';
+import { createBackup, type BackupResult } from '../backup/backup';
+import { createLogicalBackup } from '../backup/logicalBackup';
 import { loadCentralConfig } from '../config';
 
 const args = process.argv.slice(2);
@@ -20,17 +23,28 @@ if (!dir) {
   process.exit(2);
 }
 
-// Read-only: only the API process writes to the database.
-const db = new Database(resolve(config.databasePath), { readonly: true, fileMustExist: true });
+const keep = flag('keep') ? Number(flag('keep')) : config.backupKeep;
+const options = {
+  dir: resolve(dir),
+  copyDir: flag('copy') ?? config.backupCopyDir,
+  passphrase: config.backupPassphrase,
+  uploadsDir: config.uploadsDir ?? join(dirname(resolve(config.databasePath)), 'uploads'),
+  keep,
+};
+
+let close = async () => undefined as void;
 try {
-  const keep = flag('keep') ? Number(flag('keep')) : config.backupKeep;
-  const r = await createBackup(db, {
-    dir: resolve(dir),
-    copyDir: flag('copy') ?? config.backupCopyDir,
-    passphrase: config.backupPassphrase,
-    uploadsDir: config.uploadsDir ?? join(dirname(resolve(config.databasePath)), 'uploads'),
-    keep,
-  });
+  let r: BackupResult;
+  if (config.db.engine === 'sqlite') {
+    // Read-only: only the API process writes to the database.
+    const db = new Database(resolve(config.databasePath), { readonly: true, fileMustExist: true });
+    close = async () => void db.close();
+    r = await createBackup(db, options);
+  } else {
+    const database = await connectDatabase(config.db);
+    close = async () => database.close?.();
+    r = await createLogicalBackup(database, options);
+  }
   process.stdout.write(
     `Backup written: ${r.path} (${(r.bytes / 1_048_576).toFixed(1)} MB${r.encrypted ? ', encrypted' : ', NOT encrypted'})\n`,
   );
@@ -46,5 +60,5 @@ try {
   process.stderr.write(`Backup FAILED: ${(err as Error).message}\n`);
   process.exitCode = 1;
 } finally {
-  db.close();
+  await close();
 }

@@ -37,7 +37,7 @@ beforeAll(() => {
   d.exec('CREATE INDEX ix_filler_b ON filler (b)');
   d.transaction(() => {
     const ins = d.prepare('INSERT INTO filler (a, b) VALUES (?, ?)');
-    for (let i = 0; i < 130_000; i++) ins.run(`row-${i}-${'x'.repeat(40)}-${(i * 7919) % 100003}`, (i * 104729) % 1000003);
+    for (let i = 0; i < 300_000; i++) ins.run(`row-${i}-${'x'.repeat(40)}-${(i * 7919) % 100003}`, (i * 104729) % 1000003);
   })();
   d.pragma('journal_mode = DELETE');
   d.close();

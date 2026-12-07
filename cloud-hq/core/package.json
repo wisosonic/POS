@@ -20,7 +20,9 @@
     "./connect": "./src/connect.ts",
     "./sql": "./src/sql.ts",
     "./postgres": "./src/postgres.ts",
-    "./mysql": "./src/mysql.ts"
+    "./mysql": "./src/mysql.ts",
+    "./logical": "./src/logical.ts",
+    "./dumpfile": "./src/dumpfile.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

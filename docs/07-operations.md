@@ -180,6 +180,21 @@ cd branch-server
 npm run backup -- --to E:\POS-backups
 ```
 
+### Backups on PostgreSQL or MySQL/MariaDB, and moving between engines (docs/25 §5)
+
+When the server runs on PostgreSQL or MySQL/MariaDB (`DB_ENGINE` in `service.env`) the program writes the backup itself, as **rows**: `pos-YYYYMMDD-HHMMSS.dump.gz` (`.dump.gz.enc` when `BACKUP_PASSPHRASE` is set, the same encryption). **Nothing has to be installed** (no `pg_dump`, no `mysqldump`). It reads one consistent moment while the tills keep selling, then reads the finished file back and adds up every table before the backup counts. The settings, the daily run, the second copy, the pictures, the Backups page and **Back up now** are the same as above; `npm run backup` takes one by hand.
+
+**Restore** is the same too: the Backups page (**Restore** on a `.dump.gz` file), or `npm run restore -- --from <file> [--force]` with the service stopped. The whole backup is read and checked **before** anything is touched; a copy of the data as it is now is written to `BACKUP_DIR`; the tables are rebuilt and loaded; and if the load fails the copy is loaded instead, so the database is never left empty. A restored database forgets its identity towards HQ, as a restored SQLite file does (docs/24).
+
+**Moving a shop from one engine to another** (for example SQLite to PostgreSQL) is a backup and a restore with the settings changed in between:
+
+1. Stop nothing yet: take a backup with the OLD settings (`npm run backup -- --to E:\POS-backups`).
+2. Stop the service. Make an **empty database** on the new engine and put its `DB_*` settings in `service.env` (`DB_ENGINE`, `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+3. `npm run restore -- --from E:\POS-backups\pos-....db.enc` (a SQLite backup file works here too: it is opened and written out as rows first). Start the service and check a recent sale.
+4. To go back to SQLite: take a backup on the server engine, set `DB_ENGINE` back, and restore the `.dump.gz` the same way (a new SQLite file is built and loaded; an old one is kept as `.before-restore-<time>`).
+
+A SQLite backup (`.db`) and a backup of rows (`.dump.gz`) restore **only into the kind of database they came from from the Backups page**; the restore command is the way across. Test: `tests/db/logical.test.ts` and `tests/db/backup-move.test.ts` (every table equal after a move, Arabic names included).
+
 ## 4. Restoring (and the drill)
 
 **Do this drill once, now, and then every quarter.** A backup you have never restored is a hope, not a backup.

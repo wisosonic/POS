@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { Db } from '../db/open';
 import { STORED_NAME } from '../modules/catalog/images';
+import { verifyDumpFile } from '@pos/core/dumpfile';
 import { BackupError } from './errors';
 import { verifyDatabaseFile, verifyDatabaseFileOffThread } from './verify';
 
@@ -26,8 +27,14 @@ const TAG = 16;
 const HEADER = MAGIC.length + SALT + IV;
 export const MIN_PASSPHRASE = 12;
 
-/** Backup file names sort in time order: `pos-20261020-023000.db`, `.db.enc` when encrypted. */
-export const BACKUP_NAME = /^pos-\d{8}-\d{6}(-\d+)?\.db(\.enc)?$/;
+/**
+ * Backup file names sort in time order: `pos-20261020-023000.db` (a SQLite file), `.db.enc` when encrypted. A database on PostgreSQL or MySQL/MariaDB is backed up
+ * as rows, `pos-20261020-023000.dump.gz` (`.enc` when encrypted): the logical backup (logicalBackup.ts, docs/25 §5).
+ */
+export const BACKUP_NAME = /^pos-\d{8}-\d{6}(-\d+)?\.(db|dump\.gz)(\.enc)?$/;
+
+/** A backup of the rows of a server engine, not a SQLite file. */
+export const isLogicalBackupName = (file: string): boolean => /\.dump\.gz(\.enc)?$/.test(file);
 
 export type BackupOptions = {
   dir: string;
@@ -60,7 +67,7 @@ export type BackupResult = {
   pruned: string[];
 };
 
-const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+export const stamp = (d: Date) => d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
 
 /**
  * The key from the passphrase (scrypt, same parameters as ever, so every backup made before still opens). Asynchronous: scrypt takes about 80 ms of
@@ -172,7 +179,7 @@ export async function listBackups(dir: string): Promise<BackupFile[]> {
   );
 }
 
-async function prune(dir: string, keep: number): Promise<string[]> {
+export async function prune(dir: string, keep: number): Promise<string[]> {
   const old = (await listBackups(dir)).slice(keep).map((b) => b.file);
   for (const file of old) await rm(join(dir, file), { force: true });
   return old;
@@ -310,6 +317,10 @@ function forgetIdentity(path: string): void {
 /** Check that a backup can be restored (decrypts, is a database, passes the integrity check) without putting it anywhere. */
 export async function verifyBackupFile(from: string, passphrase?: string): Promise<void> {
   if (!existsSync(from)) throw new BackupError('NOT_A_BACKUP', `There is no file at ${from}`);
+  if (isLogicalBackupName(from)) {
+    await verifyDumpFile(from, passphrase); // reads every row and checks every table's footer; no database needed
+    return;
+  }
   const dir = await mkdtemp(join(tmpdir(), 'pos-verify-'));
   const temp = join(dir, 'check.db');
   try {
