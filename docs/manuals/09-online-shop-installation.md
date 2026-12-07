@@ -125,3 +125,17 @@ This is the layout on the cloud server (HostGator shared hosting, no administrat
 | Everything under `/shop/` shows the HQ sign-in page or a blank page | The proxy rule is missing or does not take `/shop` off | Check Part 5, step 3 and Part 8 |
 | Nobody can sign in to the shop: "Too many tries" | Many tries from one address, or the proxy is not passing the customer's real address | Set `TRUST_PROXY=1` when a proxy is in front; wait a minute |
 | After an update the page looks old | The browser kept the old page | Reload; if the new files are missing, restart the program (it lists its files when it starts) |
+
+### Choosing the database (optional)
+
+The shop keeps its data in one file by default (`DATABASE_PATH`), and **nothing needs to be set for that**. To use a database server instead, make an **empty database** on it first (PostgreSQL 13+, MySQL 8 or MariaDB 10.6+), then add these lines to `its settings (Part 5)` and restart. The program makes its own tables the first time it starts.
+
+| Setting | Meaning |
+|---|---|
+| `DB_ENGINE` | `sqlite` (the default), `postgres` or `mysql` (use `mysql` for MariaDB too) |
+| `DB_HOST`, `DB_PORT` | The database server (ports default to 5432 and 3306) |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | The account and the empty database. **The password is a secret: keep this file readable by administrators only.** It is never printed or logged |
+| `DB_SSL` | `true` to require an encrypted connection (use it when the database is on another machine), `no-verify` for a self-made certificate |
+| `DB_FILE` | SQLite only: the file, instead of `DATABASE_PATH` |
+
+A missing or wrong setting stops the program at start with a message that names it. The shop has **no backup of its own yet** on any engine: a database server needs its own backup (`pg_dump`, `mysqldump`) until it has one; the catalog it shows is rebuilt from HQ within a minute, but customer accounts and addresses are only in this database.

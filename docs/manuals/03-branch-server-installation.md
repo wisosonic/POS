@@ -279,3 +279,17 @@ As Administrator, in `C:\POS-app\branch-server`: `powershell -ExecutionPolicy By
 | `BACKUP_DIR`, `BACKUP_COPY_DIR`, `BACKUP_PASSPHRASE`, `BACKUP_AT`, `BACKUP_KEEP` | Backups (Part 7). Without `BACKUP_DIR` there are **no** backups |
 | `UPLOADS_DIR` | Where product pictures are kept (default: beside the database) |
 | `WEB_DIST` | Only if the till screens are built next to this folder and this server should serve them itself; not needed when the tills run their own program |
+
+### Choosing the database (optional)
+
+The branch server keeps its data in one file by default (`DATABASE_PATH`), and **nothing needs to be set for that**. To use a database server instead, make an **empty database** on it first (PostgreSQL 13+, MySQL 8 or MariaDB 10.6+), then add these lines to `C:\POS\service.env` and restart. The program makes its own tables the first time it starts.
+
+| Setting | Meaning |
+|---|---|
+| `DB_ENGINE` | `sqlite` (the default), `postgres` or `mysql` (use `mysql` for MariaDB too) |
+| `DB_HOST`, `DB_PORT` | The database server (ports default to 5432 and 3306) |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | The account and the empty database. **The password is a secret: keep this file readable by administrators only.** It is never printed or logged |
+| `DB_SSL` | `true` to require an encrypted connection (use it when the database is on another machine), `no-verify` for a self-made certificate |
+| `DB_FILE` | SQLite only: the file, instead of `DATABASE_PATH` |
+
+A missing or wrong setting stops the program at start with a message that names it. **Moving between engines** is a backup and a restore: take a backup, stop the program, change the settings to the new empty database, and run `npm run restore -- --from <backup file> --force` (the restore command reads both kinds of backup; `docs/07-operations.md` §3 has the steps). On a database server the backup is written by the program itself as rows (`.dump.gz`, encrypted with the same passphrase): nothing else has to be installed. A connected branch that is replaced from HQ (Part 11) can come back on any engine.

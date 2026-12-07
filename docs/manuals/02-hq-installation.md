@@ -223,3 +223,17 @@ To go back: stop the task, put the old folder back, restore the `pre-upgrade` co
 | `ALERT_WEBHOOK_URL`, `ALERT_FORMAT` | Messages to the owner when something is wrong (a Slack, Discord, Mattermost or ntfy web address, https only; `ALERT_FORMAT=text` for ntfy). Treat the address like a password. **Easier: sign in to HQ, Overview page, Messages to the owner, paste the address, Save, Send a test message** (no restart); an address saved there wins over this file. Without either, nothing is sent |
 | `UPLOADS_DIR` | Where product pictures are kept (default: beside the database) |
 | `HQ_ADMIN_TOKEN` | Leave it out (a break-glass key, not needed once accounts exist) |
+
+### Choosing the database (optional)
+
+HQ keeps its data in one file by default (`DATABASE_PATH`), and **nothing needs to be set for that**. To use a database server instead, make an **empty database** on it first (PostgreSQL 13+, MySQL 8 or MariaDB 10.6+), then add these lines to `C:\POS-HQ\service.env` and restart. The program makes its own tables the first time it starts.
+
+| Setting | Meaning |
+|---|---|
+| `DB_ENGINE` | `sqlite` (the default), `postgres` or `mysql` (use `mysql` for MariaDB too) |
+| `DB_HOST`, `DB_PORT` | The database server (ports default to 5432 and 3306) |
+| `DB_USER`, `DB_PASSWORD`, `DB_NAME` | The account and the empty database. **The password is a secret: keep this file readable by administrators only.** It is never printed or logged |
+| `DB_SSL` | `true` to require an encrypted connection (use it when the database is on another machine), `no-verify` for a self-made certificate |
+| `DB_FILE` | SQLite only: the file, instead of `DATABASE_PATH` |
+
+A missing or wrong setting stops the program at start with a message that names it. **Moving between engines** is a backup and a restore: take a backup, stop the program, change the settings to the new empty database, and run `npm run restore -- --from <backup file> --force` (the restore command reads both kinds of backup; `docs/07-operations.md` §3 has the steps). On a database server the backup is written by the program itself as rows (`.dump.gz`, encrypted with the same passphrase): nothing else has to be installed.
