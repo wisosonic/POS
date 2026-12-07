@@ -27,11 +27,18 @@ export const MAX_SESSIONS = 10;
 
 async function startSession(q: Queryable, customerId: number): Promise<{ token: string; expiresAt: string }> {
   await q.run('DELETE FROM customer_sessions WHERE customer_id = ? AND expires_at <= ?', [customerId, nowIso()]);
-  await q.run(
-    `DELETE FROM customer_sessions WHERE customer_id = ? AND token_hash NOT IN
-       (SELECT token_hash FROM customer_sessions WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?)`,
-    [customerId, customerId, MAX_SESSIONS - 1],
-  );
+  // Keep the newest few. The ones to keep are read first and the rest deleted by name: MySQL and MariaDB refuse a LIMIT inside an IN sub-select.
+  const keep = (
+    await q.all<{ token_hash: string }>('SELECT token_hash FROM customer_sessions WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?', [
+      customerId,
+      MAX_SESSIONS - 1,
+    ])
+  ).map((r) => r.token_hash);
+  if (keep.length === MAX_SESSIONS - 1)
+    await q.run(`DELETE FROM customer_sessions WHERE customer_id = ? AND token_hash NOT IN (${keep.map(() => '?').join(', ')})`, [
+      customerId,
+      ...keep,
+    ]);
   const token = newToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 86_400_000).toISOString();
   await q.run('INSERT INTO customer_sessions (token_hash, customer_id, created_at, expires_at) VALUES (?, ?, ?, ?)', [

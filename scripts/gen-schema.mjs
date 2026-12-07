@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Makes the BASELINE migration of another engine from a project's SQLite migrations (docs/25-database-engines.md §2, §3, §5).
 //
-//   node scripts/gen-schema.mjs <branch-server|cloud-hq> <postgres|mysql>
+//   node scripts/gen-schema.mjs <branch-server|cloud-hq|marketplace> <postgres|mysql>
 //
 // It applies every SQLite migration to an in-memory database, reads the finished schema (tables, indexes, triggers) and the rows the migrations
 // leave behind, and writes `src/db/migrations/<engine>/<last number>_baseline.sql`: one file that builds the same database on that engine.
@@ -21,8 +21,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const [project, engine] = process.argv.slice(2);
-if (!['branch-server', 'cloud-hq'].includes(project) || !['postgres', 'mysql'].includes(engine))
-  throw new Error('usage: node scripts/gen-schema.mjs <branch-server|cloud-hq> <postgres|mysql>');
+if (!['branch-server', 'cloud-hq', 'marketplace'].includes(project) || !['postgres', 'mysql'].includes(engine))
+  throw new Error('usage: node scripts/gen-schema.mjs <branch-server|cloud-hq|marketplace> <postgres|mysql>');
 const PG = engine === 'postgres';
 const Database = createRequire(join(root, project, 'package.json'))('better-sqlite3');
 

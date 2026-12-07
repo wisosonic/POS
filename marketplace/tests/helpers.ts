@@ -6,8 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import request from 'supertest';
+import type { Database } from '@pos/core/adapter';
+import { migrateDatabase, migrationsDirFor } from '@pos/core/migrate';
 import { buildMarket } from '../src/app';
-import { migrateMarket } from '../src/db/migrate';
+import { MIGRATIONS_DIR, migrateMarket } from '../src/db/migrate';
+import { TEST_ENGINE, openTestDatabase, testServers } from './databases';
+
+export { TEST_ENGINE };
 
 // A stand-in for HQ's narrow market API (docs/22 §3), so the shop's own behaviour can be tested alone. It keeps what it was asked, so a test can check what
 // the shop sent (and what it must NOT send). The real thing is proved against the real HQ by `npm run test:market-chain` at the top of the repo.
@@ -187,7 +192,10 @@ export type Market = {
   app: FastifyInstance;
   http: ReturnType<typeof request>;
   hq: FakeHq;
+  /** The SQLite file (on another engine it is only the folder the shop keeps its pictures beside: look inside with `db`). */
   databasePath: string;
+  /** The shop's database through the adapter: how a test looks inside on EVERY engine. */
+  db: Database;
   picturesDir: string;
   close: () => Promise<void>;
 };
@@ -199,10 +207,20 @@ export async function startMarket(
   const hq = await startFakeHq();
   const dir = mkdtempSync(join(tmpdir(), 'pos-market-'));
   const databasePath = join(dir, 'market.db');
-  migrateMarket(databasePath);
+  // SQLite (the default): a file of its own. Another engine (POS_TEST_ENGINE): a database of its own on the throwaway server.
+  let database: Database | undefined;
+  let dropDatabase: () => Promise<void> = async () => undefined;
+  if (TEST_ENGINE === 'sqlite') migrateMarket(databasePath);
+  else {
+    const opened = await openTestDatabase(TEST_ENGINE, await testServers());
+    database = opened.db;
+    dropDatabase = opened.cleanup;
+    await migrateDatabase(database, migrationsDirFor(MIGRATIONS_DIR, database.engine));
+  }
   const picturesDir = join(dir, 'pictures');
   const app = await buildMarket({
     databasePath,
+    database,
     hqUrl: hq.url,
     hqToken: options.linked === false ? undefined : MARKET_TOKEN,
     rateLimit: options.rateLimit,
@@ -220,9 +238,11 @@ export async function startMarket(
     http,
     hq,
     databasePath,
+    db: app.database,
     picturesDir,
     close: async () => {
       await app.close();
+      await dropDatabase();
       await hq.stop();
       rmSync(dir, { recursive: true, force: true });
     },

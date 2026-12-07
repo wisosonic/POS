@@ -1,4 +1,9 @@
+import { loadDbConfig, type DbConfig } from '@pos/core/dbconfig';
+
 export type MarketConfig = {
+  /** Which database and how to reach it (docs/25-database-engines.md §1): SQLite unless `DB_ENGINE` says otherwise. */
+  db: DbConfig;
+  /** The SQLite file, or, on another engine, the folder the shop keeps its own files beside (pictures). */
   databasePath: string;
   host: string;
   port: number;
@@ -37,8 +42,11 @@ export function loadMarketConfig(env: NodeJS.ProcessEnv = process.env): MarketCo
   }
   const powBits = Number(env.POW_BITS ?? 16);
   if (!Number.isInteger(powBits) || powBits < 0 || powBits > 26) throw new Error('POW_BITS must be a whole number from 0 to 26');
+  const fileDefault = env.DATABASE_PATH ?? './data/market/market.db';
+  const db = loadDbConfig(env, fileDefault); // a wrong setting stops the shop here, naming it
   return {
-    databasePath: env.DATABASE_PATH ?? './data/market/market.db',
+    db,
+    databasePath: db.engine === 'sqlite' ? db.file : fileDefault,
     host: env.HOST ?? '127.0.0.1', // this machine only unless told otherwise
     port,
     hqUrl,

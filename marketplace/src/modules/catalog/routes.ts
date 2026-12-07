@@ -80,8 +80,8 @@ export default async function catalogRoutes(app: FastifyInstance) {
     }
     if (q.q) {
       // the text is only ever a bound parameter; `%` and `_` typed by a person are matched literally
-      where.push(`p.search LIKE ? ESCAPE '\\'`);
-      params.push(`%${q.q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+      where.push(`p.search LIKE ? ESCAPE '!'`);
+      params.push(`%${q.q.toLowerCase().replace(/[!%_]/g, (c) => `!${c}`)}%`);
     }
     const from = `FROM products p JOIN product_branch pb ON pb.product_id = p.id AND pb.branch_id = ? WHERE ${where.join(' AND ')}`;
     const total = (await db.one<{ n: number }>(`SELECT COUNT(*) AS n ${from}`, params))!.n;

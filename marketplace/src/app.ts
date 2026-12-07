@@ -38,7 +38,10 @@ declare module 'fastify' {
 }
 
 export type MarketOptions = {
+  /** The SQLite file, or, when `database` is given, the folder the shop keeps its own files beside (pictures). */
   databasePath: string;
+  /** An already connected database on PostgreSQL or MySQL/MariaDB (`connectDatabase`, docs/25). Without it the shop opens `databasePath` as SQLite. The shop closes it on `close()`. */
+  database?: Database;
   hqUrl: string;
   hqToken?: string;
   allowedHosts?: string[];
@@ -61,7 +64,10 @@ export type MarketOptions = {
  * customer's sign-in; `tests/security.test.ts` lists the routes and fails for any other that answers an anonymous request.
  */
 export async function buildMarket(options: MarketOptions): Promise<FastifyInstance> {
-  const db = openDatabase(options.databasePath);
+  if (options.database?.engine === 'sqlite')
+    throw new Error('buildMarket opens SQLite itself from databasePath; `database` is for PostgreSQL and MySQL/MariaDB');
+  // SQLITE-ONLY: the raw handle exists only on SQLite; another engine has none.
+  const db = options.database ? undefined : openDatabase(options.databasePath);
   const app = Fastify({
     logger: options.logger ? (options.logStream ? { stream: options.logStream } : true) : false,
     trustProxy: options.trustProxy ?? false,
@@ -73,7 +79,7 @@ export async function buildMarket(options: MarketOptions): Promise<FastifyInstan
     for (const method of [route.method].flat()) registeredRoutes.push({ method, url: route.url });
   });
   app.decorate('registeredRoutes', registeredRoutes);
-  const database = createSqliteDatabase(db);
+  const database = options.database ?? createSqliteDatabase(db!);
   app.decorate('database', database);
   app.decorate('hq', new HqClient(database, options.hqUrl, options.hqToken));
   app.decorate('pow', new ProofOfWork(options.powBits ?? 0));
@@ -82,7 +88,10 @@ export async function buildMarket(options: MarketOptions): Promise<FastifyInstan
   app.decorate('puller', puller);
   if (options.pullSeconds !== 0) puller.start();
   app.addHook('preClose', async () => puller.stop());
-  app.addHook('onClose', async () => db.close());
+  app.addHook('onClose', async () => {
+    if (options.database) await options.database.close?.();
+    else db!.close();
+  });
   app.setErrorHandler(errorHandler);
 
   const webRoot = options.webDist ? resolve(options.webDist) : undefined;
